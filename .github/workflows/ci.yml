@@ -1,0 +1,60 @@
+name: CI
+
+# 触发条件：push 到 main 或提 PR 到 main
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # ============================================================
+      # 根据你的项目技术栈，取消下面对应区块的注释即可
+      # ============================================================
+
+      # --- Node.js / 前端项目 ---
+      # - name: 安装 Node.js
+      #   uses: actions/setup-node@v4
+      #   with:
+      #     node-version: 20
+      #     cache: 'npm'
+      # - name: 安装依赖
+      #   run: npm ci
+      # - name: 运行 Lint
+      #   run: npm run lint
+      # - name: 运行测试
+      #   run: npm test
+
+      # --- Python 项目 ---
+      # - name: 安装 Python
+      #   uses: actions/setup-python@v5
+      #   with:
+      #     python-version: '3.12'
+      # - name: 安装依赖
+      #   run: pip install -r requirements.txt
+      # - name: 运行 Lint
+      #   run: ruff check .
+      # - name: 运行测试
+      #   run: pytest
+
+      # --- Go 项目 ---
+      # - name: 安装 Go
+      #   uses: actions/setup-go@v5
+      #   with:
+      #     go-version: '1.22'
+      # - name: 运行测试
+      #   run: go test ./...
+
+      # --- 通用文件检查（默认启用） ---
+      - name: 基本文件检查
+        run: |
+          echo "✅ 代码已检出，CI 流程正常"
+          echo "📂 仓库文件列表："
+          ls -la
