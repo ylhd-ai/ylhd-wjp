@@ -1,0 +1,16 @@
+name: 自动分配 Issue
+
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  auto-assign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 自动分配给仓库维护者
+        uses: pozil/auto-assign-issue@v2
+        with:
+          assignees: jyu22208-hash
+          numOfAssignee: 1
+          allowSelfAssign: true
