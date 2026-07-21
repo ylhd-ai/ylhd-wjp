@@ -1,1 +1,225 @@
-﻿"""Order business logic (to be implemented in Phase 2)."""
+"""Order business logic with user-isolation filtering."""
+from datetime import datetime
+from typing import Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_, or_
+from app.orders.models import Order, OrderHistory, Approval
+from app.auth.models import User, NodeApprover, NodeTransition
+from app.workflow.graph import build_workflow, NODES
+from app.workflow.state import OrderState
+
+
+# ── Order number generator ────────────────────────────────
+
+def _generate_order_no() -> str:
+    """Generate unique order number: PO-YYYYMMDD-XXXX."""
+    now = datetime.utcnow()
+    return f"PO-{now.strftime('%Y%m%d')}-{now.microsecond:04d}"
+
+
+# ── User isolation helpers ────────────────────────────────
+
+async def _get_approver_node_ids(db: AsyncSession, user_id: int) -> list[int]:
+    """Return node IDs the given user can approve."""
+    result = await db.execute(
+        select(NodeApprover.node_id).where(NodeApprover.user_id == user_id)
+    )
+    return [row[0] for row in result.all()]
+
+
+async def _get_allowed_transitions(
+    db: AsyncSession, from_node: int
+) -> list[int]:
+    """Return all valid target nodes from a given node."""
+    result = await db.execute(
+        select(NodeTransition.to_node).where(NodeTransition.from_node == from_node)
+    )
+    return [row[0] for row in result.all()]
+
+
+def _apply_user_filter(stmt, user: User, approver_node_ids: list[int]):
+    """Mutate a select() statement to apply role-based filtering.
+
+    - admin:     no filter (see all orders)
+    - viewer:    no filter (see all orders, read-only enforced at route level)
+    - approver:  only orders at nodes they can approve, or orders they"ve
+                  previously approved.
+    """
+    if user.role == "admin":
+        return stmt
+    if user.role == "viewer":
+        return stmt  # read-only enforced at route level
+    # approver: current_node is one they approve OR they"ve approved before
+    return stmt.where(
+        or_(
+            Order.current_node_id.in_(approver_node_ids),
+            Order.id.in_(
+                select(Approval.order_id).where(
+                    Approval.approver_id == user.id
+                )
+            ),
+        )
+    )
+
+
+# ── CRUD operations ───────────────────────────────────────
+
+async def create_order(
+    db: AsyncSession, data: dict, user: User
+) -> Order:
+    """Create a new order and start the workflow."""
+    order = Order(
+        order_no=_generate_order_no(),
+        customer_name=data["customer_name"],
+        product_desc=data.get("product_desc"),
+        amount=data.get("amount", 0.0),
+        delivery_date=data.get("delivery_date"),
+        current_node_id=1,
+        status="pending",
+        created_by=user.id,
+    )
+    db.add(order)
+    await db.flush()
+
+    # Record creation in order_history
+    history = OrderHistory(
+        order_id=order.id,
+        from_node=0,
+        to_node=1,
+        action="submit",
+        operator_id=user.id,
+        comment="订单创建",
+    )
+    db.add(history)
+
+    return order
+
+
+async def get_order(db: AsyncSession, order_id: int) -> Optional[Order]:
+    """Get a single order by ID."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    return result.scalar_one_or_none()
+
+
+async def list_orders(
+    db: AsyncSession,
+    user: User,
+    approver_node_ids: list[int],
+    page: int = 1,
+    page_size: int = 20,
+    status_filter: Optional[str] = None,
+    node_filter: Optional[int] = None,
+    search: Optional[str] = None,
+) -> tuple[list[Order], int]:
+    """List orders with role-based filtering and pagination."""
+    stmt = select(Order)
+
+    if status_filter:
+        stmt = stmt.where(Order.status == status_filter)
+    if node_filter:
+        stmt = stmt.where(Order.current_node_id == node_filter)
+    if search:
+        stmt = stmt.where(
+            or_(
+                Order.order_no.ilike(f"%{search}%"),
+                Order.customer_name.ilike(f"%{search}%"),
+            )
+        )
+
+    # Role-based isolation
+    stmt = _apply_user_filter(stmt, user, approver_node_ids)
+
+    # Count
+    count_stmt = select(func.count()).select_from(stmt.subquery())
+    total = (await db.execute(count_stmt)).scalar() or 0
+
+    # Paginate
+    stmt = stmt.order_by(Order.created_at.desc())
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    result = await db.execute(stmt)
+    items = list(result.scalars().all())
+
+    return items, total
+
+
+# ── Approval logic ────────────────────────────────────────
+
+async def can_approve(
+    db: AsyncSession, user: User, order: Order
+) -> bool:
+    """Check if user can approve this order at its current node."""
+    if user.role == "admin":
+        return True
+    approver_nodes = await _get_approver_node_ids(db, user.id)
+    return order.current_node_id in approver_nodes
+
+
+async def approve_order(
+    db: AsyncSession,
+    order: Order,
+    user: User,
+    action: str,
+    target_node_id: Optional[int] = None,
+    comment: Optional[str] = None,
+) -> Order:
+    """Approve or reject an order, conditionally routing to a target node."""
+    # Validate target node
+    allowed = await _get_allowed_transitions(db, order.current_node_id)
+    if action == "approve" and target_node_id is not None:
+        if target_node_id not in allowed and target_node_id != 0:
+            raise ValueError(f"不允许从节点 {order.current_node_id} 跳转到节点 {target_node_id}")
+
+    # Optimistic lock: increment version
+    result = await db.execute(
+        select(Order).where(
+            and_(Order.id == order.id, Order.version == order.version)
+        )
+    )
+    current = result.scalar_one_or_none()
+    if current is None:
+        raise ValueError("订单已被他人处理，请刷新页面")
+
+    # Update order state
+    if action == "reject" or target_node_id == 0:
+        current.status = "rejected"
+        current.target_node_id = None
+    else:
+        current.status = "approved" if target_node_id is None else "pending"
+        current.current_node_id = target_node_id or current.current_node_id
+    current.version += 1
+
+    # Record approval
+    approval = Approval(
+        order_id=order.id,
+        node_id=order.current_node_id,
+        approver_id=user.id,
+        action=action,
+        comment=comment,
+    )
+    db.add(approval)
+
+    # Record transition history
+    target_node = target_node_id if action == "approve" else None
+    history = OrderHistory(
+        order_id=order.id,
+        from_node=order.current_node_id,
+        to_node=target_node,
+        action=action,
+        operator_id=user.id,
+        comment=comment,
+    )
+    db.add(history)
+
+    return current
+
+
+async def get_order_history(
+    db: AsyncSession, order_id: int
+) -> list[OrderHistory]:
+    """Return the full transition history for an order."""
+    result = await db.execute(
+        select(OrderHistory)
+        .where(OrderHistory.order_id == order_id)
+        .order_by(OrderHistory.created_at.asc())
+    )
+    return list(result.scalars().all())

@@ -1,8 +1,9 @@
-﻿"""FastAPI application entry point."""
+"""FastAPI application entry point."""
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.auth.routes import router as auth_router
+from app.orders.routes import router as orders_router
 
 settings = get_settings()
 
@@ -23,6 +24,7 @@ app.add_middleware(
 
 # Routers
 app.include_router(auth_router)
+app.include_router(orders_router)
 
 
 @app.get("/api/health")
