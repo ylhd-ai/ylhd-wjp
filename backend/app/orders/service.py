@@ -2,9 +2,10 @@
 from datetime import datetime
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_
+from sqlalchemy import select, func, and_, or_, text
 from app.orders.models import Order, OrderHistory, Approval
 from app.auth.models import User, NodeApprover, NodeTransition
+from app.notifications import outbox as notif_outbox
 from app.workflow.graph import build_workflow, NODES
 from app.workflow.state import OrderState
 
@@ -209,6 +210,20 @@ async def approve_order(
         comment=comment,
     )
     db.add(history)
+
+    # Outbox: enqueue notification for the next node's approvers
+    if action == "approve" and target_node_id and target_node_id > 0:
+        result = await db.execute(
+            text(
+                "SELECT u.wecom_userid FROM users u "
+                "JOIN node_approvers na ON na.user_id = u.id "
+                "WHERE na.node_id = :nid AND u.wecom_status = 1"
+            ),
+            {"nid": target_node_id},
+        )
+        userids = [row[0] for row in result.all()]
+        if userids:
+            await notif_outbox.enqueue_approval_notice(db, current, userids)
 
     return current
 
