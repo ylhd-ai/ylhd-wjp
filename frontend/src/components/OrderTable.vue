@@ -1,0 +1,9 @@
+<template>
+  <n-table :columns="columns" :data="data" :pagination="pagination" :loading="loading" :row-key="(r) => r.id"
+    @update:page="(p) => $emit('pageChange', p)" @update:page-size="(s) => $emit('pageSizeChange', s)" />
+</template>
+<script setup>
+import { NTable } from 'naive-ui'
+defineProps({ columns: Array, data: Array, pagination: Object, loading: Boolean })
+defineEmits(['pageChange', 'pageSizeChange'])
+</script>

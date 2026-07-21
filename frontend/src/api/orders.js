@@ -1,0 +1,20 @@
+import api from './index'
+
+export function listOrders(params) {
+  return api.get('/orders', { params })
+}
+export function getOrder(id) {
+  return api.get(`/orders/${id}`)
+}
+export function createOrder(data) {
+  return api.post('/orders', data)
+}
+export function approveOrder(id, data) {
+  return api.post(`/orders/${id}/approve`, data)
+}
+export function getOrderHistory(id) {
+  return api.get(`/orders/${id}/history`)
+}
+export function getAllowedTargets(id) {
+  return api.get(`/orders/${id}/targets`)
+}

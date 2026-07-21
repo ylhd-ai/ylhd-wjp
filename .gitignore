@@ -28,5 +28,12 @@ redisdata/
 archive/exports/
 archive/backups/
 
-# Misc
-*.pyc
+# Generated / temp files
+_*.html
+_*.md
+_*.py
+
+# Frontend
+frontend/dist/
+frontend/node_modules/
+package-lock.json
