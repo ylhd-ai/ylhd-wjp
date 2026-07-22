@@ -3,17 +3,17 @@
     <StatsCards :data="summary" />
     <n-grid cols="2" x-gap="12">
       <n-grid-item>
-        <n-card title="Node Distribution">
+        <n-card title="节点分布">
           <n-table :single-line="false" size="small">
-            <thead><tr><th>Node</th><th>Orders</th></tr></thead>
+            <thead><tr><th>节点</th><th>订单数</th></tr></thead>
             <tbody><tr v-for="d in nodeData" :key="d.node_label"><td>{{ d.node_label }}</td><td>{{ d.count }}</td></tr></tbody>
           </n-table>
         </n-card>
       </n-grid-item>
       <n-grid-item>
-        <n-card title="Average Time (hours)">
+        <n-card title="平均耗时（小时）">
           <n-table :single-line="false" size="small">
-            <thead><tr><th>Node</th><th>Avg Hours</th></tr></thead>
+            <thead><tr><th>节点</th><th>平均耗时</th></tr></thead>
             <tbody><tr v-for="d in avgTimeData" :key="d.node_label"><td>{{ d.node_label }}</td><td>{{ d.avg_hours?.toFixed(1) }}</td></tr></tbody>
           </n-table>
         </n-card>

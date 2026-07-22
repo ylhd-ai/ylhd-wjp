@@ -9,13 +9,16 @@
   </n-card>
 </template>
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, onMounted, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { NCard, NSpin, NSpace, NEmpty } from 'naive-ui'
 import ApprovalCard from '../components/ApprovalCard.vue'
 import { listOrders } from '../api/orders'
+
 const router = useRouter()
+const route = useRoute()
 const items = ref([]); const loading = ref(true)
+
 async function fetch() {
   loading.value = true
   try {
@@ -23,10 +26,15 @@ async function fetch() {
     items.value = res.data.items.map(o => ({ ...o, _wait: calcWait(o.created_at) }))
   } finally { loading.value = false }
 }
+
 function calcWait(created) {
   if (!created) return 0
   return Math.floor((Date.now() - new Date(created).getTime()) / 60000)
 }
-function goDetail(id) { router.push(`/orders/${id}`) }
+
+function goDetail(id) { router.push('/orders/' + id) }
+
 onMounted(fetch)
+// Re-fetch when coming back from detail page (if component is reused)
+watch(() => route.path, (val) => { if (val === '/approval') fetch() })
 </script>

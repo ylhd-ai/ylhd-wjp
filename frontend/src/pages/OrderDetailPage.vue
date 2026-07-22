@@ -7,54 +7,97 @@
         <n-descriptions-item label="产品">{{ order.product_desc || '-' }}</n-descriptions-item>
         <n-descriptions-item label="金额">{{ (order.amount || 0).toLocaleString() }}</n-descriptions-item>
         <n-descriptions-item label="当前节点">{{ order.current_node_id }}</n-descriptions-item>
-        <n-descriptions-item label="状态"><n-tag :type="statusType">{{ order.status }}</n-tag></n-descriptions-item>
+        <n-descriptions-item label="状态"><n-tag :type="statusType">{{ statusText }}</n-tag></n-descriptions-item>
       </n-descriptions>
 
       <n-divider />
       <n-h4>流转历史</n-h4>
       <n-timeline v-if="history.length">
-        <n-timeline-item v-for="h in history" :key="h.id" :content="h.comment || ''"
-          :title="`${h.action}  [${h.from_node}] → [${h.to_node}]`" :time="h.created_at?.slice(0, 16)" />
+        <n-timeline-item v-for="h in history" :key="h.id"
+          :title="h.action + ' [' + h.from_node + '] → [' + h.to_node + ']'"
+          :content="h.comment || ''" :time="h.created_at?.slice(0, 16)" />
       </n-timeline>
+      <n-empty v-else description="暂无流转记录" />
 
-      <template v-if="canApprove">
+      <template v-if="canApprove && order?.status === 'pending'">
         <n-divider />
         <n-h4>审批操作</n-h4>
         <n-form-item label="审批意见"><n-input v-model:value="comment" type="textarea" placeholder="可选" /></n-form-item>
-        <n-form-item label="跳转到"><n-select v-model:value="targetNode" :options="targetOptions" placeholder="选择跳转目标" /></n-form-item>
-        <n-space><n-button type="primary" @click="doApprove('approve')">通过并跳转</n-button>
-          <n-button type="error" @click="doApprove('reject')">驳回</n-button></n-space>
+        <n-form-item label="跳转到">
+          <n-select v-model:value="targetNode" :options="targetOptions" placeholder="选择目标节点" />
+        </n-form-item>
+        <n-space>
+          <n-button type="primary" :loading="submitting" @click="doApprove('approve')">通过</n-button>
+          <n-button type="error" :loading="submitting" @click="doApprove('reject')">驳回</n-button>
+        </n-space>
       </template>
     </n-spin>
   </n-card>
 </template>
+
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
-import { useMessage, NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NFormItem, NInput, NSelect, NButton, NSpace } from 'naive-ui'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, useMessage } from 'naive-ui'
 import { getOrder, approveOrder, getOrderHistory, getAllowedTargets } from '../api/orders'
 import { useUserStore } from '../stores/user'
+
 const props = defineProps({ id: [String, Number] })
+const router = useRouter()
 const message = useMessage()
 const store = useUserStore()
-const order = ref(null); const history = ref([]); const loading = ref(true); const comment = ref('')
-const targetNode = ref(null); const allowedTargets = ref([])
+const order = ref(null); const history = ref([]); const loading = ref(true); const submitting = ref(false)
+const comment = ref(''); const targetNode = ref(null); const allowedTargets = ref([])
+
 const canApprove = computed(() => store.isAdmin || store.isApprover)
 const statusType = computed(() => ({ pending: 'warning', approved: 'success', completed: 'info', rejected: 'error' }[order.value?.status] || 'default'))
-const targetOptions = computed(() => allowedTargets.value.map(t => ({ label: `节点 ${t}`, value: t })))
+const statusText = computed(() => ({ pending: '待审批', approved: '已通过', completed: '已完成', rejected: '已驳回' }[order.value?.status] || order.value?.status))
+
+// Target options: all subsequent nodes, default to next one
+const targetOptions = computed(() => {
+  if (!allowedTargets.value.length) return []
+  const current = order.value?.current_node_id || 0
+  // Filter forward-only targets (> current node), sorted ascending
+  return allowedTargets.value
+    .filter(t => t > current)
+    .sort((a, b) => a - b)
+    .map(t => ({ label: '节点 ' + t, value: t }))
+})
+
+// Default to next sequential node
+watch(targetOptions, (opts) => {
+  if (opts.length && targetNode.value === null) {
+    targetNode.value = opts[0].value
+  }
+}, { immediate: true })
+
 async function load() {
   loading.value = true
   try {
-    const [o, h, t] = await Promise.all([getOrder(props.id), getOrderHistory(props.id), canApprove.value ? getAllowedTargets(props.id) : Promise.resolve({ data: [] })])
+    const [o, h, t] = await Promise.all([
+      getOrder(props.id),
+      getOrderHistory(props.id),
+      canApprove.value ? getAllowedTargets(props.id) : Promise.resolve({ data: [] })
+    ])
     order.value = o.data; history.value = h.data; allowedTargets.value = t.data
+    // Reset target node to default (next sequential)
+    targetNode.value = null
   } catch (e) { message.error(e.response?.data?.detail || '加载失败') }
   finally { loading.value = false }
 }
+
 async function doApprove(action) {
+  submitting.value = true
   try {
-    await approveOrder(props.id, { action, target_node_id: targetNode.value, comment: comment.value })
+    const tid = (action === 'reject') ? 1 : (targetNode.value || null)
+    await approveOrder(props.id, { action, target_node_id: tid, comment: comment.value })
     message.success(action === 'approve' ? '审批通过' : '已驳回')
-    comment.value = ''; targetNode.value = null; await load()
+    setTimeout(() => {
+      router.replace("/approval")
+    }, 500)
   } catch (e) { message.error(e.response?.data?.detail || '操作失败') }
+  finally { submitting.value = false }
 }
+
 onMounted(load)
 </script>

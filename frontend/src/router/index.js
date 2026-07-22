@@ -26,6 +26,14 @@ router.beforeEach((to, from, next) => {
   const store = useUserStore()
   if (to.meta.public) return next()
   if (!store.isLoggedIn) return next('/login')
+  if (!store.user) {
+    store.fetchUser().finally(() => {
+      if (!store.user && !to.meta.public) return next('/login')
+      if (to.meta.role === 'approver' && store.role === 'viewer') return next('/dashboard')
+      next()
+    })
+    return
+  }
   if (to.meta.role === 'approver' && store.role === 'viewer') return next('/dashboard')
   next()
 })

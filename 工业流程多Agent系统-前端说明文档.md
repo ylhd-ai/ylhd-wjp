@@ -337,6 +337,9 @@ src/
 | ApprovalCard.vue | 审批卡片（显示订单摘要 + 等待时间） | ApprovalPage |
 | OrderTable.vue | 订单表格（可配置列显隐和操作按钮） | Dashboard、OrderListPage |
 | StatsCards.vue | 顶部统计卡片行 | Dashboard |
+
+
+
 | NodeTransitionsEditor.vue | 跳转规则的可视化编辑组件（复选框 + 矩阵视图） | WorkflowConfigPage |
 
 ### 5.3 组件树
@@ -541,8 +544,8 @@ router.beforeEach((to, from, next) => {
 - [✓] 审批历史页
 
 ### 阶段三: Admin 专属 (1 周)
-- [ ] 流程配置页（NodeTransitionsEditor + 审批人绑定表单）
-- [ ] 用户管理页（表格 + 编辑弹窗 + 同步按钮）
+- [✓] 流程配置页（NodeTransitionsEditor + 审批人绑定表单）
+- [✓] 用户管理页（表格 + 编辑弹窗 + 同步按钮）
 
 ### 阶段四: 数据全览 (1 周)
 - [ ] Dashboard 统计卡片 + ECharts 图表

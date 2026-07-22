@@ -1,11 +1,12 @@
 """Order management API routes with role-based access control."""
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_
 from app.db.session import get_db
 from app.auth.models import User
 from app.auth.middleware import get_current_user, require_admin, require_approver
 from app.orders import schemas, service
-from app.orders.models import Order
+from app.orders.models import Order, Approval
 
 router = APIRouter(prefix="/api/orders", tags=["订单管理"])
 
@@ -58,9 +59,17 @@ async def get_order(
     # User isolation: approvers can only see their scope
     if current_user.role == "approver":
         approver_nodes = await service._get_approver_node_ids(db, current_user.id)
+        # Also allow access to orders this approver has previously approved
+        result = await db.execute(
+            select(Approval).where(
+                and_(Approval.order_id == order_id, Approval.approver_id == current_user.id)
+            ).limit(1)
+        )
+        has_approved = result.scalar_one_or_none() is not None
         can_see = (
             order.current_node_id in approver_nodes
             or order.created_by == current_user.id
+            or has_approved
         )
         if not can_see:
             raise HTTPException(status_code=404, detail="订单不存在")

@@ -37,9 +37,13 @@ const roleLabel = computed(() => {
 })
 
 const menuOptions = computed(() => {
-  const items = [{ label: '数据全览', key: '/dashboard' }]
-  if (store.isAdmin || store.isApprover) {
-    items.push({ label: '订单管理', key: '/orders' })
+  const items = [
+    { label: '数据全览', key: '/dashboard' },
+    { label: '订单管理', key: '/orders' },
+  ]
+  if (store.isAdmin) {
+    items.push({ label: '用户管理', key: '/users' })
+    items.push({ label: '流程配置', key: '/workflow-config' })
   }
   if (store.isApprover) {
     items.push({ label: '我的审批', key: '/approval' })

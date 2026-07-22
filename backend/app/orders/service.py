@@ -50,14 +50,17 @@ def _apply_user_filter(stmt, user: User, approver_node_ids: list[int]):
         return stmt
     if user.role == "viewer":
         return stmt  # read-only enforced at route level
-    # approver: current_node is one they approve OR they"ve approved before
+    # approver: current_node is one they approve OR they approved before (non-pending)
     return stmt.where(
         or_(
             Order.current_node_id.in_(approver_node_ids),
-            Order.id.in_(
-                select(Approval.order_id).where(
-                    Approval.approver_id == user.id
-                )
+            and_(
+                Order.id.in_(
+                    select(Approval.order_id).where(
+                        Approval.approver_id == user.id
+                    )
+                ),
+                Order.status != 'pending'
             ),
         )
     )

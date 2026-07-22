@@ -4,7 +4,7 @@
       <n-text strong>{{ order.order_no }}</n-text>
       <n-tag :type="isTimeout ? 'error' : 'warning'">{{ isTimeout ? '超时' : '待审批' }}</n-tag>
     </n-space>
-    <n-text depth="3">{{ order.customer_name }} . {{ formatAmount(order.amount) }} . 节点 {{ order.current_node_id }} . 等待 {{ waitMinutes }} 分钟</n-text>
+    <n-text depth="3">{{ order.customer_name }} · {{ formatAmount(order.amount) }} · 节点 {{ order.current_node_id }} · 等待 {{ waitMinutes }} 分钟</n-text>
   </n-card>
 </template>
 <script setup>

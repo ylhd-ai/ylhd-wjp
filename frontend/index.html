@@ -3,17 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Damo System</title>
-  <script>
-    window.__errors = [];
-    window.onerror = function(m,s,l,c,e) { window.__errors.push(m+" at "+s+":"+l); };
-    window.addEventListener("unhandledrejection", function(e) { window.__errors.push("Promise: "+e.reason); });
-    setTimeout(function() {
-      if (!document.getElementById("app") || !document.getElementById("app").innerHTML.trim()) {
-        document.getElementById("app").innerHTML = "<pre style='color:red;padding:20px'>ERRORS:\n" + window.__errors.join("\n") + "</pre>";
-      }
-    }, 3000);
-  </script>
+  <title>工业流程多Agent系统</title>
 </head>
 <body>
   <div id="app"></div>
