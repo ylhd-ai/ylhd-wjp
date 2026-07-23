@@ -29,7 +29,7 @@ async function fetch() {
 
 function calcWait(created) {
   if (!created) return 0
-  return Math.floor((Date.now() - new Date(created).getTime()) / 60000)
+  return Math.floor((Date.now() - new Date(created + 'Z').getTime()) / 60000)
 }
 
 function goDetail(id) { router.push('/orders/' + id) }

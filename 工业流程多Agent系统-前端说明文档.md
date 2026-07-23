@@ -548,7 +548,7 @@ router.beforeEach((to, from, next) => {
 - [✓] 用户管理页（表格 + 编辑弹窗 + 同步按钮）
 
 ### 阶段四: 数据全览 (1 周)
-- [ ] Dashboard 统计卡片 + ECharts 图表
+- [ ] Dashboard 统计卡片 + ECharts 图表 + 具体数字信息
 - [ ] SSE 实时数据刷新
 
 ### 阶段五: 联调与部署 (1 周)

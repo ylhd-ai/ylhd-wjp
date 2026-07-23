@@ -29,13 +29,14 @@ async def list_orders(
     status: str | None = Query(default=None),
     node: int | None = Query(default=None, ge=1, le=6),
     search: str | None = Query(default=None),
+    my_approvals: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """List orders with role-based filtering and pagination."""
     approver_node_ids = await service._get_approver_node_ids(db, current_user.id)
     items, total = await service.list_orders(
-        db, current_user, approver_node_ids, page, page_size, status, node, search
+        db, current_user, approver_node_ids, page, page_size, status, node, search, my_approvals
     )
     return schemas.OrderListResponse(
         items=[schemas.OrderResponse.model_validate(o) for o in items],

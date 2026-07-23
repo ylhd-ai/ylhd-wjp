@@ -14,12 +14,12 @@
       <n-h4>流转历史</n-h4>
       <n-timeline v-if="history.length">
         <n-timeline-item v-for="h in history" :key="h.id"
-          :title="h.action + ' [' + h.from_node + '] → [' + h.to_node + ']'"
-          :content="h.comment || ''" :time="h.created_at?.slice(0, 16)" />
+          :title="formatHistoryTitle(h)"
+          :content="h.comment || ''" :time="formatTime(h.created_at)" />
       </n-timeline>
       <n-empty v-else description="暂无流转记录" />
 
-      <template v-if="canApprove && order?.status === 'pending'">
+      <template v-if="canApprove && order?.status === 'pending' && !justApproved">
         <n-divider />
         <n-h4>审批操作</n-h4>
         <n-form-item label="审批意见"><n-input v-model:value="comment" type="textarea" placeholder="可选" /></n-form-item>
@@ -41,6 +41,7 @@ import { useRouter } from 'vue-router'
 import { NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, useMessage } from 'naive-ui'
 import { getOrder, approveOrder, getOrderHistory, getAllowedTargets } from '../api/orders'
 import { useUserStore } from '../stores/user'
+import { formatDateTime } from '../utils/time'
 
 const props = defineProps({ id: [String, Number] })
 const router = useRouter()
@@ -50,8 +51,20 @@ const order = ref(null); const history = ref([]); const loading = ref(true); con
 const comment = ref(''); const targetNode = ref(null); const allowedTargets = ref([])
 
 const canApprove = computed(() => store.isAdmin || store.isApprover)
-const statusType = computed(() => ({ pending: 'warning', approved: 'success', completed: 'info', rejected: 'error' }[order.value?.status] || 'default'))
-const statusText = computed(() => ({ pending: '待审批', approved: '已通过', completed: '已完成', rejected: '已驳回' }[order.value?.status] || order.value?.status))
+const justApproved = ref(false)
+
+function formatTime(t) { return formatDateTime(t) }
+const nodeLabels = { 1: '订单录入', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
+function formatHistoryTitle(h) {
+  const name = h.operator_name || '未知'
+  const nodeName = nodeLabels[h.from_node] || ('节点' + h.from_node)
+  if (h.action === 'submit') return '订单创建 (' + name + ')'
+  const action = h.action === 'approve' ? '审批通过' : '驳回'
+  const to = h.to_node ? ' → ' + (nodeLabels[h.to_node] || ('节点' + h.to_node)) : ''
+  return nodeName + ' — ' + action + ' (' + name + ')' + to
+}
+const statusType = computed(() => order.value?.status === 'completed' ? 'success' : 'warning')
+const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : '未完成')
 
 // Target options: all subsequent nodes, default to next one
 const targetOptions = computed(() => {
@@ -89,12 +102,11 @@ async function load() {
 async function doApprove(action) {
   submitting.value = true
   try {
-    const tid = (action === 'reject') ? 1 : (targetNode.value || null)
+    const tid = (action === 'reject') ? null : (targetNode.value || null)
     await approveOrder(props.id, { action, target_node_id: tid, comment: comment.value })
     message.success(action === 'approve' ? '审批通过' : '已驳回')
-    setTimeout(() => {
-      router.replace("/approval")
-    }, 500)
+    justApproved.value = true
+    await load()
   } catch (e) { message.error(e.response?.data?.detail || '操作失败') }
   finally { submitting.value = false }
 }

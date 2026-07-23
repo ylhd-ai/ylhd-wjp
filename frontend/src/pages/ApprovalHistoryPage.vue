@@ -10,6 +10,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { NCard, NButton, NTag } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
 import { listOrders } from '../api/orders'
+import { formatDateTime } from '../utils/time'
 
 const router = useRouter()
 const route = useRoute()
@@ -27,17 +28,15 @@ const columns = [
     const t = { pending: 'warning', approved: 'success', completed: 'info', rejected: 'error' }
     return h(NTag, { type: t[r.status] || 'default', size: 'small' }, { default: () => statusMap[r.status] || r.status })
   }},
-  { title: '创建时间', key: 'created_at', width: 180, render(r) { return r.created_at?.slice(0, 16) || '-' } }
+  { title: '审批时间', key: 'updated_at', width: 180, render(r) { return formatDateTime(r.updated_at) } }
 ]
 
 async function fetch() {
   loading.value = true
   try {
-    const res = await listOrders({ page: page.value, page_size: 100 })
-    // Only show non-pending orders (approved/rejected/completed)
-    const all = res.data.items || []
-    orders.value = all.filter(o => o.status !== 'pending').slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
-    total.value = all.filter(o => o.status !== 'pending').length
+    const res = await listOrders({ page: page.value, page_size: pageSize.value, my_approvals: true })
+    orders.value = res.data.items
+    total.value = res.data.total
     pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
   } finally { loading.value = false }
 }

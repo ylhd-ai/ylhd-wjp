@@ -53,6 +53,7 @@ class OrderHistoryResponse(BaseModel):
     to_node: Optional[int]
     action: str
     operator_id: Optional[int]
+    operator_name: Optional[str] = None
     comment: Optional[str]
     created_at: Optional[datetime]
 

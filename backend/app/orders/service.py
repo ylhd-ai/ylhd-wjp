@@ -114,6 +114,7 @@ async def list_orders(
     status_filter: Optional[str] = None,
     node_filter: Optional[int] = None,
     search: Optional[str] = None,
+    my_approvals: bool = False,
 ) -> tuple[list[Order], int]:
     """List orders with role-based filtering and pagination."""
     stmt = select(Order)
@@ -130,8 +131,15 @@ async def list_orders(
             )
         )
 
-    # Role-based isolation
-    stmt = _apply_user_filter(stmt, user, approver_node_ids)
+    # Apply scope filter
+    if my_approvals:
+        stmt = stmt.where(
+            Order.id.in_(
+                select(Approval.order_id).where(Approval.approver_id == user.id)
+            )
+        )
+    else:
+        stmt = _apply_user_filter(stmt, user, approver_node_ids)
 
     # Count
     count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -183,19 +191,35 @@ async def approve_order(
     if current is None:
         raise ValueError("订单已被他人处理，请刷新页面")
 
+    # Save old node before modification (identity map shares the same object)
+    old_node_id = order.current_node_id
+
     # Update order state
-    if action == "reject" or target_node_id == 0:
+    if target_node_id == 0:
         current.status = "rejected"
-        current.target_node_id = None
+    elif action == "reject":
+        new_target = max(old_node_id - 1, 1)
+        if new_target == old_node_id:
+            current.status = "rejected"
+        else:
+            current.status = "pending"
+            current.current_node_id = new_target
+            target_node_id = new_target
     else:
-        current.status = "approved" if target_node_id is None else "pending"
+        is_final = len(allowed) == 0
+        if is_final:
+            current.status = "completed"
+        elif target_node_id is None:
+            current.status = "approved"
+        else:
+            current.status = "pending"
         current.current_node_id = target_node_id or current.current_node_id
     current.version += 1
 
     # Record approval
     approval = Approval(
         order_id=order.id,
-        node_id=order.current_node_id,
+        node_id=old_node_id,
         approver_id=user.id,
         action=action,
         comment=comment,
@@ -203,10 +227,10 @@ async def approve_order(
     db.add(approval)
 
     # Record transition history
-    target_node = target_node_id if action == "approve" else None
+    target_node = target_node_id if action in ("approve", "reject") else None
     history = OrderHistory(
         order_id=order.id,
-        from_node=order.current_node_id,
+        from_node=old_node_id,
         to_node=target_node,
         action=action,
         operator_id=user.id,
@@ -233,11 +257,24 @@ async def approve_order(
 
 async def get_order_history(
     db: AsyncSession, order_id: int
-) -> list[OrderHistory]:
-    """Return the full transition history for an order."""
+):
+    """Return the full transition history for an order, with operator names."""
+    from app.auth.models import User
     result = await db.execute(
-        select(OrderHistory)
+        select(OrderHistory, User.display_name.label("operator_name"))
+        .outerjoin(User, OrderHistory.operator_id == User.id)
         .where(OrderHistory.order_id == order_id)
         .order_by(OrderHistory.created_at.asc())
     )
-    return list(result.scalars().all())
+    rows = result.all()
+    histories = []
+    for h, op_name in rows:
+        d = {
+            "id": h.id, "order_id": h.order_id,
+            "from_node": h.from_node, "to_node": h.to_node,
+            "action": h.action, "operator_id": h.operator_id,
+            "operator_name": op_name,
+            "comment": h.comment, "created_at": h.created_at,
+        }
+        histories.append(d)
+    return histories
