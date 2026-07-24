@@ -28,7 +28,7 @@ async def get_summary(db: AsyncSession) -> dict:
     week_completed = await db.scalar(
         select(func.count(Order.id)).where(
             Order.status == "completed",
-            func.strftime("%Y-%W", Order.updated_at) == func.strftime("%Y-%W", func.now()),
+            func.date_format(Order.updated_at, "%Y-%u") == func.date_format(func.now(), "%Y-%u"),
         )
     )
 
@@ -36,7 +36,7 @@ async def get_summary(db: AsyncSession) -> dict:
     month_completed = await db.scalar(
         select(func.count(Order.id)).where(
             Order.status == "completed",
-            func.strftime("%Y-%m", Order.updated_at) == func.strftime("%Y-%m", func.now()),
+            func.date_format(Order.updated_at, "%Y-%m") == func.date_format(func.now(), "%Y-%m"),
         )
     )
 
