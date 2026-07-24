@@ -26,6 +26,10 @@ class OrderResponse(BaseModel):
     created_by: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    approval_node_id: Optional[int] = None
+    approval_action: Optional[str] = None
+    approval_at: Optional[datetime] = None
+    can_user_approve: bool = False
 
     model_config = {"from_attributes": True}
 

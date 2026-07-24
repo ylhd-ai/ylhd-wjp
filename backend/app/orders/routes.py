@@ -30,13 +30,14 @@ async def list_orders(
     node: int | None = Query(default=None, ge=1, le=6),
     search: str | None = Query(default=None),
     my_approvals: bool = Query(default=False),
+    my_nodes_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """List orders with role-based filtering and pagination."""
     approver_node_ids = await service._get_approver_node_ids(db, current_user.id)
     items, total = await service.list_orders(
-        db, current_user, approver_node_ids, page, page_size, status, node, search, my_approvals
+        db, current_user, approver_node_ids, page, page_size, status, node, search, my_approvals, my_nodes_only
     )
     return schemas.OrderListResponse(
         items=[schemas.OrderResponse.model_validate(o) for o in items],
@@ -75,7 +76,9 @@ async def get_order(
         if not can_see:
             raise HTTPException(status_code=404, detail="订单不存在")
 
-    return order
+    resp = schemas.OrderResponse.model_validate(order)
+    resp.can_user_approve = await service.can_approve(db, current_user, order)
+    return resp
 
 
 @router.post("/{order_id}/approve", response_model=schemas.OrderResponse)

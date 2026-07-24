@@ -22,7 +22,7 @@ const items = ref([]); const loading = ref(true)
 async function fetch() {
   loading.value = true
   try {
-    const res = await listOrders({ status: 'pending', page_size: 100 })
+    const res = await listOrders({ status: 'pending', page_size: 100, my_nodes_only: true })
     items.value = res.data.items.map(o => ({ ...o, _wait: calcWait(o.created_at) }))
   } finally { loading.value = false }
 }

@@ -19,16 +19,14 @@ const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: tr
 
 const statusMap = { pending: '待审批', approved: '已通过', rejected: '已驳回', completed: '已完成' }
 
+const nodeLabels2 = { 1: '订单录入', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
 const columns = [
   { title: '订单号', key: 'order_no', width: 160, render(r) { return h(NButton, { text: true, onClick: () => router.push('/orders/' + r.id) }, { default: () => r.order_no }) } },
   { title: '客户', key: 'customer_name', width: 140 },
   { title: '金额', key: 'amount', width: 120, render(r) { return (r.amount || 0).toLocaleString() } },
-  { title: '当前节点', key: 'current_node_id', width: 100 },
-  { title: '状态', key: 'status', width: 100, render(r) {
-    const t = { pending: 'warning', approved: 'success', completed: 'info', rejected: 'error' }
-    return h(NTag, { type: t[r.status] || 'default', size: 'small' }, { default: () => statusMap[r.status] || r.status })
-  }},
-  { title: '审批时间', key: 'updated_at', width: 180, render(r) { return formatDateTime(r.updated_at) } }
+  { title: '审批节点', key: 'approval_node_id', width: 120, render(r) { return nodeLabels2[r.approval_node_id] || r.approval_node_id || '-' } },
+  { title: '操作', key: 'approval_action', width: 80, render(r) { return h(NTag, { type: r.approval_action === 'approve' ? 'success' : 'error', size: 'small' }, { default: () => r.approval_action === 'approve' ? '通过' : '驳回' }) } },
+  { title: '审批时间', key: 'approval_at', width: 180, render(r) { return formatDateTime(r.approval_at) } }
 ]
 
 async function fetch() {

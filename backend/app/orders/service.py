@@ -1,4 +1,4 @@
-"""Order business logic with user-isolation filtering."""
+﻿"""Order business logic with user-isolation filtering."""
 from datetime import datetime
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +10,7 @@ from app.workflow.graph import build_workflow, NODES
 from app.workflow.state import OrderState
 
 
-# ── Order number generator ────────────────────────────────
+# 鈹€鈹€ Order number generator 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 def _generate_order_no() -> str:
     """Generate unique order number: PO-YYYYMMDD-XXXX."""
@@ -18,7 +18,7 @@ def _generate_order_no() -> str:
     return f"PO-{now.strftime('%Y%m%d')}-{now.microsecond:04d}"
 
 
-# ── User isolation helpers ────────────────────────────────
+# 鈹€鈹€ User isolation helpers 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 async def _get_approver_node_ids(db: AsyncSession, user_id: int) -> list[int]:
     """Return node IDs the given user can approve."""
@@ -50,23 +50,20 @@ def _apply_user_filter(stmt, user: User, approver_node_ids: list[int]):
         return stmt
     if user.role == "viewer":
         return stmt  # read-only enforced at route level
-    # approver: current_node is one they approve OR they approved before (non-pending)
+    # approver: current_node is one they approve OR they approved before
     return stmt.where(
         or_(
             Order.current_node_id.in_(approver_node_ids),
-            and_(
-                Order.id.in_(
-                    select(Approval.order_id).where(
-                        Approval.approver_id == user.id
-                    )
-                ),
-                Order.status != 'pending'
+            Order.id.in_(
+                select(Approval.order_id).where(
+                    Approval.approver_id == user.id
+                )
             ),
         )
     )
 
 
-# ── CRUD operations ───────────────────────────────────────
+# 鈹€鈹€ CRUD operations 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 async def create_order(
     db: AsyncSession, data: dict, user: User
@@ -92,7 +89,7 @@ async def create_order(
         to_node=1,
         action="submit",
         operator_id=user.id,
-        comment="订单创建",
+        comment="璁㈠崟鍒涘缓",
     )
     db.add(history)
 
@@ -115,6 +112,7 @@ async def list_orders(
     node_filter: Optional[int] = None,
     search: Optional[str] = None,
     my_approvals: bool = False,
+    my_nodes_only: bool = False,
 ) -> tuple[list[Order], int]:
     """List orders with role-based filtering and pagination."""
     stmt = select(Order)
@@ -132,7 +130,10 @@ async def list_orders(
         )
 
     # Apply scope filter
-    if my_approvals:
+    if my_nodes_only:
+        if user.role != "admin":
+            stmt = stmt.where(Order.current_node_id.in_(approver_node_ids))
+    elif my_approvals:
         stmt = stmt.where(
             Order.id.in_(
                 select(Approval.order_id).where(Approval.approver_id == user.id)
@@ -151,10 +152,37 @@ async def list_orders(
     result = await db.execute(stmt)
     items = list(result.scalars().all())
 
+    # Attach latest approval data per order for my_approvals mode
+    if my_approvals and items:
+        order_ids = [o.id for o in items]
+        subq = (
+            select(
+                Approval.order_id,
+                func.max(Approval.id).label("max_id")
+            )
+            .where(
+                and_(
+                    Approval.order_id.in_(order_ids),
+                    Approval.approver_id == user.id
+                )
+            )
+            .group_by(Approval.order_id)
+        ).subquery()
+        result2 = await db.execute(
+            select(Approval).join(subq, Approval.id == subq.c.max_id)
+        )
+        approval_map = {a.order_id: a for a in result2.scalars().all()}
+        for order in items:
+            a = approval_map.get(order.id)
+            if a:
+                order.approval_node_id = a.node_id
+                order.approval_action = a.action
+                order.approval_at = a.created_at
+
     return items, total
 
 
-# ── Approval logic ────────────────────────────────────────
+# 鈹€鈹€ Approval logic 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 async def can_approve(
     db: AsyncSession, user: User, order: Order
@@ -179,7 +207,7 @@ async def approve_order(
     allowed = await _get_allowed_transitions(db, order.current_node_id)
     if action == "approve" and target_node_id is not None:
         if target_node_id not in allowed and target_node_id != 0:
-            raise ValueError(f"不允许从节点 {order.current_node_id} 跳转到节点 {target_node_id}")
+            raise ValueError(f"涓嶅厑璁镐粠鑺傜偣 {order.current_node_id} 璺宠浆鍒拌妭鐐?{target_node_id}")
 
     # Optimistic lock: increment version
     result = await db.execute(
@@ -189,7 +217,7 @@ async def approve_order(
     )
     current = result.scalar_one_or_none()
     if current is None:
-        raise ValueError("订单已被他人处理，请刷新页面")
+        raise ValueError("璁㈠崟宸茶浠栦汉澶勭悊锛岃鍒锋柊椤甸潰")
 
     # Save old node before modification (identity map shares the same object)
     old_node_id = order.current_node_id

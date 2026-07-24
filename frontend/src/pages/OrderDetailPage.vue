@@ -50,7 +50,7 @@ const store = useUserStore()
 const order = ref(null); const history = ref([]); const loading = ref(true); const submitting = ref(false)
 const comment = ref(''); const targetNode = ref(null); const allowedTargets = ref([])
 
-const canApprove = computed(() => store.isAdmin || store.isApprover)
+const canApprove = computed(() => order.value?.can_user_approve ?? false)
 const justApproved = ref(false)
 
 function formatTime(t) { return formatDateTime(t) }
@@ -87,12 +87,18 @@ watch(targetOptions, (opts) => {
 async function load() {
   loading.value = true
   try {
-    const [o, h, t] = await Promise.all([
+    const [o, h] = await Promise.all([
       getOrder(props.id),
       getOrderHistory(props.id),
-      canApprove.value ? getAllowedTargets(props.id) : Promise.resolve({ data: [] })
     ])
-    order.value = o.data; history.value = h.data; allowedTargets.value = t.data
+    order.value = o.data; history.value = h.data
+    // Fetch allowed targets only if user can approve this order
+    if (o.data.can_user_approve && o.data.status === 'pending') {
+      const t = await getAllowedTargets(props.id)
+      allowedTargets.value = t.data
+    } else {
+      allowedTargets.value = []
+    }
     // Reset target node to default (next sequential)
     targetNode.value = null
   } catch (e) { message.error(e.response?.data?.detail || '加载失败') }
