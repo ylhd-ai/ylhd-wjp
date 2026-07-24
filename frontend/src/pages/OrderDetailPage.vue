@@ -6,7 +6,7 @@
         <n-descriptions-item label="客户">{{ order.customer_name }}</n-descriptions-item>
         <n-descriptions-item label="产品">{{ order.product_desc || '-' }}</n-descriptions-item>
         <n-descriptions-item label="金额">{{ (order.amount || 0).toLocaleString() }}</n-descriptions-item>
-        <n-descriptions-item label="当前节点">{{ order.current_node_id }}</n-descriptions-item>
+        <n-descriptions-item label="当前节点">{{ order.current_node_id ? (nodeLabels[order.current_node_id] || '节点' + order.current_node_id) : '-' }}</n-descriptions-item>
         <n-descriptions-item label="状态"><n-tag :type="statusType">{{ statusText }}</n-tag></n-descriptions-item>
       </n-descriptions>
 
@@ -23,7 +23,7 @@
         <n-divider />
         <n-h4>审批操作</n-h4>
         <n-form-item label="审批意见"><n-input v-model:value="comment" type="textarea" placeholder="可选" /></n-form-item>
-        <n-form-item label="跳转到">
+        <n-form-item v-if="!isLastNode" label="跳转到">
           <n-select v-model:value="targetNode" :options="targetOptions" placeholder="选择目标节点" />
         </n-form-item>
         <n-space>
@@ -52,6 +52,7 @@ const comment = ref(''); const targetNode = ref(null); const allowedTargets = re
 
 const canApprove = computed(() => order.value?.can_user_approve ?? false)
 const justApproved = ref(false)
+const isLastNode = computed(() => order.value?.current_node_id === 6)
 
 function formatTime(t) { return formatDateTime(t) }
 const nodeLabels = { 1: '订单录入', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
@@ -63,18 +64,16 @@ function formatHistoryTitle(h) {
   const to = h.to_node ? ' → ' + (nodeLabels[h.to_node] || ('节点' + h.to_node)) : ''
   return nodeName + ' — ' + action + ' (' + name + ')' + to
 }
-const statusType = computed(() => order.value?.status === 'completed' ? 'success' : 'warning')
-const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : '未完成')
+const statusMap = { pending: ['warning', '待审批'], approved: ['info', '已通过'], rejected: ['error', '已驳回'], completed: ['success', '已完成'] }
+const statusType = computed(() => statusMap[order.value?.status]?.[0] || 'default')
+const statusText = computed(() => statusMap[order.value?.status]?.[1] || order.value?.status)
 
 // Target options: all subsequent nodes, default to next one
 const targetOptions = computed(() => {
   if (!allowedTargets.value.length) return []
-  const current = order.value?.current_node_id || 0
-  // Filter forward-only targets (> current node), sorted ascending
   return allowedTargets.value
-    .filter(t => t > current)
     .sort((a, b) => a - b)
-    .map(t => ({ label: '节点 ' + t, value: t }))
+    .map(t => ({ label: (nodeLabels[t] || '节点 ' + t), value: t }))
 })
 
 // Default to next sequential node

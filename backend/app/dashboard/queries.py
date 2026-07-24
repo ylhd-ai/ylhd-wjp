@@ -14,15 +14,21 @@ async def get_summary(db: AsyncSession) -> dict:
         )
     )
 
-    # Pending approval
-    pending = await db.scalar(
-        select(func.count(Order.id)).where(Order.status == "pending")
+    # Abnormal (rejected)
+    abnormal = await db.scalar(
+        select(func.count(Order.id)).where(Order.status == "rejected")
     )
 
     # In progress (approved but not completed)
     in_progress = await db.scalar(
+        select(func.count(Order.id)).where(Order.status != "completed")
+    )
+
+    # This week completed
+    week_completed = await db.scalar(
         select(func.count(Order.id)).where(
-            Order.status.in_(["pending", "approved"])
+            Order.status == "completed",
+            func.strftime("%Y-%W", Order.updated_at) == func.strftime("%Y-%W", func.now()),
         )
     )
 
@@ -30,13 +36,14 @@ async def get_summary(db: AsyncSession) -> dict:
     month_completed = await db.scalar(
         select(func.count(Order.id)).where(
             Order.status == "completed",
-            func.strftime("%Y-%m", Order.created_at) == func.strftime("%Y-%m", func.now()),
+            func.strftime("%Y-%m", Order.updated_at) == func.strftime("%Y-%m", func.now()),
         )
     )
 
     return {
         "today_new": today_new or 0,
-        "pending_approval": pending or 0,
+        "abnormal": abnormal or 0,
+        "week_completed": week_completed or 0,
         "in_progress": in_progress or 0,
         "month_completed": month_completed or 0,
     }
@@ -46,6 +53,7 @@ async def get_node_distribution(db: AsyncSession) -> list[dict]:
     """Return order count per workflow node."""
     result = await db.execute(
         select(Order.current_node_id, func.count(Order.id))
+        .where(Order.current_node_id > 0)
         .group_by(Order.current_node_id)
         .order_by(Order.current_node_id)
     )

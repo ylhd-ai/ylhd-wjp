@@ -234,14 +234,14 @@ async def approve_order(
             current.current_node_id = new_target
             target_node_id = new_target
     else:
-        is_final = len(allowed) == 0
+        is_final = len(allowed) == 0 or old_node_id == max(NODES.keys())
         if is_final:
             current.status = "completed"
         elif target_node_id is None:
             current.status = "approved"
         else:
             current.status = "pending"
-        current.current_node_id = target_node_id or current.current_node_id
+        current.current_node_id = 0 if is_final else (target_node_id or current.current_node_id)
     current.version += 1
 
     # Record approval

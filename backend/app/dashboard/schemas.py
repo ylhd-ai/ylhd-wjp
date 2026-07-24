@@ -3,10 +3,11 @@ from pydantic import BaseModel
 
 
 class SummaryResponse(BaseModel):
-    """Top-level dashboard summary."""
+    """Dashboard summary: ???? / ??? / ???? / ???? / ????."""
     today_new: int
-    pending_approval: int
     in_progress: int
+    abnormal: int
+    week_completed: int
     month_completed: int
 
 

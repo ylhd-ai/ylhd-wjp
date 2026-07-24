@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func
 from app.db.session import get_db
-from app.auth.middleware import require_admin
+from app.auth.middleware import require_admin, require_admin_or_viewer
 from app.auth.models import User, NodeApprover, NodeTransition
 from app.admin import schemas
 
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/admin", tags=["管理后台"])
 @router.get("/users", response_model=list[schemas.AdminUserOut])
 async def list_users(
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(require_admin_or_viewer),
 ):
     """List all users with their approver node assignments."""
     result = await db.execute(select(User).order_by(User.id))
@@ -44,7 +44,7 @@ async def update_user(
     user_id: int,
     body: schemas.AdminUserUpdate,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(require_admin_or_viewer),
 ):
     """Update user role, active status, and approver node assignments."""
     result = await db.execute(select(User).where(User.id == user_id))

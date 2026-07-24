@@ -9,10 +9,10 @@ const routes = [
       { path: 'dashboard', name: 'Dashboard', component: () => import('../pages/DashboardPage.vue') },
       { path: 'orders', name: 'OrderList', component: () => import('../pages/OrderListPage.vue') },
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true },
-      { path: 'approval', name: 'Approval', component: () => import('../pages/ApprovalPage.vue'), meta: { role: 'approver' } },
+      { path: 'approval', name: 'Approval', component: () => import('../pages/ApprovalPage.vue') },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
       { path: 'workflow-config', name: 'WorkflowConfig', component: () => import('../pages/WorkflowConfigPage.vue'), meta: { role: 'admin' } },
-      { path: 'approval-history', name: 'ApprovalHistory', component: () => import('../pages/ApprovalHistoryPage.vue'), meta: { role: 'approver' } },
+      { path: 'approval-history', name: 'ApprovalHistory', component: () => import('../pages/ApprovalHistoryPage.vue') },
     ]
   }
 ]
@@ -29,12 +29,10 @@ router.beforeEach((to, from, next) => {
   if (!store.user) {
     store.fetchUser().finally(() => {
       if (!store.user && !to.meta.public) return next('/login')
-      if (to.meta.role === 'approver' && store.role === 'viewer') return next('/dashboard')
-      next()
+          next()
     })
     return
   }
-  if (to.meta.role === 'approver' && store.role === 'viewer') return next('/dashboard')
   next()
 })
 

@@ -55,8 +55,15 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
+async def require_admin_or_viewer(current_user: User = Depends(get_current_user)) -> User:
+    """Allow admin or viewer role."""
+    if current_user.role not in ("admin", "viewer"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员或观察者权限")
+    return current_user
+
+
 async def require_approver(current_user: User = Depends(get_current_user)) -> User:
     """Only allow approver or admin role."""
-    if current_user.role not in ("approver", "admin"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要审批权限")
+    if current_user.role not in ("approver", "admin", "viewer"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要审批权限，请先分配审批节点")
     return current_user

@@ -9,7 +9,7 @@ export const useUserStore = defineStore('user', () => {
   const isLoggedIn = computed(() => !!token.value)
   const role = computed(() => user.value?.role || '')
   const isAdmin = computed(() => role.value === 'admin')
-  const isApprover = computed(() => role.value === 'approver')
+  const isApprover = computed(() => role.value === 'approver' || role.value === 'viewer')
 
   function setAuth(t) {
     token.value = t

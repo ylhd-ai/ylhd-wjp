@@ -1,12 +1,15 @@
 """Dashboard API routes."""
+import asyncio
+import json
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db.session import get_db
+from app.db.session import get_db, async_session
 from app.auth.middleware import get_current_user
 from app.auth.models import User
 from app.dashboard import queries, schemas
 
-router = APIRouter(prefix="/api/dashboard", tags=["数据看板"])
+router = APIRouter(prefix="/api/dashboard", tags=["????"])
 
 
 @router.get("/summary", response_model=schemas.SummaryResponse)
@@ -17,6 +20,31 @@ async def get_summary(
     """Get dashboard summary counts."""
     data = await queries.get_summary(db)
     return schemas.SummaryResponse(**data)
+
+
+@router.get("/sse/stream")
+async def sse_stream():
+    """SSE ???? summary ???? 10 ???."""
+    async def event_generator():
+        while True:
+            try:
+                async with async_session() as session:
+                    data = await queries.get_summary(session)
+                    payload = json.dumps(data, ensure_ascii=False)
+                    yield f"data: {payload}\n\n"
+            except Exception:
+                yield f"data: {json.dumps({})}\n\n"
+            await asyncio.sleep(10)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get(

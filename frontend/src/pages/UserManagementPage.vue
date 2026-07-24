@@ -46,7 +46,7 @@ const columns = [
   { title: '姓名', key: 'display_name', width: 100 },
   { title: '角色', key: 'role', width: 90, render(r) { const m = { admin: '管理员', approver: '审批人', viewer: '观察者' }; return m[r.role] || r.role } },
   { title: '企微状态', key: 'wecom_status', width: 90, render(r) { return h(NTag, { type: r.wecom_status === 1 ? 'success' : 'error', size: 'small' }, { default: () => wecomStatusMap[r.wecom_status] || r.wecom_status }) } },
-  { title: '负责节点', key: 'approver_node_ids', width: 150, render(r) { return r.role === 'approver' ? (r.approver_node_ids || []).map(i => nodeLabels[i] || i).join(', ') : '-' } },
+  { title: '负责节点', key: 'approver_node_ids', width: 150, render(r) { return (r.role === 'approver' || r.role === 'viewer') ? (r.approver_node_ids || []).map(i => nodeLabels[i] || i).join(', ') : '-' } },
   { title: '操作', key: 'actions', width: 80, render(r) { return h(NButton, { size: 'small', onClick: () => openEdit(r) }, { default: () => '编辑' }) } }
 ]
 

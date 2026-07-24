@@ -41,11 +41,13 @@ const menuOptions = computed(() => {
     { label: '数据全览', key: '/dashboard' },
     { label: '订单管理', key: '/orders' },
   ]
-  if (store.isAdmin) {
+  if (store.isAdmin || store.role === 'viewer') {
     items.push({ label: '用户管理', key: '/users' })
+  }
+  if (store.isAdmin) {
     items.push({ label: '流程配置', key: '/workflow-config' })
   }
-  if (store.isApprover) {
+  if (store.isApprover || store.role === 'viewer') {
     items.push({ label: '我的审批', key: '/approval' })
     items.push({ label: '审批历史', key: '/approval-history' })
   }

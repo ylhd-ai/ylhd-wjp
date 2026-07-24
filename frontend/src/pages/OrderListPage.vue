@@ -26,7 +26,7 @@ const columns = [
   { title: '订单号', key: 'order_no', width: 180 },
   { title: '客户', key: 'customer_name', width: 140 },
   { title: '金额', key: 'amount', width: 120, render(r) { return (r.amount || 0).toLocaleString() } },
-  { title: '当前节点', key: 'current_node_id', width: 120, render(r) { return h(NTag, { type: 'info', size: 'small' }, { default: () => nodeLabels[r.current_node_id] || r.current_node_id }) } },
+  { title: '当前节点', key: 'current_node_id', width: 120, render(r) { const label = r.current_node_id ? (nodeLabels[r.current_node_id] || r.current_node_id) : '-'; return h(NTag, { type: 'info', size: 'small' }, { default: () => label }) } },
   { title: '创建时间', key: 'created_at', width: 170, render(r) { return formatDateTime(r.created_at) } },
   { title: '操作', key: 'actions', width: 80, render(r) { return h(NButton, { size: 'small', onClick: () => router.push('/orders/' + r.id) }, { default: () => '详情' }) } }
 ]
