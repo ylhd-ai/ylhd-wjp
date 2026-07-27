@@ -9,6 +9,7 @@ export const useUserStore = defineStore('user', () => {
   const isLoggedIn = computed(() => !!token.value)
   const role = computed(() => user.value?.role || '')
   const isAdmin = computed(() => role.value === 'admin')
+  const isViewer = computed(() => role.value === 'viewer')
   const isApprover = computed(() => role.value === 'approver' || role.value === 'viewer')
 
   function setAuth(t) {
@@ -31,5 +32,5 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
-  return { user, token, isLoggedIn, role, isAdmin, isApprover, setAuth, clearAuth, fetchUser }
+  return { user, token, isLoggedIn, role, isAdmin, isViewer, isApprover, setAuth, clearAuth, fetchUser }
 })

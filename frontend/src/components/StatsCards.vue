@@ -1,67 +1,18 @@
 <template>
   <n-grid cols="5" x-gap="12" responsive="screen" item-responsive>
-    <n-grid-item span="5 m:1 l:1">
-      <n-card class="stat-card">
+    <n-grid-item v-for="card in cards" :key="card.key" span="5 m:1 l:1">
+      <n-card
+        :class="['stat-card', { 'stat-card-clickable': isViewer }]"
+        @click="onCardClick(card.key)"
+      >
         <n-space align="center" justify="space-between">
           <n-space vertical :size="2">
-            <n-text depth="3" class="stat-label">今日新增</n-text>
-            <n-text class="stat-value">{{ data.today_new }}</n-text>
-            <n-text v-if="deltaText('today_new')" depth="3" class="stat-delta"
-              :type="deltaType('today_new')">{{ deltaText('today_new') }}</n-text>
+            <n-text depth="3" class="stat-label">{{ card.label }}</n-text>
+            <n-text class="stat-value">{{ data[card.key] }}</n-text>
+            <n-text v-if="deltaText(card.key)" depth="3" class="stat-delta"
+              :type="deltaType(card.key)">{{ deltaText(card.key) }}</n-text>
           </n-space>
-          <TrendChart v-if="trend" :data="trend.today_new" color="#18a058" />
-        </n-space>
-      </n-card>
-    </n-grid-item>
-    <n-grid-item span="5 m:1 l:1">
-      <n-card class="stat-card">
-        <n-space align="center" justify="space-between">
-          <n-space vertical :size="2">
-            <n-text depth="3" class="stat-label">进行中</n-text>
-            <n-text class="stat-value">{{ data.in_progress }}</n-text>
-            <n-text v-if="deltaText('in_progress')" depth="3" class="stat-delta"
-              :type="deltaType('in_progress')">{{ deltaText('in_progress') }}</n-text>
-          </n-space>
-          <TrendChart v-if="trend" :data="trend.in_progress" color="#2080f0" />
-        </n-space>
-      </n-card>
-    </n-grid-item>
-    <n-grid-item span="5 m:1 l:1">
-      <n-card class="stat-card">
-        <n-space align="center" justify="space-between">
-          <n-space vertical :size="2">
-            <n-text depth="3" class="stat-label">异常订单</n-text>
-            <n-text class="stat-value">{{ data.abnormal }}</n-text>
-            <n-text v-if="deltaText('abnormal')" depth="3" class="stat-delta"
-              :type="deltaType('abnormal')">{{ deltaText('abnormal') }}</n-text>
-          </n-space>
-          <TrendChart v-if="trend" :data="trend.abnormal" color="#d03050" />
-        </n-space>
-      </n-card>
-    </n-grid-item>
-    <n-grid-item span="5 m:1 l:1">
-      <n-card class="stat-card">
-        <n-space align="center" justify="space-between">
-          <n-space vertical :size="2">
-            <n-text depth="3" class="stat-label">本周完成</n-text>
-            <n-text class="stat-value">{{ data.week_completed }}</n-text>
-            <n-text v-if="deltaText('week_completed')" depth="3" class="stat-delta"
-              :type="deltaType('week_completed')">{{ deltaText('week_completed') }}</n-text>
-          </n-space>
-          <TrendChart v-if="trend" :data="trend.week_completed" color="#f0a020" />
-        </n-space>
-      </n-card>
-    </n-grid-item>
-    <n-grid-item span="5 m:1 l:1">
-      <n-card class="stat-card">
-        <n-space align="center" justify="space-between">
-          <n-space vertical :size="2">
-            <n-text depth="3" class="stat-label">本月完成</n-text>
-            <n-text class="stat-value">{{ data.month_completed }}</n-text>
-            <n-text v-if="deltaText('month_completed')" depth="3" class="stat-delta"
-              :type="deltaType('month_completed')">{{ deltaText('month_completed') }}</n-text>
-          </n-space>
-          <TrendChart v-if="trend" :data="trend.month_completed" color="#7c3aed" />
+          <TrendChart v-if="trend" :data="trend[card.key]" :color="card.color" />
         </n-space>
       </n-card>
     </n-grid-item>
@@ -69,12 +20,13 @@
 </template>
 
 <script setup>
-import { h, onMounted, onUnmounted } from 'vue'
+import { h, onMounted, onUnmounted, computed } from 'vue'
 import { NGrid, NGridItem, NCard, NText, NSpace } from 'naive-ui'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { useUserStore } from '../stores/user'
 
 echarts.use([LineChart, GridComponent, CanvasRenderer])
 
@@ -82,6 +34,25 @@ const props = defineProps({
   data: { type: Object, required: true },
   trend: { type: Object, default: null },
 })
+
+const emit = defineEmits(['card-click'])
+
+const store = useUserStore()
+const isViewer = computed(() => store.role === 'viewer')
+
+const cards = [
+  { key: 'today_new', label: '今日新增', color: '#18a058' },
+  { key: 'in_progress', label: '进行中', color: '#2080f0' },
+  { key: 'abnormal', label: '异常订单', color: '#d03050' },
+  { key: 'week_completed', label: '本周完成', color: '#f0a020' },
+  { key: 'month_completed', label: '本月完成', color: '#7c3aed' },
+]
+
+function onCardClick(key) {
+  if (isViewer.value) {
+    emit('card-click', key)
+  }
+}
 
 function deltaText(key) {
   if (!props.trend || !Array.isArray(props.trend[key]) || props.trend[key].length < 2) return ''
@@ -137,6 +108,14 @@ const TrendChart = {
 
 <style scoped>
 .stat-card { border-radius: 6px; }
+.stat-card-clickable {
+  cursor: pointer;
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+.stat-card-clickable:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  transform: translateY(-2px);
+}
 .stat-label { font-size: 13px; }
 .stat-value { font-size: 28px; font-weight: 700; line-height: 1.2; }
 .stat-delta { font-size: 12px; }

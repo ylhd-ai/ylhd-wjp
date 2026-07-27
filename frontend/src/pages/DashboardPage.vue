@@ -1,7 +1,7 @@
 ﻿<template>
   <n-space vertical size="large">
     <!-- 统计卡片 -->
-    <StatsCards :data="summary" :trend="trend" />
+    <StatsCards :data="summary" :trend="trend" @card-click="handleCardClick" />
 
     <!-- ECharts 图表区 -->
     <n-grid cols="2" x-gap="16">
@@ -29,6 +29,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import StatsCards from '../components/StatsCards.vue'
 import { getSummary, getNodeDistribution, getAvgTime, getTrend, ssePath } from '../api/dashboard'
 import { useSSE } from '../hooks/useSSE'
+import { useRouter } from 'vue-router'
 
 echarts.use([BarChart, LineChart, TitleComponent, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer])
 
@@ -42,6 +43,15 @@ const lineRef = ref(null)
 let barChart = null
 let lineChart = null
 let pollTimer = null
+
+const router = useRouter()
+
+function handleCardClick(filterKey) {
+  router.push({
+    path: '/orders',
+    query: { filter_type: filterKey },
+  })
+}
 
 // 加载全量数据
 async function loadAll() {

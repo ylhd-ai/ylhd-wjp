@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
 from app.orders.models import Order, OrderHistory, Approval
+from app.orders.filters import week_cond, month_cond
 from app.auth.models import User, NodeApprover, NodeTransition
 from app.notifications import outbox as notif_outbox
 from app.workflow.graph import build_workflow, NODES
@@ -111,6 +112,7 @@ async def list_orders(
     status_filter: Optional[str] = None,
     node_filter: Optional[int] = None,
     search: Optional[str] = None,
+    filter_type: Optional[str] = None,
     my_approvals: bool = False,
     my_nodes_only: bool = False,
 ) -> tuple[list[Order], int]:
@@ -128,6 +130,16 @@ async def list_orders(
                 Order.customer_name.ilike(f"%{search}%"),
             )
         )
+    if filter_type == "today_new":
+        stmt = stmt.where(func.date(Order.created_at) == func.current_date())
+    elif filter_type == "in_progress":
+        stmt = stmt.where(Order.status != "completed")
+    elif filter_type == "abnormal":
+        stmt = stmt.where(Order.status == "rejected")
+    elif filter_type == "week_completed":
+        stmt = stmt.where(and_(Order.status == "completed", week_cond(Order.updated_at)))
+    elif filter_type == "month_completed":
+        stmt = stmt.where(and_(Order.status == "completed", month_cond(Order.updated_at)))
 
     # Apply scope filter
     if my_nodes_only:
