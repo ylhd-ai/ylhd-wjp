@@ -18,3 +18,7 @@ export function getOrderHistory(id) {
 export function getAllowedTargets(id) {
   return api.get(`/orders/${id}/targets`)
 }
+
+export function myApprovals(params = {}) {
+  return api.get('/orders/approvals/my', { params })
+}

@@ -3,41 +3,38 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, case
 from app.orders.models import Order
 from app.workflow.graph import NODES
+from app.config import get_settings
 
 
 async def get_summary(db: AsyncSession) -> dict:
-    """Return today-new, pending, in-progress, and month-completed counts."""
-    # Today new
-    today_new = await db.scalar(
-        select(func.count(Order.id)).where(
-            func.date(Order.created_at) == func.current_date()
-        )
-    )
+    """Return today-new, in-progress, abnormal, week/month completed counts."""
+    settings = get_settings()
+    is_mysql = "mysql" in settings.database_url
 
-    # Abnormal (rejected)
+    def week_cond(col):
+        if is_mysql:
+            return func.date_format(col, "%Y-%u") == func.date_format(func.now(), "%Y-%u")
+        return func.strftime("%Y-%W", col) == func.strftime("%Y-%W", func.now())
+
+    def month_cond(col):
+        if is_mysql:
+            return func.date_format(col, "%Y-%m") == func.date_format(func.now(), "%Y-%m")
+        return func.strftime("%Y-%m", col) == func.strftime("%Y-%m", func.now())
+
+    today_new = await db.scalar(
+        select(func.count(Order.id)).where(func.date(Order.created_at) == func.current_date())
+    )
     abnormal = await db.scalar(
         select(func.count(Order.id)).where(Order.status == "rejected")
     )
-
-    # In progress (approved but not completed)
     in_progress = await db.scalar(
         select(func.count(Order.id)).where(Order.status != "completed")
     )
-
-    # This week completed
     week_completed = await db.scalar(
-        select(func.count(Order.id)).where(
-            Order.status == "completed",
-            func.date_format(Order.updated_at, "%Y-%u") == func.date_format(func.now(), "%Y-%u"),
-        )
+        select(func.count(Order.id)).where(Order.status == "completed", week_cond(Order.updated_at))
     )
-
-    # This month completed
     month_completed = await db.scalar(
-        select(func.count(Order.id)).where(
-            Order.status == "completed",
-            func.date_format(Order.updated_at, "%Y-%m") == func.date_format(func.now(), "%Y-%m"),
-        )
+        select(func.count(Order.id)).where(Order.status == "completed", month_cond(Order.updated_at))
     )
 
     return {
@@ -47,7 +44,6 @@ async def get_summary(db: AsyncSession) -> dict:
         "in_progress": in_progress or 0,
         "month_completed": month_completed or 0,
     }
-
 
 async def get_node_distribution(db: AsyncSession) -> list[dict]:
     """Return order count per workflow node."""
@@ -70,20 +66,13 @@ async def get_node_distribution(db: AsyncSession) -> list[dict]:
 
 
 async def get_avg_node_time(db: AsyncSession) -> list[dict]:
-    """Return average time (hours) spent at each node.
-
-    Computed from order_history transitions: for each order that moved
-    through a node, calculate the time difference to the next node.
-    Uses raw SQL for MySQL-compatible time functions.
-    """
-    result = await db.execute(
-        text("""
-            SELECT
-                oh.from_node,
-                AVG(
-                    julianday(COALESCE(next_oh.created_at, 'now'))
-                    - julianday(oh.created_at)
-                ) * 24 AS avg_hours
+    """Return average time (hours) spent at each node. Uses dialect-appropriate SQL."""
+    settings = get_settings()
+    is_mysql = "mysql" in settings.database_url
+    if is_mysql:
+        sql = text("""
+            SELECT oh.from_node,
+                AVG(TIMESTAMPDIFF(HOUR, oh.created_at, COALESCE(next_oh.created_at, NOW()))) AS avg_hours
             FROM order_history oh
             LEFT JOIN order_history next_oh
                 ON next_oh.order_id = oh.order_id
@@ -92,10 +81,23 @@ async def get_avg_node_time(db: AsyncSession) -> list[dict]:
                     WHERE order_id = oh.order_id AND id > oh.id
                 )
             WHERE oh.from_node IS NOT NULL AND oh.from_node > 0
-            GROUP BY oh.from_node
-            ORDER BY oh.from_node
+            GROUP BY oh.from_node ORDER BY oh.from_node
         """)
-    )
+    else:
+        sql = text("""
+            SELECT oh.from_node,
+                AVG(julianday(COALESCE(next_oh.created_at, 'now')) - julianday(oh.created_at)) * 24 AS avg_hours
+            FROM order_history oh
+            LEFT JOIN order_history next_oh
+                ON next_oh.order_id = oh.order_id
+                AND next_oh.id = (
+                    SELECT MIN(id) FROM order_history
+                    WHERE order_id = oh.order_id AND id > oh.id
+                )
+            WHERE oh.from_node IS NOT NULL AND oh.from_node > 0
+            GROUP BY oh.from_node ORDER BY oh.from_node
+        """)
+    result = await db.execute(sql)
     avg_times = []
     for row in result.all():
         node_id = int(row[0])

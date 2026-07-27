@@ -1,7 +1,7 @@
 """Order management API routes with role-based access control."""
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, desc
 from app.db.session import get_db
 from app.auth.models import User
 from app.auth.middleware import get_current_user, require_admin, require_approver
@@ -126,6 +126,38 @@ async def get_history(
         raise HTTPException(status_code=404, detail="订单不存在")
     items = await service.get_order_history(db, order_id)
     return [schemas.OrderHistoryResponse.model_validate(h) for h in items]
+
+
+@router.get("/approvals/my", response_model=list[schemas.ApprovalRecord])
+async def my_approval_records(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return current user approval records, newest first."""
+    result = await db.execute(
+        select(Approval, Order.order_no, Order.customer_name, Order.amount)
+        .join(Order, Approval.order_id == Order.id)
+        .where(Approval.approver_id == current_user.id)
+        .order_by(desc(Approval.created_at))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    records = []
+    for a, order_no, customer_name, amount in result.all():
+        records.append(schemas.ApprovalRecord(
+            id=a.id,
+            order_id=a.order_id,
+            order_no=order_no,
+            customer_name=customer_name,
+            amount=amount or 0,
+            node_id=a.node_id,
+            action=a.action,
+            comment=a.comment,
+            created_at=a.created_at,
+        ))
+    return records
 
 
 @router.get("/{order_id}/targets", response_model=list[int])

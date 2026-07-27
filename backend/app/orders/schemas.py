@@ -49,6 +49,21 @@ class ApprovalRequest(BaseModel):
     comment: Optional[str] = None
 
 
+class ApprovalRecord(BaseModel):
+    """Single approval record with order summary."""
+    id: int
+    order_id: int
+    order_no: str
+    customer_name: str
+    amount: float
+    node_id: int
+    action: str
+    comment: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
 class OrderHistoryResponse(BaseModel):
     """Order transition history record."""
     id: int

@@ -64,9 +64,8 @@ function formatHistoryTitle(h) {
   const to = h.to_node ? ' → ' + (nodeLabels[h.to_node] || ('节点' + h.to_node)) : ''
   return nodeName + ' — ' + action + ' (' + name + ')' + to
 }
-const statusMap = { pending: ['warning', '待审批'], approved: ['info', '已通过'], rejected: ['error', '已驳回'], completed: ['success', '已完成'] }
-const statusType = computed(() => statusMap[order.value?.status]?.[0] || 'default')
-const statusText = computed(() => statusMap[order.value?.status]?.[1] || order.value?.status)
+const statusType = computed(() => order.value?.status === 'completed' ? 'success' : 'warning')
+const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : '未完成')
 
 // Target options: all subsequent nodes, default to next one
 const targetOptions = computed(() => {

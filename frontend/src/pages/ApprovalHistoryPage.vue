@@ -9,7 +9,7 @@ import { ref, onMounted, watch, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NCard, NButton, NTag } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
-import { listOrders } from '../api/orders'
+import { myApprovals } from '../api/orders'
 import { formatDateTime } from '../utils/time'
 
 const router = useRouter()
@@ -24,17 +24,17 @@ const columns = [
   { title: '订单号', key: 'order_no', width: 160, render(r) { return h(NButton, { text: true, onClick: () => router.push('/orders/' + r.id) }, { default: () => r.order_no }) } },
   { title: '客户', key: 'customer_name', width: 140 },
   { title: '金额', key: 'amount', width: 120, render(r) { return (r.amount || 0).toLocaleString() } },
-  { title: '审批节点', key: 'approval_node_id', width: 120, render(r) { return nodeLabels2[r.approval_node_id] || r.approval_node_id || '-' } },
-  { title: '操作', key: 'approval_action', width: 80, render(r) { return h(NTag, { type: r.approval_action === 'approve' ? 'success' : 'error', size: 'small' }, { default: () => r.approval_action === 'approve' ? '通过' : '驳回' }) } },
-  { title: '审批时间', key: 'approval_at', width: 180, render(r) { return formatDateTime(r.approval_at) } }
+  { title: '审批节点', key: 'approval_node_id', width: 120, render(r) { return nodeLabels2[r.node_id] || r.node_id || '-' } },
+  { title: '操作', key: 'approval_action', width: 80, render(r) { return h(NTag, { type: r.action === 'approve' ? 'success' : 'error', size: 'small' }, { default: () => r.action === 'approve' ? '通过' : '驳回' }) } },
+  { title: '审批时间', key: 'approval_at', width: 180, render(r) { return formatDateTime(r.created_at) } }
 ]
 
 async function fetch() {
   loading.value = true
   try {
-    const res = await listOrders({ page: page.value, page_size: pageSize.value, my_approvals: true })
-    orders.value = res.data.items
-    total.value = res.data.total
+    const res = await myApprovals({ page: page.value, page_size: pageSize.value })
+    orders.value = res.data
+    total.value = res.headers['x-total-count'] || pageSize.value
     pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
   } finally { loading.value = false }
 }
