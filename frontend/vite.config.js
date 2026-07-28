@@ -8,7 +8,7 @@ export default defineConfig({
   server: {
     fs: { strict: false },
     port: 3000,
-    proxy: { '/api': 'http://localhost:8001' }
+    proxy: { '/api': 'http://localhost:8000' }
   },
   build: { outDir: 'dist' }
 })

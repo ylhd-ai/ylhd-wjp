@@ -46,21 +46,21 @@ async def get_summary(db: AsyncSession) -> dict:
     }
 
 async def get_node_distribution(db: AsyncSession) -> list[dict]:
-    """Return order count per workflow node."""
+    """Return order count per workflow node — always all 6 nodes, even with 0 count."""
     result = await db.execute(
         select(Order.current_node_id, func.count(Order.id))
         .where(Order.current_node_id > 0)
         .group_by(Order.current_node_id)
         .order_by(Order.current_node_id)
     )
+    count_map = {row[0]: row[1] for row in result.all()}
+
     distribution = []
-    for row in result.all():
-        node_id = row[0]
-        label = NODES.get(node_id, {}).get("label", f"Node {node_id}")
+    for node_id in sorted(NODES.keys()):
         distribution.append({
             "node_id": node_id,
-            "node_label": label,
-            "count": row[1],
+            "node_label": NODES[node_id]["label"],
+            "count": count_map.get(node_id, 0),
         })
     return distribution
 
