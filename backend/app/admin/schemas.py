@@ -3,6 +3,116 @@ from pydantic import BaseModel
 from typing import Optional
 
 
+# ============================================================
+# Multi-level approval schemas (Phase 2)
+# ============================================================
+
+class LevelApproverRef(BaseModel):
+    """Lightweight reference to a level approver."""
+    id: int
+    user_id: int
+    user_name: str = ""
+
+
+class NodeLevelOut(BaseModel):
+    """A single approval level with its approvers (a specific version)."""
+    id: int
+    node_id: int
+    level_order: int
+    version: int = 1
+    name: str
+    approval_mode: str
+    required_count: int
+    approvers: list[LevelApproverRef] = []
+
+    model_config = {"from_attributes": True}
+
+
+class NodeLevelIn(BaseModel):
+    """Body for creating a new level (appended to the end)."""
+    node_id: int
+    name: str = ""
+    approval_mode: str = "parallel"  # sequential | parallel
+    required_count: int = 1
+    approver_user_ids: list[int]
+
+
+class NodeLevelEditIn(BaseModel):
+    """Body for editing a level -> creates a new version.
+
+    All fields are optional. If not provided, the current version's value
+    is used. approver_user_ids fully replaces the approver list at the
+    new version.
+    """
+    name: Optional[str] = None
+    approval_mode: Optional[str] = None  # sequential | parallel
+    required_count: Optional[int] = None
+    approver_user_ids: list[int] = []
+
+
+class LevelRevertIn(BaseModel):
+    """Body for reverting a level to a previous version's content."""
+    from_version: int
+
+
+class NodeRevertIn(BaseModel):
+    """Body for reverting an entire node to a previous publish version.
+    Copies the level configuration that existed at from_version into a new
+    publish (max+1). Other levels not present at from_version keep their
+    current content.
+    """
+    from_version: int
+
+
+class NodeEditLevelIn(BaseModel):
+    """One level entry inside a node-level edit batch.
+
+    `level_id` identifies which existing level this entry refers to:
+      - level_id == 0: create a new level (level_order must not already exist)
+      - level_id > 0: update that level to a new version (with the fields below)
+    """
+    level_id: int = 0
+    level_order: int
+    name: str = ""
+    approval_mode: str = "parallel"  # sequential | parallel
+    required_count: int = 1
+    approver_user_ids: list[int] = []
+
+
+class NodeEditIn(BaseModel):
+    """Body for editing an entire node as one atomic transaction.
+
+    The full set of desired active levels for the node. Levels present in
+    the current latest version but missing here are soft-deleted (their
+    row is preserved for audit). Levels appearing here are either
+    created (level_id=0) or updated to a new version (level_id>0).
+    """
+    levels: list[NodeEditLevelIn]
+
+
+class LevelApproverAdd(BaseModel):
+    """Body for adding multiple approvers to a level."""
+    user_ids: list[int]
+
+
+class LevelReorderIn(BaseModel):
+    """Body for reordering a level within a node."""
+    level_id: int
+    new_level_order: int
+
+
+class NodeTreeNodeOut(BaseModel):
+    """One node entry in the node-tree response."""
+    node_id: int
+    levels: list[NodeLevelOut] = []        # latest versions only by default
+    history: list[NodeLevelOut] = []       # older versions, when ?include_history=true
+
+
+class NodeTreeOut(BaseModel):
+    """Full node tree (6 nodes) with their level config."""
+    nodes: list[NodeTreeNodeOut]
+
+
 class AdminUserOut(BaseModel):
     id: int
     wecom_userid: str

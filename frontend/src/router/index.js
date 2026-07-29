@@ -3,7 +3,7 @@ import { useUserStore } from '../stores/user'
 
 const routes = [
   { path: '/login', name: 'Login', component: () => import('../pages/LoginPage.vue'), meta: { public: true } },
-  { path: '/', name: 'Layout', component: () => import('../components/Layout.vue'),
+  { path: '/', component: () => import('../components/Layout.vue'),
     children: [
       { path: '', redirect: '/dashboard' },
       { path: 'dashboard', name: 'Dashboard', component: () => import('../pages/DashboardPage.vue') },

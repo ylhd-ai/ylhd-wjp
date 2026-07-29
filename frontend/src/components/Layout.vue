@@ -1,4 +1,7 @@
 <template>
+  <n-config-provider>
+  <n-message-provider>
+  <n-dialog-provider>
   <n-layout has-sider class="layout">
     <n-layout-sider bordered collapse-mode="width" :width="220">
       <n-menu :value="activeKey" :options="menuOptions" @update:value="handleMenu" />
@@ -15,12 +18,15 @@
       </n-layout-content>
     </n-layout>
   </n-layout>
+  </n-dialog-provider>
+  </n-message-provider>
+  </n-config-provider>
 </template>
 
 <script setup>
 import { computed, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NText, NSpace } from 'naive-ui'
+import { NConfigProvider, NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NText, NSpace, NMessageProvider, NDialogProvider } from 'naive-ui'
 import { useUserStore } from '../stores/user'
 import { useAuth } from '../hooks/useAuth'
 

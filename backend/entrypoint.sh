@@ -12,4 +12,9 @@ echo "Running Alembic migrations..."
 alembic upgrade head
 
 echo "Starting uvicorn..."
-exec uvicorn app.main:app --host 0.0.0.0 --port 8001
+if [ "$DEV" = "1" ]; then
+  echo "  (dev mode: --reload enabled, watching /app/app)"
+  exec uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload --reload-dir /app/app
+else
+  exec uvicorn app.main:app --host 0.0.0.0 --port 8001
+fi

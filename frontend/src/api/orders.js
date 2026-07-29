@@ -6,6 +6,9 @@ export function listOrders(params) {
 export function getOrder(id) {
   return api.get(`/orders/${id}`)
 }
+export function getOrderLevel(id) {
+  return api.get(`/orders/${id}/level`)
+}
 export function createOrder(data) {
   return api.post('/orders', data)
 }

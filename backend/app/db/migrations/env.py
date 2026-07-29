@@ -7,8 +7,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from alembic import context
 
 from app.db.session import Base
-from app.auth.models import User, NodeApprover, NodeTransition
+from app.auth.models import User, NodeTransition
 from app.orders.models import Order, OrderHistory, Approval, NotificationOutbox
+from app.workflow.level_models import (
+    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord,
+)
 
 config = context.config
 if config.config_file_name is not None:

@@ -47,6 +47,27 @@ class ApprovalRequest(BaseModel):
     action: str = Field(..., pattern="^(approve|reject)$")   # approve / reject
     target_node_id: Optional[int] = Field(default=None, ge=0, le=6)
     comment: Optional[str] = None
+    reject_target: Optional[str] = Field(
+        default=None,
+        description="current_node_start | prev_level | prev_node (only for reject)"
+    )
+
+
+class OrderLevelInfo(BaseModel):
+    """Current level info for an order (None for legacy orders)."""
+    order_id: int
+    node_id: int
+    level_id: int
+    level_version: int = 1
+    level_order: int
+    level_name: str
+    approval_mode: str
+    required_count: int
+    approved_count: int
+    level_status: str
+    reject_target: Optional[str] = None
+
+    model_config = {"from_attributes": True}
 
 
 class ApprovalRecord(BaseModel):

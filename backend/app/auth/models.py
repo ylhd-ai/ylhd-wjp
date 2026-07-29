@@ -18,13 +18,11 @@ class User(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
-class NodeApprover(Base):
-    __tablename__ = "node_approvers"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    node_id = Column(Integer, nullable=False)
-    user_id = Column(Integer, nullable=False)
-    approval_mode = Column(String(20), default="any")  # any=抢单, all=会签
+# Note: node_approvers table was removed in migration 005.
+# Per-node approver assignments are now stored exclusively in
+# node_approval_levels + level_approvers (multi-level system).
+# The legacy User.approver_node_ids field on UserManagementPage was
+# the UI for this table and is no longer editable.
 
 
 class NodeTransition(Base):

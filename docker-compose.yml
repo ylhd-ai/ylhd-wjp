@@ -15,8 +15,9 @@ services:
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
-      timeout: 5s
-      retries: 5
+      timeout: 10s
+      retries: 10
+      start_period: 30s
 
   redis:
     image: redis:7-alpine
@@ -38,6 +39,11 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: damo-jwt-secret-prod
       DEBUG: "false"
+      # Set DEV=1 to enable uvicorn --reload with host source mounted
+      DEV: "${DEV:-1}"
+    volumes:
+      # Mount host source for live code reload (no rebuild needed)
+      - ./backend/app:/app/app
     depends_on:
       mysql:
         condition: service_healthy
@@ -45,11 +51,18 @@ services:
         condition: service_started
 
   frontend:
-    build: ./frontend
+    # Dev mode: Vite dev server with HMR
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
     container_name: damo-frontend
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "3000:3000"
+    volumes:
+      # Mount host source for HMR
+      - ./frontend:/app
+      - /app/node_modules   # don't overwrite container's node_modules
     depends_on:
       - backend
 

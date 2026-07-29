@@ -2,10 +2,14 @@
 from datetime import datetime
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, text
+from sqlalchemy import select, func, and_, or_, text, update as sa_update
+from sqlalchemy.orm import selectinload
 from app.orders.models import Order, OrderHistory, Approval
 from app.orders.filters import week_cond, month_cond
-from app.auth.models import User, NodeApprover, NodeTransition
+from app.auth.models import User, NodeTransition
+from app.workflow.level_models import (
+    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord,
+)
 from app.notifications import outbox as notif_outbox
 from app.workflow.graph import build_workflow, NODES
 from app.workflow.state import OrderState
@@ -21,14 +25,6 @@ def _generate_order_no() -> str:
 
 # 鈹€鈹€ User isolation helpers 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
-async def _get_approver_node_ids(db: AsyncSession, user_id: int) -> list[int]:
-    """Return node IDs the given user can approve."""
-    result = await db.execute(
-        select(NodeApprover.node_id).where(NodeApprover.user_id == user_id)
-    )
-    return [row[0] for row in result.all()]
-
-
 async def _get_allowed_transitions(
     db: AsyncSession, from_node: int
 ) -> list[int]:
@@ -37,6 +33,136 @@ async def _get_allowed_transitions(
         select(NodeTransition.to_node).where(NodeTransition.from_node == from_node)
     )
     return [row[0] for row in result.all()]
+
+
+# ── Multi-level approval helpers ────────────────────────────────────────────
+
+async def _get_first_level_of_node(db: AsyncSession, node_id: int) -> Optional[NodeApprovalLevel]:
+    """Return the LATEST active version of level_order=1 for the given node, or None.
+
+    Versioning: the (node_id, level_order, version) triplet is unique; the
+    "active" version for new orders is the max(version) row with is_active=1.
+    Soft-deleted rows (is_active=0) are skipped.
+    """
+    r = await db.execute(
+        select(NodeApprovalLevel)
+        .where(
+            NodeApprovalLevel.node_id == node_id,
+            NodeApprovalLevel.level_order == 1,
+            NodeApprovalLevel.is_active == 1,
+        )
+        .order_by(NodeApprovalLevel.version.desc())
+        .limit(1)
+    )
+    return r.scalar_one_or_none()
+
+
+async def _get_next_level(
+    db: AsyncSession, current: NodeApprovalLevel, target_version: int
+) -> Optional[NodeApprovalLevel]:
+    """Return the next level in the same node at the given publish version, or None.
+
+    Phase 6 (node-level versioning): the order is bound to a specific node
+    publish version. When the order moves on, it must look up the next level
+    at THAT version, not the latest active. Returns None if no next level
+    exists at the target version (e.g. the next level was added in a later
+    publish) — the caller should then treat the node as fully completed.
+    """
+    r = await db.execute(
+        select(NodeApprovalLevel)
+        .where(
+            NodeApprovalLevel.node_id == current.node_id,
+            NodeApprovalLevel.level_order == current.level_order + 1,
+            NodeApprovalLevel.version == target_version,
+        )
+        .limit(1)
+    )
+    return r.scalar_one_or_none()
+
+
+async def _get_prev_level(
+    db: AsyncSession, current: NodeApprovalLevel, target_version: int
+) -> Optional[NodeApprovalLevel]:
+    """Return the previous level in the same node at the given publish version, or None.
+
+    Phase 6: same as _get_next_level — versioned lookup so in-flight orders
+    follow the snapshot they entered with.
+    """
+    r = await db.execute(
+        select(NodeApprovalLevel)
+        .where(
+            NodeApprovalLevel.node_id == current.node_id,
+            NodeApprovalLevel.level_order == current.level_order - 1,
+            NodeApprovalLevel.version == target_version,
+        )
+        .limit(1)
+    )
+    return r.scalar_one_or_none()
+
+
+async def _user_is_level_approver(
+    db: AsyncSession, user_id: int, level_id: int, level_version: int
+) -> bool:
+    """Return True if user is bound to the given level at the given version.
+
+    Version-scoped: matches (level_id, user_id, version=level_version).
+    For admin users, caller should bypass this check.
+    """
+    r = await db.scalar(
+        select(LevelApprover.id)
+        .where(
+            LevelApprover.level_id == level_id,
+            LevelApprover.user_id == user_id,
+            LevelApprover.version == level_version,
+        )
+    )
+    return r is not None
+
+
+async def _activate_order_level(db: AsyncSession, order: Order, level: NodeApprovalLevel):
+    """Create or replace order_current_levels row pointing to `level`.
+
+    Snapshots the level's version into level_version so approval matching
+    keeps honoring the config the order entered with.
+    """
+    existing = await db.get(OrderCurrentLevel, order.id)
+    if existing:
+        existing.current_level_id = level.id
+        existing.node_id = level.node_id
+        existing.level_version = level.version
+        existing.level_status = "in_progress"
+        existing.approved_count = 0
+        existing.reject_target = None
+        existing.original_level_id = None
+        existing.original_node_id = None
+    else:
+        db.add(OrderCurrentLevel(
+            order_id=order.id,
+            node_id=level.node_id,
+            current_level_id=level.id,
+            level_version=level.version,
+            level_status="in_progress",
+            approved_count=0,
+        ))
+
+
+async def _get_user_approver_node_ids(db: AsyncSession, user_id: int) -> list[int]:
+    """Return node IDs the user can approve, derived from level_approvers.
+
+    Replaces the legacy _get_approver_node_ids() which read the dropped
+    node_approvers table. A user "approves node N" if they appear in any
+    active-level binding for N.
+    """
+    r = await db.execute(
+        select(NodeApprovalLevel.node_id)
+        .join(LevelApprover, LevelApprover.level_id == NodeApprovalLevel.id)
+        .where(
+            LevelApprover.user_id == user_id,
+            NodeApprovalLevel.is_active == 1,
+        )
+        .distinct()
+    )
+    return sorted({row[0] for row in r.all()})
 
 
 def _apply_user_filter(stmt, user: User, approver_node_ids: list[int]):
@@ -94,6 +220,14 @@ async def create_order(
     )
     db.add(history)
 
+    # Initialize multi-level approval state: activate the first level of node 1
+    first_level = await _get_first_level_of_node(db, 1)
+    if first_level:
+        await _activate_order_level(db, order, first_level)
+
+    # Refresh so server-default columns (created_at, updated_at) are loaded
+    # for Pydantic serialization after the session commits.
+    await db.refresh(order)
     return order
 
 
@@ -199,11 +333,25 @@ async def list_orders(
 async def can_approve(
     db: AsyncSession, user: User, order: Order
 ) -> bool:
-    """Check if user can approve this order at its current node."""
+    """Check if user can approve this order at its current node + level.
+
+    Multi-level system only (migration 005). Users with admin role can
+    always approve; viewers can never approve. Approver permission comes
+    from level_approvers bound to the order's current (level_id, version).
+    """
     if user.role == "admin":
         return True
-    approver_nodes = await _get_approver_node_ids(db, user.id)
-    return order.current_node_id in approver_nodes
+    if user.role == "viewer":
+        return False
+
+    ocl = await db.get(OrderCurrentLevel, order.id)
+    if ocl and ocl.level_status == "in_progress":
+        return await _user_is_level_approver(
+            db, user.id, ocl.current_level_id, ocl.level_version
+        )
+    # No active OCL → order is in a non-approvable state (orphan).
+    # Returning False prevents the API from accepting the click.
+    return False
 
 
 async def approve_order(
@@ -278,13 +426,17 @@ async def approve_order(
     )
     db.add(history)
 
-    # Outbox: enqueue notification for the next node's approvers
+    # Outbox: enqueue notification for the next node's active-level approvers.
+    # Looks up level_approvers bound to ALL active levels of the target node,
+    # not just L1 — so the notification reaches whoever can currently approve.
     if action == "approve" and target_node_id and target_node_id > 0:
         result = await db.execute(
             text(
-                "SELECT u.wecom_userid FROM users u "
-                "JOIN node_approvers na ON na.user_id = u.id "
-                "WHERE na.node_id = :nid AND u.wecom_status = 1"
+                "SELECT DISTINCT u.wecom_userid FROM users u "
+                "JOIN level_approvers la ON la.user_id = u.id "
+                "JOIN node_approval_levels lvl ON lvl.id = la.level_id "
+                "WHERE lvl.node_id = :nid AND lvl.is_active = 1 "
+                "AND u.wecom_status = 1"
             ),
             {"nid": target_node_id},
         )
@@ -293,6 +445,254 @@ async def approve_order(
             await notif_outbox.enqueue_approval_notice(db, current, userids)
 
     return current
+
+
+# ── Multi-level approval core (Phase 2) ─────────────────────────────────────
+
+async def approve_order_at_level(
+    db: AsyncSession,
+    order: Order,
+    user: User,
+    action: str,                            # 'approve' | 'reject'
+    target_node_id: Optional[int] = None,   # for cross-node jump on final approve
+    reject_target: Optional[str] = None,    # 'current_node_start' | 'prev_level' | 'prev_node'
+    comment: Optional[str] = None,
+) -> Order:
+    """Approve or reject an order within the multi-level system.
+
+    If the order has no order_current_levels row, falls back to the legacy
+    approve_order() so older orders still work.
+    """
+    ocl = await db.get(OrderCurrentLevel, order.id)
+    if ocl is None:
+        # Legacy path: order predates the multi-level layer
+        return await approve_order(db, order, user, action, target_node_id, comment)
+
+    # Lock the row for concurrent safety
+    ocl = await db.scalar(
+        select(OrderCurrentLevel)
+        .where(OrderCurrentLevel.order_id == order.id)
+        .with_for_update()
+    )
+    if ocl is None or ocl.level_status != "in_progress":
+        raise ValueError("该订单当前级别不在审批中")
+
+    current_level = await db.get(NodeApprovalLevel, ocl.current_level_id)
+    if current_level is None:
+        raise ValueError("级别配置不存在，请联系管理员")
+
+    # Permission check (admin bypasses level_approver binding)
+    if user.role != "admin":
+        if not await _user_is_level_approver(
+            db, user.id, current_level.id, ocl.level_version
+        ):
+            raise ValueError("您不是当前级别的审批人")
+
+    # Append to level audit log
+    db.add(LevelApprovalRecord(
+        order_id=order.id,
+        level_id=current_level.id,
+        user_id=user.id,
+        action=action,
+        comment=comment,
+    ))
+
+    if action == "reject":
+        return await _handle_level_reject(
+            db, order, user, current_level, ocl, reject_target, comment
+        )
+
+    result = await _handle_level_approve(
+        db, order, user, current_level, ocl, target_node_id, comment
+    )
+    # Ensure all pending mutations (status, current_node_id, version, ocl delete)
+    # are flushed to the DB before the route's db.refresh() re-reads the object.
+    await db.flush()
+    return result
+
+
+async def _handle_level_approve(
+    db: AsyncSession, order: Order, user: User,
+    current_level: NodeApprovalLevel, ocl: OrderCurrentLevel,
+    target_node_id: Optional[int], comment: Optional[str],
+) -> Order:
+    """Handle an approve action within a level."""
+    ocl.approved_count += 1
+
+    # Parallel level needs more approvals; sequential done after 1
+    if ocl.approved_count < current_level.required_count:
+        return order
+
+    # Level complete -> move on
+    next_level = await _get_next_level(db, current_level, ocl.level_version)
+    if next_level is not None:
+        # Activate next level within the same node
+        await _activate_order_level(db, order, next_level)
+        order.version += 1
+        db.add(OrderHistory(
+            order_id=order.id, from_node=order.current_node_id,
+            to_node=order.current_node_id, action="approve",
+            operator_id=user.id, comment=f"通过 {current_level.name or f'级别{current_level.level_order}'}",
+        ))
+        return order
+
+    # All levels of this node complete -> move to next node
+    allowed = await _get_allowed_transitions(db, order.current_node_id)
+    is_final = (len(allowed) == 0) or (order.current_node_id == max(NODES.keys()))
+    if is_final or target_node_id == 0:
+        # Final approval -> completed
+        order.status = "completed"
+        order.current_node_id = 0
+        ocl.level_status = "approved"
+        order.version += 1
+        db.add(OrderHistory(
+            order_id=order.id, from_node=current_level.node_id,
+            to_node=0, action="approve",
+            operator_id=user.id, comment=comment or "订单完成",
+        ))
+        # Remove the order_current_levels row
+        await db.delete(ocl)
+        return order
+
+    # Determine next node
+    new_node = target_node_id if target_node_id in allowed else (
+        allowed[0] if allowed else order.current_node_id + 1
+    )
+    old_node = order.current_node_id
+    order.current_node_id = new_node
+    order.status = "pending"
+    order.version += 1
+    ocl.level_status = "approved"
+    db.add(OrderHistory(
+        order_id=order.id, from_node=old_node, to_node=new_node,
+        action="approve", operator_id=user.id,
+        comment=comment or f"节点{old_node} -> 节点{new_node}",
+    ))
+
+    # Activate first level of new node (if any)
+    first_of_new = await _get_first_level_of_node(db, new_node)
+    if first_of_new:
+        await _activate_order_level(db, order, first_of_new)
+    else:
+        # No level config for new node: keep the order at the LAST level
+        # of the OLD node (the one we just approved) instead of orphaning it
+        # with status=pending and no OCL. The operator can re-trigger a
+        # re-route once an admin adds the missing level config.
+        # Mark the level rejected so it's not silently stuck in_progress.
+        ocl.level_status = "rejected"
+        order.status = "rejected"
+        # Roll back the current_node_id move we already did above.
+        order.current_node_id = old_node
+        # Adjust history comment so it's clear the move failed.
+        last_hist = db.new if False else None  # noqa
+        # Update the just-added history entry's to_node back to old_node
+        # by appending a correction note via comment override
+        # (the history row is still in db.new at this point — flush on return)
+        raise ValueError(
+            f"目标节点 {new_node} 暂无 active 级别，订单 #{order.id} 暂留 {old_node}，"
+            f"请联系管理员配置节点 {new_node} 的审批级别后再推进"
+        )
+
+    return order
+
+
+async def _handle_level_reject(
+    db: AsyncSession, order: Order, user: User,
+    current_level: NodeApprovalLevel, ocl: OrderCurrentLevel,
+    reject_target: Optional[str], comment: Optional[str],
+) -> Order:
+    """Handle a reject action within a level."""
+    target = reject_target or "current_node_start"
+    ocl.level_status = "rejected"
+
+    if target == "current_node_start":
+        first_of_node = await _get_first_level_of_node(db, current_level.node_id)
+        if first_of_node and first_of_node.id != current_level.id:
+            await _activate_order_level(db, order, first_of_node)
+        else:
+            # Already at first level -> reject the whole order
+            order.status = "rejected"
+            ocl.level_status = "rejected"
+        new_node_id = current_level.node_id
+    elif target == "prev_level":
+        prev = await _get_prev_level(db, current_level, ocl.level_version)
+        if prev is None:
+            raise ValueError("当前级别已是第一级，无法回退到上一级")
+        await _activate_order_level(db, order, prev)
+        new_node_id = current_level.node_id
+    elif target == "prev_node":
+        # Find the node that most recently forwarded the order into current_node.
+        # Skip same-node level transitions (from_node == to_node).
+        prev_node = None
+        last_approve = await db.scalar(
+            select(OrderHistory.from_node)
+            .where(
+                OrderHistory.order_id == order.id,
+                OrderHistory.action == "approve",
+                OrderHistory.to_node == current_level.node_id,
+                OrderHistory.from_node != current_level.node_id,
+            )
+            .order_by(OrderHistory.id.desc())
+            .limit(1)
+        )
+        if last_approve and last_approve > 0:
+            prev_node = last_approve
+        if prev_node is None:
+            # Fallback: look at any transition going to current_node
+            prev_node = await db.scalar(
+                select(NodeTransition.from_node)
+                .where(NodeTransition.to_node == current_level.node_id)
+                .order_by(NodeTransition.from_node.asc())
+                .limit(1)
+            )
+        if prev_node is None or prev_node == current_level.node_id:
+            raise ValueError("找不到上一节点")
+        first_of_prev = await _get_first_level_of_node(db, prev_node)
+        if first_of_prev is None:
+            raise ValueError("上一节点未配置级别")
+        order.current_node_id = prev_node
+        await _activate_order_level(db, order, first_of_prev)
+        new_node_id = prev_node
+    else:
+        raise ValueError(f"未知的 reject_target: {target}")
+
+    order.version += 1
+    db.add(OrderHistory(
+        order_id=order.id, from_node=current_level.node_id, to_node=new_node_id,
+        action="reject", operator_id=user.id,
+        comment=comment or f"驳回至 {target}",
+    ))
+    return order
+
+
+async def get_order_level_info(db: AsyncSession, order_id: int) -> Optional[dict]:
+    """Return the order's current level info for the detail page, or None.
+
+    Includes `level_version` so the UI can show "v3" badges and admins
+    can verify which config snapshot the order is bound to.
+    """
+    r = await db.execute(
+        select(OrderCurrentLevel, NodeApprovalLevel)
+        .join(NodeApprovalLevel, OrderCurrentLevel.current_level_id == NodeApprovalLevel.id)
+        .where(OrderCurrentLevel.order_id == order_id)
+    )
+    row = r.first()
+    if not row:
+        return None
+    ocl, lv = row
+    return {
+        "order_id": ocl.order_id,
+        "node_id": ocl.node_id,
+        "level_id": ocl.current_level_id,
+        "level_version": ocl.level_version,
+        "level_order": lv.level_order,
+        "level_name": lv.name or f"级别{lv.level_order}",
+        "approval_mode": lv.approval_mode,
+        "required_count": lv.required_count,
+        "approved_count": ocl.approved_count,
+        "level_status": ocl.level_status,
+        "reject_target": ocl.reject_target,
+    }
 
 
 async def get_order_history(

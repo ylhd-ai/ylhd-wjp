@@ -37,7 +37,7 @@ async def list_orders(
     current_user: User = Depends(get_current_user),
 ):
     """List orders with role-based filtering and pagination."""
-    approver_node_ids = await service._get_approver_node_ids(db, current_user.id)
+    approver_node_ids = await service._get_user_approver_node_ids(db, current_user.id)
     items, total = await service.list_orders(
         db, current_user, approver_node_ids, page, page_size, status, node, search, filter_type, my_approvals, my_nodes_only
     )
@@ -62,7 +62,7 @@ async def get_order(
 
     # User isolation: approvers can only see their scope
     if current_user.role == "approver":
-        approver_nodes = await service._get_approver_node_ids(db, current_user.id)
+        approver_nodes = await service._get_user_approver_node_ids(db, current_user.id)
         # Also allow access to orders this approver has previously approved
         result = await db.execute(
             select(Approval).where(
@@ -90,7 +90,7 @@ async def approve_order(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_approver),
 ):
-    """Approve or reject an order, optionally routing to a target node."""
+    """Approve or reject an order, dispatching to the multi-level system when applicable."""
     order = await service.get_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="订单不存在")
@@ -99,18 +99,31 @@ async def approve_order(
     if not await service.can_approve(db, current_user, order):
         raise HTTPException(status_code=403, detail="您无权审批该订单")
 
-    # Execute approval
+    # Execute approval (multi-level aware; falls back to legacy for old orders)
     try:
-        updated = await service.approve_order(
+        updated = await service.approve_order_at_level(
             db, order, current_user,
             action=body.action,
             target_node_id=body.target_node_id,
+            reject_target=body.reject_target,
             comment=body.comment,
         )
+        await db.refresh(updated)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
     return updated
+
+
+@router.get("/{order_id}/level", response_model=schemas.OrderLevelInfo | None)
+async def get_order_level(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the order's current level info (None for legacy orders without
+    an entry in order_current_levels)."""
+    return await service.get_order_level_info(db, order_id)
 
 
 @router.get(
