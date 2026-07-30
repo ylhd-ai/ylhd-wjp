@@ -1,0 +1,37 @@
+{
+  "name": "YLHD-WJP Industrial Flow",
+  "dockerComposeFile": [
+    "../docker-compose.yml",
+    "docker-compose.codespaces.yml"
+  ],
+  "service": "devcontainer",
+  "workspaceFolder": "/workspaces/ylhd-wjp",
+  "shutdownAction": "stopCompose",
+
+  "forwardPorts": [3000, 8001, 8080],
+  "portsAttributes": {
+    "3000": {
+      "label": "Frontend (Vue)",
+      "onAutoForward": "openBrowser"
+    },
+    "8001": {
+      "label": "Backend API (FastAPI)"
+    },
+    "8080": {
+      "label": "Adminer (DB Admin)"
+    }
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "Vue.volar",
+        "ms-azuretools.vscode-docker",
+        "mtxr.sqltools",
+        "mtxr.sqltools-driver-mysql"
+      ]
+    }
+  }
+}
