@@ -1,0 +1,69 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Virtual environment
+venv/
+.venv/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Database and local backups
+*.db
+*.sqlite3
+*.dump
+backup*.sql
+*_backup.sql
+
+# Docker volumes
+mysqldata/
+redisdata/
+
+# Archives and offline Docker images
+*.tar
+*.tar.gz
+*.tgz
+*.ta
+*.zip
+*.7z
+archive/exports/
+archive/backups/
+
+# Local agent and history-rewrite state
+.workbuddy/
+.agents/
+.git-rewrite/
+.worktrees/
+
+# Generated and temporary files
+_*.html
+_*.md
+_*.py
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Frontend
+frontend/dist/
+frontend/node_modules/
+frontend/.vite/
+frontend/coverage/
