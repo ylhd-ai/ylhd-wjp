@@ -23,6 +23,27 @@
   </n-config-provider>
 </template>
 
+<script>
+export function buildMenuOptions(store) {
+  const role = store.role
+  const isAdmin = role === 'admin'
+  const canReview = role === 'approver' || role === 'viewer'
+  const items = [
+    { label: '数据全览', key: '/dashboard' },
+    { label: '订单管理', key: '/orders' },
+  ]
+  if (isAdmin) {
+    items.push({ label: '用户管理', key: '/users' })
+    items.push({ label: '流程配置', key: '/workflow-config' })
+  }
+  if (canReview) {
+    items.push({ label: '我的审批', key: '/approval' })
+    items.push({ label: '审批历史', key: '/approval-history' })
+  }
+  return items
+}
+</script>
+
 <script setup>
 import { computed, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -42,23 +63,7 @@ const roleLabel = computed(() => {
   return m[store.role] || store.role
 })
 
-const menuOptions = computed(() => {
-  const items = [
-    { label: '数据全览', key: '/dashboard' },
-    { label: '订单管理', key: '/orders' },
-  ]
-  if (store.isAdmin || store.role === 'viewer') {
-    items.push({ label: '用户管理', key: '/users' })
-  }
-  if (store.isAdmin) {
-    items.push({ label: '流程配置', key: '/workflow-config' })
-  }
-  if (store.isApprover || store.role === 'viewer') {
-    items.push({ label: '我的审批', key: '/approval' })
-    items.push({ label: '审批历史', key: '/approval-history' })
-  }
-  return items
-})
+const menuOptions = computed(() => buildMenuOptions(store))
 
 function handleMenu(key) { router.push(key) }
 function handleLogout() { doLogout(); router.push('/login') }

@@ -20,14 +20,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { NSpace, NGrid, NGridItem, NCard } from 'naive-ui'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import { TitleComponent, TooltipComponent, GridComponent, LegendComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import StatsCards from '../components/StatsCards.vue'
-import { getSummary, getNodeDistribution, getAvgTime, getTrend, ssePath } from '../api/dashboard'
+import { getSummary, getNodeDistribution, getAvgTime, ssePath } from '../api/dashboard'
 import { useSSE } from '../hooks/useSSE'
 import { useRouter } from 'vue-router'
 
@@ -56,13 +56,12 @@ function handleCardClick(filterKey) {
 // 加载全量数据
 async function loadAll() {
   try {
-    const [s, d, a, t] = await Promise.all([
-      getSummary(), getNodeDistribution(), getAvgTime(), getTrend().catch(() => ({ data: null })),
+    const [s, d, a] = await Promise.all([
+      getSummary(), getNodeDistribution(), getAvgTime(),
     ])
     summary.value = s.data
     nodeData.value = d.data
     avgTimeData.value = a.data
-    trend.value = t.data
     updateCharts()
   } catch { /* 静默 */ }
 }
@@ -156,8 +155,6 @@ function handleResize() {
   lineChart?.resize()
 }
 
-// trend 变化时重新渲染迷你图（StatsCards 内部处理）
-watch(trend, () => {})
 </script>
 
 <style scoped>

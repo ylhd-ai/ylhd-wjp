@@ -4,6 +4,6 @@
 </template>
 <script setup>
 import { NDataTable } from 'naive-ui'
-defineProps({ columns: Array, data: Array, pagination: Object, loading: Boolean })
+defineProps({ columns: Array, data: Array, pagination: [Object, Boolean], loading: Boolean })
 defineEmits(['pageChange', 'pageSizeChange'])
 </script>

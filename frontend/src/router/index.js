@@ -22,6 +22,12 @@ const router = createRouter({
   routes,
 })
 
+export function canAccessRoute(to, store) {
+  const requiredRole = to.meta?.role
+  if (!requiredRole) return true
+  return store.role === requiredRole
+}
+
 router.beforeEach((to, from, next) => {
   const store = useUserStore()
   if (to.meta.public) return next()
@@ -29,10 +35,12 @@ router.beforeEach((to, from, next) => {
   if (!store.user) {
     store.fetchUser().finally(() => {
       if (!store.user && !to.meta.public) return next('/login')
-          next()
+      if (!canAccessRoute(to, store)) return next('/dashboard')
+      next()
     })
     return
   }
+  if (!canAccessRoute(to, store)) return next('/dashboard')
   next()
 })
 
