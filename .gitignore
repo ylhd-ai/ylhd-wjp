@@ -2,6 +2,11 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 dist/
 build/
 
@@ -11,29 +16,54 @@ venv/
 
 # Environment
 .env
+.env.*
+!.env.example
 
-# IDE
+# IDE and OS
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
 
-# Database (local test files)
+# Database and local backups
 *.db
 *.sqlite3
+*.dump
+backup*.sql
+*_backup.sql
 
 # Docker volumes
 mysqldata/
 redisdata/
 
-# Archive
+# Archives and offline Docker images
+*.tar
+*.tar.gz
+*.tgz
+*.ta
+*.zip
+*.7z
 archive/exports/
 archive/backups/
 
-# Generated / temp files
+# Local agent and history-rewrite state
+.workbuddy/
+.agents/
+.git-rewrite/
+.worktrees/
+
+# Generated and temporary files
 _*.html
 _*.md
 _*.py
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
 
 # Frontend
 frontend/dist/
 frontend/node_modules/
-package-lock.json
+frontend/.vite/
+frontend/coverage/
