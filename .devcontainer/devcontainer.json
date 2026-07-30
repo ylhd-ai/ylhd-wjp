@@ -1,0 +1,17 @@
+{
+  "name": "Damo — Order Workflow System",
+  "dockerComposeFile": "../docker-compose.yml",
+  "service": "backend",
+  "workspaceFolder": "/workspace",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "vue.volar",
+        "ms-azuretools.vscode-docker"
+      ]
+    }
+  },
+  "forwardPorts": [3000, 8001, 8080],
+  "postCreateCommand": "echo 'Ports: frontend(3000) backend(8001) adminer(8080)'"
+}

@@ -2,68 +2,44 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
 dist/
-build/
-
-# Virtual environment
-venv/
+*.egg
 .venv/
+venv/
+env/
 
-# Environment
-.env
-.env.*
-!.env.example
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
 
-# IDE and OS
-.vscode/
+# IDE
 .idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
 .DS_Store
 Thumbs.db
 
-# Database and local backups
+# Database files (MySQL is the runtime DB, .db is just dev artifact)
 *.db
-*.sqlite3
-*.dump
-backup*.sql
-*_backup.sql
+*.sqlite
 
-# Docker volumes
-mysqldata/
-redisdata/
+# Secrets & env
+.env
+*.pem
 
-# Archives and offline Docker images
-*.tar
-*.tar.gz
-*.tgz
-*.ta
-*.zip
-*.7z
-archive/exports/
-archive/backups/
-
-# Local agent and history-rewrite state
+# WorkBuddy
 .workbuddy/
-.agents/
+
+# Git internals
 .git-rewrite/
-.worktrees/
 
-# Generated and temporary files
-_*.html
-_*.md
-_*.py
-*.log
-*.tmp
-*.temp
-tmp/
-temp/
+# Docker
+docker-compose.override.yml
 
-# Frontend
-frontend/dist/
-frontend/node_modules/
-frontend/.vite/
-frontend/coverage/
+# Clipboard images
+clipboard-images/

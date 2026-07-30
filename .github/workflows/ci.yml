@@ -1,0 +1,95 @@
+name: CI — Build & Test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-test:
+    name: Backend (FastAPI)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: damo
+          MYSQL_USER: damo
+          MYSQL_PASSWORD: damo123
+          MYSQL_ROOT_PASSWORD: root123
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+
+      - name: Wait for MySQL
+        run: |
+          until mysqladmin ping -h 127.0.0.1 -u damo -pdamo123 --silent; do
+            echo "Waiting for MySQL..."
+            sleep 2
+          done
+
+      - name: Run Alembic migrations
+        run: |
+          cd backend
+          PYTHONPATH=. alembic upgrade head
+        env:
+          DATABASE_URL: mysql+aiomysql://damo:damo123@127.0.0.1:3306/damo
+
+      - name: Verify backend starts
+        run: |
+          cd backend
+          PYTHONPATH=. timeout 10 uvicorn app.main:app --host 0.0.0.0 --port 8001 &
+          sleep 5
+          curl -s -f http://localhost:8001/docs || exit 1
+        env:
+          DATABASE_URL: mysql+aiomysql://damo:damo123@127.0.0.1:3306/damo
+          REDIS_URL: redis://127.0.0.1:6379/0
+          JWT_SECRET: ci-test-secret
+
+  frontend-build:
+    name: Frontend (Vue + Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install frontend dependencies
+        run: |
+          cd frontend
+          npm ci
+
+      - name: Build frontend
+        run: |
+          cd frontend
+          npm run build
