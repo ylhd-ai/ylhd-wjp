@@ -1,12 +1,16 @@
 {
   "name": "YLHD-WJP Industrial Flow",
-  "dockerComposeFile": [
-    "../docker-compose.yml",
-    "docker-compose.codespaces.yml"
-  ],
-  "service": "devcontainer",
-  "workspaceFolder": "/workspaces/ylhd-wjp",
-  "shutdownAction": "stopCompose",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.12"
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "20"
+    }
+  },
 
   "forwardPorts": [3000, 8001, 8080],
   "portsAttributes": {
@@ -22,15 +26,15 @@
     }
   },
 
+  "postCreateCommand": "docker compose up -d --build",
+
   "customizations": {
     "vscode": {
       "extensions": [
         "ms-python.python",
         "ms-python.vscode-pylance",
         "Vue.volar",
-        "ms-azuretools.vscode-docker",
-        "mtxr.sqltools",
-        "mtxr.sqltools-driver-mysql"
+        "ms-azuretools.vscode-docker"
       ]
     }
   }
