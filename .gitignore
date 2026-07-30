@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
+venv/
+.venv/
+
+# Environment
+.env
+
+# IDE
+.vscode/
+.idea/
+
+# Database (local test files)
+*.db
+*.sqlite3
+
+# Docker volumes
+mysqldata/
+redisdata/
+
+# Archive
+archive/exports/
+archive/backups/
+
+# Generated / temp files
+_*.html
+_*.md
+_*.py
+
+# Frontend
+frontend/dist/
+frontend/node_modules/
+package-lock.json

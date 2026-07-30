@@ -1,0 +1,107 @@
+"""Notification outbox operations for reliable WeChat message delivery.
+
+The outbox pattern guarantees at-least-once delivery: notification
+records are written in the same DB transaction as the order state change.
+A background worker picks them up asynchronously.
+"""
+import json
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, update
+from app.orders.models import NotificationOutbox, Order
+from app.notifications import templates
+
+
+async def enqueue_approval_notice(
+    db: AsyncSession, order: Order, approver_userids: list[str]
+) -> None:
+    """Insert outbox records to notify approvers of a pending order.
+
+    Called inside the same transaction as order state update.
+    """
+    notice = templates.approval_notice(
+        order_no=order.order_no,
+        node_id=order.current_node_id,
+        customer=order.customer_name,
+        amount=order.amount,
+        wait_minutes=0,
+    )
+    content = json.dumps(notice, ensure_ascii=False)
+    touser = "|".join(approver_userids)
+
+    record = NotificationOutbox(
+        order_id=order.id,
+        touser=touser,
+        msg_type="textcard",
+        content=content,
+        status="pending",
+    )
+    db.add(record)
+
+
+async def enqueue_timeout_reminder(
+    db: AsyncSession, order: Order, approver_userids: list[str],
+    wait_minutes: int, reminder_count: int,
+) -> None:
+    """Insert outbox records for a timeout reminder."""
+    notice = templates.timeout_reminder(
+        order_no=order.order_no,
+        node_id=order.current_node_id,
+        wait_minutes=wait_minutes,
+        reminder_count=reminder_count,
+    )
+    content = json.dumps(notice, ensure_ascii=False)
+    touser = "|".join(approver_userids)
+
+    record = NotificationOutbox(
+        order_id=order.id,
+        touser=touser,
+        msg_type="textcard",
+        content=content,
+        status="pending",
+    )
+    db.add(record)
+
+
+async def get_pending_outbox(
+    db: AsyncSession, limit: int = 50
+) -> list[NotificationOutbox]:
+    """Fetch pending outbox records for delivery."""
+    result = await db.execute(
+        select(NotificationOutbox)
+        .where(NotificationOutbox.status == "pending")
+        .where(NotificationOutbox.retry_count < 5)
+        .order_by(NotificationOutbox.created_at.asc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def mark_sent(db: AsyncSession, record_id: int) -> None:
+    """Mark an outbox record as successfully sent."""
+    await db.execute(
+        update(NotificationOutbox)
+        .where(NotificationOutbox.id == record_id)
+        .values(status="sent")
+    )
+
+
+async def mark_failed(db: AsyncSession, record_id: int) -> None:
+    """Increment retry count; mark as failed if max retries reached."""
+    record = await db.get(NotificationOutbox, record_id)
+    if record is None:
+        return
+    record.retry_count += 1
+    if record.retry_count >= 5:
+        record.status = "failed"
+    db.add(record)
+
+
+async def clear_pending(db: AsyncSession, order_id: int) -> None:
+    """Delete all pending outbox records for an order (on approval)."""
+    from sqlalchemy import delete
+    await db.execute(
+        delete(NotificationOutbox).where(
+            NotificationOutbox.order_id == order_id,
+            NotificationOutbox.status == "pending",
+        )
+    )
