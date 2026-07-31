@@ -5,7 +5,7 @@ from app.config import get_settings
 def _node_label(node_id: int) -> str:
     """Return human-readable node label."""
     labels = {
-        1: "订单录入与初审",
+        1: "订单初审",
         2: "技术评审/工艺设计",
         3: "生产排期",
         4: "生产执行",

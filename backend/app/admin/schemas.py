@@ -1,5 +1,5 @@
 """Admin API schemas."""
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 
 
@@ -120,6 +120,7 @@ class AdminUserOut(BaseModel):
     role: str
     is_active: bool
     wecom_status: int
+    can_create_orders: bool = False
     approver_node_ids: list[int] = []
 
     class Config:
@@ -129,7 +130,12 @@ class AdminUserOut(BaseModel):
 class AdminUserUpdate(BaseModel):
     role: Optional[str] = None
     is_active: Optional[bool] = None
+    can_create_orders: Optional[bool] = None
     approver_node_ids: Optional[list[int]] = None
+
+
+class AdminUserPasswordReset(BaseModel):
+    password: str = Field(min_length=6, max_length=128)
 
 
 class NodeTransitionOut(BaseModel):

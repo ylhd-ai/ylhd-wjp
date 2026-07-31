@@ -3,11 +3,15 @@
     <n-spin :show="loading">
       <n-space vertical size="medium">
         <ApprovalCard v-for="item in items" :key="item.id" :order="item" :wait-minutes="item._wait || 0" @click="goDetail(item.id)" />
-        <n-empty v-if="!loading && !items.length" description="暂无待审批订单" />
+        <n-empty v-if="!loading && !items.length" :description="emptyApprovalDescription" />
       </n-space>
     </n-spin>
   </n-card>
 </template>
+<script>
+export const emptyApprovalDescription = '暂无待审批订单，仅显示当前级别分配给您的订单'
+</script>
+
 <script setup>
 import { ref, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'

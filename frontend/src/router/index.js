@@ -1,4 +1,4 @@
-﻿import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '../stores/user'
 
 const routes = [
@@ -8,6 +8,7 @@ const routes = [
       { path: '', redirect: '/dashboard' },
       { path: 'dashboard', name: 'Dashboard', component: () => import('../pages/DashboardPage.vue') },
       { path: 'orders', name: 'OrderList', component: () => import('../pages/OrderListPage.vue') },
+      { path: 'orders/create', name: 'OrderCreate', component: () => import('../pages/OrderCreatePage.vue'), meta: { canCreateOrders: true } },
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true },
       { path: 'approval', name: 'Approval', component: () => import('../pages/ApprovalPage.vue') },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
@@ -24,8 +25,11 @@ const router = createRouter({
 
 export function canAccessRoute(to, store) {
   const requiredRole = to.meta?.role
-  if (!requiredRole) return true
-  return store.role === requiredRole
+  if (requiredRole && store.role !== requiredRole) return false
+  if (to.meta?.canCreateOrders) {
+    return store.canCreateOrders === true || store.canCreateOrders?.value === true
+  }
+  return true
 }
 
 router.beforeEach((to, from, next) => {

@@ -28,10 +28,12 @@ export function buildMenuOptions(store) {
   const role = store.role
   const isAdmin = role === 'admin'
   const canReview = role === 'approver' || role === 'viewer'
+  const canCreateOrders = store.canCreateOrders === true || store.canCreateOrders?.value === true
   const items = [
     { label: '数据全览', key: '/dashboard' },
     { label: '订单管理', key: '/orders' },
   ]
+  if (canCreateOrders) items.push({ label: '订单录入', key: '/orders/create' })
   if (isAdmin) {
     items.push({ label: '用户管理', key: '/users' })
     items.push({ label: '流程配置', key: '/workflow-config' })
@@ -45,7 +47,7 @@ export function buildMenuOptions(store) {
 </script>
 
 <script setup>
-import { computed, h } from 'vue'
+import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NConfigProvider, NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NText, NSpace, NMessageProvider, NDialogProvider } from 'naive-ui'
 import { useUserStore } from '../stores/user'

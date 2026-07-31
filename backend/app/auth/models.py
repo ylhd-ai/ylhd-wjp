@@ -1,4 +1,4 @@
-﻿"""User authentication and permission models."""
+"""User authentication and permission models."""
 from sqlalchemy import Column, Integer, String, Boolean, DateTime
 from sqlalchemy.sql import func
 from app.db.session import Base
@@ -13,6 +13,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), default="viewer")       # admin / approver / viewer
     is_active = Column(Boolean, default=True)          # 本地冻结开关
+    can_create_orders = Column(Boolean, default=False, nullable=False)
     wecom_status = Column(Integer, default=1)           # 1=启用 0=已离职（企微同步）
     wecom_synced_at = Column(DateTime)
     created_at = Column(DateTime, server_default=func.now())

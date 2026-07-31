@@ -1,0 +1,37 @@
+<template>
+  <div class="approval-flow" aria-label="订单审批流程">
+    <template v-for="(node, index) in nodes" :key="node.node_id">
+      <div class="flow-node" :class="node.status">
+        <span class="node-index">{{ node.node_id }}</span>
+        <span class="node-name">{{ node.name }}</span>
+        <span class="node-status">{{ statusLabels[node.status] || node.status }}</span>
+      </div>
+      <span v-if="index < nodes.length - 1" class="flow-arrow" aria-hidden="true">→</span>
+    </template>
+  </div>
+</template>
+
+<script setup>
+defineProps({ nodes: { type: Array, default: () => [] } })
+const statusLabels = { completed: '已完成', current: '进行中', pending: '待处理', rejected: '已驳回' }
+</script>
+
+<style scoped>
+.approval-flow { display: flex; align-items: stretch; gap: 8px; width: 100%; overflow-x: auto; padding: 4px 0 10px; }
+.flow-node { flex: 1 0 112px; min-height: 72px; border: 1px solid #d8dee8; border-radius: 6px; background: #f7f8fa; padding: 10px; display: grid; grid-template-columns: 24px 1fr; align-content: center; gap: 2px 8px; }
+.node-index { grid-row: 1 / 3; align-self: center; width: 24px; height: 24px; border-radius: 50%; background: #9098a5; color: #fff; text-align: center; line-height: 24px; font-weight: 600; }
+.node-name { color: #2d3440; font-weight: 600; white-space: nowrap; }
+.node-status { color: #747d8b; font-size: 12px; }
+.flow-node.completed { border-color: #63b287; background: #f0f9f4; }
+.flow-node.completed .node-index { background: #26905c; }
+.flow-node.current { border-color: #3b78d8; background: #eef5ff; box-shadow: inset 0 0 0 1px #3b78d8; }
+.flow-node.current .node-index { background: #2869c7; }
+.flow-node.rejected { border-color: #d75b5b; background: #fff2f2; }
+.flow-node.rejected .node-index { background: #c43d3d; }
+.flow-arrow { flex: 0 0 20px; align-self: center; color: #7e8794; font-size: 22px; text-align: center; }
+@media (max-width: 760px) {
+  .approval-flow { flex-direction: column; overflow: visible; }
+  .flow-node { flex-basis: auto; width: 100%; box-sizing: border-box; }
+  .flow-arrow { transform: rotate(90deg); height: 20px; line-height: 20px; }
+}
+</style>

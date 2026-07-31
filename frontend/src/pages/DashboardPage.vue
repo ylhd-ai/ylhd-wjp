@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <n-space vertical size="large">
     <!-- 统计卡片 -->
     <StatsCards :data="summary" :trend="trend" @card-click="handleCardClick" />
@@ -67,7 +67,7 @@ async function loadAll() {
 }
 
 // 节点名称映射
-const nodeNames = { 1: '订单录入', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
+const nodeNames = { 1: '订单初审', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
 
 function updateCharts() {
   if (barChart && nodeData.value.length) {

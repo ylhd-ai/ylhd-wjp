@@ -1,4 +1,4 @@
-﻿"""Order business logic with user-isolation filtering."""
+"""Order business logic with user-isolation filtering."""
 from datetime import datetime
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -119,6 +119,25 @@ async def _user_is_level_approver(
     return r is not None
 
 
+async def _eligible_level_approver_count(
+    db: AsyncSession, level: NodeApprovalLevel, creator_id: int
+) -> int:
+    """Count active approvers for a level, excluding the order creator."""
+    count = await db.scalar(
+        select(func.count(func.distinct(LevelApprover.user_id)))
+        .join(User, User.id == LevelApprover.user_id)
+        .where(
+            LevelApprover.level_id == level.id,
+            LevelApprover.version == level.version,
+            LevelApprover.user_id != creator_id,
+            User.role.in_(("approver", "viewer")),
+            User.is_active == 1,
+            User.wecom_status == 1,
+        )
+    )
+    return int(count or 0)
+
+
 async def _activate_order_level(db: AsyncSession, order: Order, level: NodeApprovalLevel):
     """Create or replace order_current_levels row pointing to `level`.
 
@@ -196,6 +215,16 @@ async def create_order(
     db: AsyncSession, data: dict, user: User
 ) -> Order:
     """Create a new order and start the workflow."""
+    if not user.can_create_orders:
+        raise ValueError("没有订单录入权限")
+
+    first_level = await _get_first_level_of_node(db, 1)
+    if first_level is None:
+        raise ValueError("订单初审尚未配置")
+    eligible_count = await _eligible_level_approver_count(db, first_level, user.id)
+    if eligible_count < first_level.required_count:
+        raise ValueError("订单初审必须配置足够的其他审批人")
+
     order = Order(
         order_no=_generate_order_no(),
         customer_name=data["customer_name"],
@@ -220,15 +249,79 @@ async def create_order(
     )
     db.add(history)
 
-    # Initialize multi-level approval state: activate the first level of node 1
-    first_level = await _get_first_level_of_node(db, 1)
-    if first_level:
-        await _activate_order_level(db, order, first_level)
+    # Initialize multi-level approval state with the validated initial review.
+    await _activate_order_level(db, order, first_level)
 
     # Refresh so server-default columns (created_at, updated_at) are loaded
     # for Pydantic serialization after the session commits.
     await db.refresh(order)
     return order
+
+async def reconcile_orphan_orders_for_node(db: AsyncSession, node_id: int) -> int:
+    """Attach the latest level snapshot to pending orders that have none."""
+    first_level = await _get_first_level_of_node(db, node_id)
+    if first_level is None:
+        return 0
+
+    result = await db.execute(
+        select(Order)
+        .where(
+            Order.current_node_id == node_id,
+            Order.status == "pending",
+            ~Order.id.in_(select(OrderCurrentLevel.order_id)),
+        )
+        .order_by(Order.id)
+    )
+    initialized = 0
+    for order in result.scalars().all():
+        eligible_count = await _eligible_level_approver_count(
+            db, first_level, order.created_by
+        )
+        if eligible_count < first_level.required_count:
+            continue
+        await _activate_order_level(db, order, first_level)
+        initialized += 1
+
+    await db.flush()
+    return initialized
+
+
+async def backfill_approval_history(db: AsyncSession) -> int:
+    """Create legacy history rows for completed multi-level approvals once."""
+    level_result = await db.execute(
+        select(LevelApprovalRecord, NodeApprovalLevel.node_id)
+        .join(NodeApprovalLevel, NodeApprovalLevel.id == LevelApprovalRecord.level_id)
+    )
+    approval_result = await db.execute(select(Approval))
+    existing = {
+        (a.order_id, a.node_id, a.approver_id, a.action, a.comment, a.created_at)
+        for a in approval_result.scalars().all()
+    }
+    missing_records = [
+        (record, node_id)
+        for record, node_id in level_result.all()
+        if (record.order_id, node_id, record.user_id, record.action, record.comment, record.created_at)
+        not in existing
+    ]
+    for record, node_id in missing_records:
+        db.add(Approval(
+            order_id=record.order_id,
+            node_id=node_id,
+            approver_id=record.user_id,
+            action=record.action,
+            comment=record.comment,
+            created_at=record.created_at,
+        ))
+    await db.flush()
+    return len(missing_records)
+async def reconcile_all_orphan_orders(db: AsyncSession) -> dict[int, int]:
+    """Repair every workflow node without modifying existing snapshots."""
+    repaired: dict[int, int] = {}
+    for node_id in sorted(NODES):
+        count = await reconcile_orphan_orders_for_node(db, node_id)
+        if count:
+            repaired[node_id] = count
+    return repaired
 
 
 async def get_order(db: AsyncSession, order_id: int) -> Optional[Order]:
@@ -277,8 +370,27 @@ async def list_orders(
 
     # Apply scope filter
     if my_nodes_only:
-        if user.role != "admin":
-            stmt = stmt.where(Order.current_node_id.in_(approver_node_ids))
+        if user.role not in ("approver", "viewer"):
+            stmt = stmt.where(False)
+        else:
+            actionable_orders = (
+                select(OrderCurrentLevel.order_id)
+                .join(
+                    LevelApprover,
+                    and_(
+                        LevelApprover.level_id == OrderCurrentLevel.current_level_id,
+                        LevelApprover.version == OrderCurrentLevel.level_version,
+                    ),
+                )
+                .where(
+                    OrderCurrentLevel.level_status == "in_progress",
+                    LevelApprover.user_id == user.id,
+                )
+            )
+            stmt = stmt.where(
+                Order.id.in_(actionable_orders),
+                Order.created_by != user.id,
+            )
     elif my_approvals:
         stmt = stmt.where(
             Order.id.in_(
@@ -335,13 +447,12 @@ async def can_approve(
 ) -> bool:
     """Check if user can approve this order at its current node + level.
 
-    Multi-level system only (migration 005). Users with admin role can
-    always approve; viewers can never approve. Approver permission comes
-    from level_approvers bound to the order's current (level_id, version).
+    Multi-level system only. Administrators never approve; approvers and
+    viewers may approve only when bound to the current level/version.
     """
-    if user.role == "admin":
-        return True
-    if user.role == "viewer":
+    if user.role not in ("approver", "viewer"):
+        return False
+    if order.created_by == user.id:
         return False
 
     ocl = await db.get(OrderCurrentLevel, order.id)
@@ -496,6 +607,13 @@ async def approve_order_at_level(
         action=action,
         comment=comment,
     ))
+    db.add(Approval(
+        order_id=order.id,
+        node_id=current_level.node_id,
+        approver_id=user.id,
+        action=action,
+        comment=comment,
+    ))
 
     if action == "reject":
         return await _handle_level_reject(
@@ -539,7 +657,7 @@ async def _handle_level_approve(
     # All levels of this node complete -> move to next node
     allowed = await _get_allowed_transitions(db, order.current_node_id)
     is_final = (len(allowed) == 0) or (order.current_node_id == max(NODES.keys()))
-    if is_final or target_node_id == 0:
+    if is_final:
         # Final approval -> completed
         order.status = "completed"
         order.current_node_id = 0
@@ -554,10 +672,12 @@ async def _handle_level_approve(
         await db.delete(ocl)
         return order
 
-    # Determine next node
-    new_node = target_node_id if target_node_id in allowed else (
-        allowed[0] if allowed else order.current_node_id + 1
-    )
+    # The final approver must explicitly confirm the next workflow node.
+    if target_node_id is None:
+        raise ValueError("请确认下一节点")
+    if target_node_id not in allowed:
+        raise ValueError("所选下一节点不在允许的流转范围内")
+    new_node = target_node_id
     old_node = order.current_node_id
     order.current_node_id = new_node
     order.status = "pending"
@@ -663,6 +783,128 @@ async def _handle_level_reject(
         comment=comment or f"驳回至 {target}",
     ))
     return order
+
+
+async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[dict]:
+    """Serialize the six-node workflow and each node's approval levels."""
+    order = await db.get(Order, order_id)
+    if order is None:
+        return None
+    ocl = await db.get(OrderCurrentLevel, order_id)
+    current_level_order = None
+    if ocl is not None:
+        current_level_order = await db.scalar(
+            select(NodeApprovalLevel.level_order).where(
+                NodeApprovalLevel.id == ocl.current_level_id
+            )
+        )
+
+    completed_result = await db.execute(
+        select(OrderHistory.from_node).where(
+            OrderHistory.order_id == order_id,
+            OrderHistory.action == "approve",
+            OrderHistory.from_node.is_not(None),
+            OrderHistory.to_node != OrderHistory.from_node,
+        )
+    )
+    completed_nodes = {row[0] for row in completed_result.all() if row[0]}
+
+    nodes = []
+    for node_id in sorted(NODES):
+        if ocl is not None and ocl.node_id == node_id:
+            publish_version = ocl.level_version
+        else:
+            publish_version = await db.scalar(
+                select(func.max(NodeApprovalLevel.version)).where(
+                    NodeApprovalLevel.node_id == node_id,
+                    NodeApprovalLevel.is_active == 1,
+                )
+            )
+
+        levels = []
+        if publish_version is not None:
+            level_result = await db.execute(
+                select(NodeApprovalLevel)
+                .where(
+                    NodeApprovalLevel.node_id == node_id,
+                    NodeApprovalLevel.version == publish_version,
+                )
+                .order_by(NodeApprovalLevel.level_order)
+            )
+            for level in level_result.scalars().all():
+                approver_result = await db.execute(
+                    select(User.id, User.display_name)
+                    .join(LevelApprover, LevelApprover.user_id == User.id)
+                    .where(
+                        LevelApprover.level_id == level.id,
+                        LevelApprover.version == level.version,
+                    )
+                    .order_by(User.id)
+                )
+                record_result = await db.execute(
+                    select(LevelApprovalRecord, User.display_name)
+                    .join(User, User.id == LevelApprovalRecord.user_id)
+                    .where(
+                        LevelApprovalRecord.order_id == order_id,
+                        LevelApprovalRecord.level_id == level.id,
+                    )
+                    .order_by(LevelApprovalRecord.created_at, LevelApprovalRecord.id)
+                )
+                records = [
+                    {
+                        "id": record.id,
+                        "user_id": record.user_id,
+                        "user_name": user_name or "",
+                        "action": record.action,
+                        "comment": record.comment,
+                        "created_at": record.created_at,
+                    }
+                    for record, user_name in record_result.all()
+                ]
+                level_status = "pending"
+                approved_count = sum(1 for record in records if record["action"] == "approve")
+                if node_id in completed_nodes:
+                    level_status = "completed"
+                elif ocl is not None and ocl.current_level_id == level.id:
+                    level_status = ocl.level_status
+                    approved_count = ocl.approved_count
+                elif (
+                    ocl is not None
+                    and ocl.node_id == node_id
+                    and current_level_order is not None
+                    and level.level_order < current_level_order
+                ):
+                    level_status = "completed"
+                levels.append({
+                    "id": level.id,
+                    "level_order": level.level_order,
+                    "name": level.name or f"级别{level.level_order}",
+                    "approval_mode": level.approval_mode,
+                    "required_count": level.required_count,
+                    "approved_count": approved_count,
+                    "status": level_status,
+                    "approvers": [
+                        {"id": user_id, "name": name or ""}
+                        for user_id, name in approver_result.all()
+                    ],
+                    "records": records,
+                })
+
+        if node_id in completed_nodes:
+            node_status = "completed"
+        elif order.current_node_id == node_id:
+            node_status = "rejected" if order.status == "rejected" else "current"
+        else:
+            node_status = "pending"
+        nodes.append({
+            "node_id": node_id,
+            "name": NODES[node_id]["label"],
+            "status": node_status,
+            "version": publish_version,
+            "levels": levels,
+        })
+
+    return {"order_id": order.id, "status": order.status, "nodes": nodes}
 
 
 async def get_order_level_info(db: AsyncSession, order_id: int) -> Optional[dict]:

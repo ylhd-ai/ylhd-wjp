@@ -1,0 +1,391 @@
+import os
+import unittest
+
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
+os.environ["DEBUG"] = "false"
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.auth.middleware import require_approver
+from app.auth.routes import hash_password, verify_password
+from app.admin import routes as admin_routes, schemas as admin_schemas
+from app.auth.models import NodeTransition, User
+from app.db.session import Base
+from app.orders import service
+from app.orders.models import Approval, NotificationOutbox, Order, OrderHistory
+from app.workflow.level_models import (
+    LevelApprovalRecord,
+    LevelApprover,
+    NodeApprovalLevel,
+    OrderCurrentLevel,
+)
+
+
+class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def _seed_current_level(self):
+        async with self.sessions() as db:
+            admin = User(
+                wecom_userid="admin-test",
+                display_name="Admin",
+                password_hash="",
+                role="admin",
+            )
+            creator = User(
+                wecom_userid="creator-test",
+                display_name="Creator",
+                password_hash="",
+                role="approver",
+            )
+            first = User(
+                wecom_userid="first-test",
+                display_name="First",
+                password_hash="",
+                role="approver",
+            )
+            second = User(
+                wecom_userid="second-test",
+                display_name="Second",
+                password_hash="",
+                role="approver",
+            )
+            viewer = User(
+                wecom_userid="viewer-test",
+                display_name="Viewer",
+                password_hash="",
+                role="viewer",
+            )
+            db.add_all([admin, creator, first, second, viewer])
+            await db.flush()
+
+            level1 = NodeApprovalLevel(
+                node_id=1,
+                level_order=1,
+                version=1,
+                name="Initial review",
+                approval_mode="sequential",
+                required_count=1,
+                is_active=1,
+            )
+            level2 = NodeApprovalLevel(
+                node_id=1,
+                level_order=2,
+                version=1,
+                name="Supervisor review",
+                approval_mode="sequential",
+                required_count=1,
+                is_active=1,
+            )
+            db.add_all([level1, level2])
+            await db.flush()
+            db.add_all([
+                LevelApprover(level_id=level1.id, user_id=creator.id, version=1),
+                LevelApprover(level_id=level1.id, user_id=first.id, version=1),
+                LevelApprover(level_id=level1.id, user_id=viewer.id, version=1),
+                LevelApprover(level_id=level2.id, user_id=second.id, version=1),
+            ])
+
+            order = Order(
+                order_no="TEST-001",
+                customer_name="Test customer",
+                current_node_id=1,
+                status="pending",
+                version=1,
+                created_by=creator.id,
+            )
+            db.add(order)
+            await db.flush()
+            db.add(OrderCurrentLevel(
+                order_id=order.id,
+                node_id=1,
+                current_level_id=level1.id,
+                level_version=1,
+                level_status="in_progress",
+                approved_count=0,
+            ))
+            await db.commit()
+            return {
+                "admin_id": admin.id,
+                "creator_id": creator.id,
+                "first_id": first.id,
+                "second_id": second.id,
+                "viewer_id": viewer.id,
+                "order_id": order.id,
+            }
+
+    async def test_user_has_independent_order_entry_permission(self):
+        self.assertTrue(hasattr(User, "can_create_orders"))
+
+    async def test_admin_and_creator_cannot_approve_but_bound_viewer_can(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            admin = await db.get(User, ids["admin_id"])
+            creator = await db.get(User, ids["creator_id"])
+            first = await db.get(User, ids["first_id"])
+            viewer = await db.get(User, ids["viewer_id"])
+
+            self.assertFalse(await service.can_approve(db, admin, order))
+            self.assertFalse(await service.can_approve(db, creator, order))
+            self.assertTrue(await service.can_approve(db, first, order))
+            self.assertTrue(await service.can_approve(db, viewer, order))
+
+    async def test_require_approver_rejects_admin_but_allows_viewer(self):
+        admin = User(
+            wecom_userid="admin-middleware",
+            display_name="admin",
+            password_hash="",
+            role="admin",
+        )
+        viewer = User(
+            wecom_userid="viewer-middleware",
+            display_name="viewer",
+            password_hash="",
+            role="viewer",
+        )
+        with self.assertRaises(HTTPException):
+            await require_approver(admin)
+        self.assertIs(viewer, await require_approver(viewer))
+
+    async def test_actionable_queue_excludes_later_level_approver(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            second = await db.get(User, ids["second_id"])
+            node_ids = await service._get_user_approver_node_ids(db, second.id)
+            items, total = await service.list_orders(
+                db,
+                second,
+                node_ids,
+                page=1,
+                page_size=100,
+                status_filter="pending",
+                my_nodes_only=True,
+            )
+
+            self.assertEqual([], items)
+            self.assertEqual(0, total)
+
+
+    async def test_create_order_requires_entry_permission(self):
+        async with self.sessions() as db:
+            user = User(wecom_userid="no-entry", display_name="No entry", password_hash="", role="approver", can_create_orders=False)
+            db.add(user)
+            await db.flush()
+            with self.assertRaisesRegex(ValueError, "订单录入权限"):
+                await service.create_order(db, {"customer_name": "Blocked customer", "amount": 100}, user)
+
+    async def test_create_order_requires_active_initial_review(self):
+        async with self.sessions() as db:
+            user = User(wecom_userid="entry-no-level", display_name="Entry user", password_hash="", role="viewer", can_create_orders=True)
+            db.add(user)
+            await db.flush()
+            with self.assertRaisesRegex(ValueError, "订单初审"):
+                await service.create_order(db, {"customer_name": "No level customer", "amount": 100}, user)
+
+    async def test_create_order_requires_enough_non_creator_approvers(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="entry-self-only", display_name="Entry user", password_hash="", role="approver", can_create_orders=True)
+            db.add(creator)
+            await db.flush()
+            level = NodeApprovalLevel(node_id=1, level_order=1, version=1, name="Initial review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=creator.id, version=1))
+            await db.flush()
+            with self.assertRaisesRegex(ValueError, "其他审批人"):
+                await service.create_order(db, {"customer_name": "Self approval customer", "amount": 100}, creator)
+
+    async def test_viewer_counts_as_eligible_initial_reviewer(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="entry-creator", display_name="Creator", password_hash="", role="approver", can_create_orders=True)
+            viewer = User(wecom_userid="entry-viewer", display_name="Viewer", password_hash="", role="viewer")
+            db.add_all([creator, viewer])
+            await db.flush()
+            level = NodeApprovalLevel(node_id=1, level_order=1, version=1, name="Initial review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=viewer.id, version=1))
+            await db.flush()
+            order = await service.create_order(db, {"customer_name": "Viewer review", "amount": 100}, creator)
+            self.assertEqual(creator.id, order.created_by)
+
+
+    async def test_reconcile_initializes_orphans_and_is_idempotent(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="orphan-creator", display_name="Creator", password_hash="", role="viewer", can_create_orders=True)
+            approver = User(wecom_userid="orphan-approver", display_name="Approver", password_hash="", role="approver")
+            db.add_all([creator, approver])
+            await db.flush()
+            level = NodeApprovalLevel(node_id=1, level_order=1, version=3, name="Initial review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=approver.id, version=3))
+            order = Order(order_no="ORPHAN-001", customer_name="Orphan customer", current_node_id=1, status="pending", version=1, created_by=creator.id)
+            db.add(order)
+            await db.flush()
+            first_count = await service.reconcile_orphan_orders_for_node(db, 1)
+            second_count = await service.reconcile_orphan_orders_for_node(db, 1)
+            current = await db.get(OrderCurrentLevel, order.id)
+            self.assertEqual(1, first_count)
+            self.assertEqual(0, second_count)
+            self.assertEqual(level.id, current.current_level_id)
+            self.assertEqual(3, current.level_version)
+
+    async def test_reconcile_all_orphan_orders_repairs_pending_orders_once(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="repair-creator", display_name="Creator", password_hash="", role="viewer", can_create_orders=True)
+            approver = User(wecom_userid="repair-approver", display_name="Approver", password_hash="", role="approver")
+            db.add_all([creator, approver])
+            await db.flush()
+            level = NodeApprovalLevel(node_id=1, level_order=1, version=1, name="Initial review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=approver.id, version=1))
+            order = Order(order_no="REPAIR-001", customer_name="Repair customer", current_node_id=1, status="pending", version=1, created_by=creator.id)
+            db.add(order)
+            await db.flush()
+
+            first = await service.reconcile_all_orphan_orders(db)
+            second = await service.reconcile_all_orphan_orders(db)
+
+            current = await db.get(OrderCurrentLevel, order.id)
+            self.assertEqual({1: 1}, first)
+            self.assertEqual({}, second)
+            self.assertEqual(level.id, current.current_level_id)
+
+    async def test_admin_password_reset_replaces_the_previous_password(self):
+        async with self.sessions() as db:
+            admin = User(wecom_userid="reset-admin", display_name="Admin", password_hash=hash_password("old-password"), role="admin")
+            user = User(wecom_userid="reset-user", display_name="User", password_hash=hash_password("old-password"), role="approver")
+            db.add_all([admin, user])
+            await db.flush()
+
+            await admin_routes.reset_user_password(
+                user.id,
+                admin_schemas.AdminUserPasswordReset(password="123456"),
+                db,
+                admin,
+            )
+
+            self.assertTrue(verify_password("123456", user.password_hash))
+            self.assertFalse(verify_password("old-password", user.password_hash))
+
+
+    async def test_multi_level_approval_creates_approval_history_record(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["first_id"])
+
+            await service.approve_order_at_level(db, order, approver, action="approve")
+            record = await db.scalar(
+                select(Approval).where(
+                    Approval.order_id == order.id,
+                    Approval.approver_id == approver.id,
+                )
+            )
+
+            self.assertIsNotNone(record)
+            self.assertEqual("approve", record.action)
+            self.assertEqual(1, record.node_id)
+    async def test_backfill_approval_history_recovers_existing_level_records(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            db.add(LevelApprovalRecord(
+                order_id=ids["order_id"],
+                level_id=1,
+                user_id=ids["first_id"],
+                action="approve",
+            ))
+            await db.flush()
+
+            first_count = await service.backfill_approval_history(db)
+            second_count = await service.backfill_approval_history(db)
+            record = await db.scalar(
+                select(Approval).where(
+                    Approval.order_id == ids["order_id"],
+                    Approval.approver_id == ids["first_id"],
+                )
+            )
+
+            self.assertEqual(1, first_count)
+            self.assertEqual(0, second_count)
+            self.assertIsNotNone(record)
+            self.assertEqual(1, record.node_id)
+    async def test_final_level_requires_explicit_target(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="route-creator", display_name="Creator", password_hash="", role="viewer")
+            approver = User(wecom_userid="route-approver", display_name="Approver", password_hash="", role="approver")
+            db.add_all([creator, approver])
+            await db.flush()
+            level1 = NodeApprovalLevel(node_id=1, level_order=1, version=1, name="Initial review", approval_mode="sequential", required_count=1, is_active=1)
+            level2 = NodeApprovalLevel(node_id=2, level_order=1, version=1, name="Technical review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add_all([level1, level2])
+            await db.flush()
+            db.add_all([LevelApprover(level_id=level1.id, user_id=approver.id, version=1), LevelApprover(level_id=level2.id, user_id=approver.id, version=1), NodeTransition(from_node=1, to_node=2)])
+            order = Order(order_no="ROUTE-001", customer_name="Route customer", current_node_id=1, status="pending", version=1, created_by=creator.id)
+            db.add(order)
+            await db.flush()
+            db.add(OrderCurrentLevel(order_id=order.id, node_id=1, current_level_id=level1.id, level_version=1, level_status="in_progress", approved_count=0))
+            await db.flush()
+            with self.assertRaisesRegex(ValueError, "下一节点"):
+                await service.approve_order_at_level(db, order, approver, action="approve", target_node_id=None)
+    async def test_approval_flow_contains_nodes_levels_and_current_status(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            flow = await service.get_order_approval_flow(db, ids["order_id"])
+            self.assertEqual(6, len(flow["nodes"]))
+            self.assertEqual("current", flow["nodes"][0]["status"])
+            self.assertEqual("pending", flow["nodes"][1]["status"])
+            self.assertEqual([1, 2], [level["level_order"] for level in flow["nodes"][0]["levels"]])
+            self.assertEqual("First", flow["nodes"][0]["levels"][0]["approvers"][1]["name"])
+
+    async def test_invalid_explicit_target_is_rejected(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="invalid-creator", display_name="Creator", password_hash="", role="viewer")
+            approver = User(wecom_userid="invalid-approver", display_name="Approver", password_hash="", role="approver")
+            db.add_all([creator, approver])
+            await db.flush()
+            level = NodeApprovalLevel(node_id=1, level_order=1, version=1, name="Initial review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add(level)
+            await db.flush()
+            db.add_all([LevelApprover(level_id=level.id, user_id=approver.id, version=1), NodeTransition(from_node=1, to_node=2)])
+            order = Order(order_no="INVALID-ROUTE", customer_name="Invalid route", current_node_id=1, status="pending", version=1, created_by=creator.id)
+            db.add(order)
+            await db.flush()
+            db.add(OrderCurrentLevel(order_id=order.id, node_id=1, current_level_id=level.id, level_version=1, level_status="in_progress", approved_count=0))
+            await db.flush()
+            with self.assertRaisesRegex(ValueError, "允许的流转"):
+                await service.approve_order_at_level(db, order, approver, action="approve", target_node_id=3)
+
+    async def test_final_node_completes_without_target(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="final-creator", display_name="Creator", password_hash="", role="viewer")
+            approver = User(wecom_userid="final-approver", display_name="Approver", password_hash="", role="approver")
+            db.add_all([creator, approver])
+            await db.flush()
+            level = NodeApprovalLevel(node_id=6, level_order=1, version=1, name="Final review", approval_mode="sequential", required_count=1, is_active=1)
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=approver.id, version=1))
+            order = Order(order_no="FINAL-001", customer_name="Final", current_node_id=6, status="pending", version=1, created_by=creator.id)
+            db.add(order)
+            await db.flush()
+            db.add(OrderCurrentLevel(order_id=order.id, node_id=6, current_level_id=level.id, level_version=1, level_status="in_progress", approved_count=0))
+            await db.flush()
+            updated = await service.approve_order_at_level(db, order, approver, action="approve", target_node_id=None)
+            self.assertEqual("completed", updated.status)
+            self.assertEqual(0, updated.current_node_id)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -243,7 +243,7 @@ import api from '../api/index'
 
 const message = useMessage()
 const dialog = useDialog()
-const nodeLabels = { 1: '订单录入与初审', 2: '技术评审/工艺设计', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
+const nodeLabels = { 1: '订单初审', 2: '技术评审/工艺设计', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
 const nodes = [1,2,3,4,5,6].map(i => ({ id: i, label: nodeLabels[i] }))
 
 // --- Transitions ---

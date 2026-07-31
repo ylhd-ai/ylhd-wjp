@@ -8,6 +8,9 @@ export function deleteTransition(id) { return api.delete('/admin/config/transiti
 // Users (admin)
 export function getAdminUsers() { return api.get('/admin/users') }
 export function updateAdminUser(id, data) { return api.put('/admin/users/' + id, data) }
+export function resetAdminUserPassword(id, password) {
+  return api.put('/admin/users/' + id + '/password', { password })
+}
 export function syncUsers() { return api.post('/admin/users/sync') }
 
 // Multi-level approval (Phase 3 + Phase 4.2 versioning)

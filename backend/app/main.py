@@ -6,6 +6,8 @@ from app.auth.routes import router as auth_router
 from app.orders.routes import router as orders_router
 from app.dashboard.routes import router as dashboard_router
 from app.admin.routes import router as admin_router
+from app.db.session import async_session
+from app.orders import service as order_service
 
 settings = get_settings()
 
@@ -29,6 +31,15 @@ app.include_router(auth_router)
 app.include_router(orders_router)
 app.include_router(dashboard_router)
 app.include_router(admin_router)
+
+
+@app.on_event("startup")
+async def repair_orphan_approval_states():
+    """Repair pending orders created before approval-state initialization existed."""
+    async with async_session() as db:
+        await order_service.reconcile_all_orphan_orders(db)
+        await order_service.backfill_approval_history(db)
+        await db.commit()
 
 
 @app.get("/api/health")

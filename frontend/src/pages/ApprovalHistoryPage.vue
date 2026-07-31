@@ -19,7 +19,7 @@ const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: tr
 
 const statusMap = { pending: '待审批', approved: '已通过', rejected: '已驳回', completed: '已完成' }
 
-const nodeLabels2 = { 1: '订单录入', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
+const nodeLabels2 = { 1: '订单初审', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
 const columns = [
   { title: '订单号', key: 'order_no', width: 160, render(r) { return h(NButton, { text: true, onClick: () => router.push('/orders/' + r.id) }, { default: () => r.order_no }) } },
   { title: '客户', key: 'customer_name', width: 140 },

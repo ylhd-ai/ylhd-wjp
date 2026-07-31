@@ -98,3 +98,41 @@ class OrderHistoryResponse(BaseModel):
     created_at: Optional[datetime]
 
     model_config = {"from_attributes": True}
+class ApprovalFlowApprover(BaseModel):
+    id: int
+    name: str
+
+
+class ApprovalFlowRecord(BaseModel):
+    id: int
+    user_id: int
+    user_name: str
+    action: str
+    comment: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class ApprovalFlowLevel(BaseModel):
+    id: int
+    level_order: int
+    name: str
+    approval_mode: str
+    required_count: int
+    approved_count: int
+    status: str
+    approvers: list[ApprovalFlowApprover]
+    records: list[ApprovalFlowRecord]
+
+
+class ApprovalFlowNode(BaseModel):
+    node_id: int
+    name: str
+    status: str
+    version: Optional[int] = None
+    levels: list[ApprovalFlowLevel]
+
+
+class ApprovalFlowResponse(BaseModel):
+    order_id: int
+    status: str
+    nodes: list[ApprovalFlowNode]

@@ -5,11 +5,13 @@ from sqlalchemy import select, delete, func, update
 from app.db.session import get_db
 from app.auth.middleware import require_admin
 from app.auth.models import User, NodeTransition
+from app.auth.routes import hash_password
 from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord,
 )
 from app.workflow.graph import NODES
 from app.admin import schemas
+from app.orders import service as order_service
 
 router = APIRouter(prefix="/api/admin", tags=["管理后台"])
 
@@ -44,6 +46,7 @@ async def list_users(
             role=u.role,
             is_active=u.is_active,
             wecom_status=u.wecom_status,
+            can_create_orders=u.can_create_orders,
             approver_node_ids=node_ids,
         ))
     return out
@@ -73,6 +76,8 @@ async def update_user(
         user.role = body.role
     if body.is_active is not None:
         user.is_active = body.is_active
+    if body.can_create_orders is not None:
+        user.can_create_orders = body.can_create_orders
 
     await db.flush()
 
@@ -92,8 +97,25 @@ async def update_user(
         role=user.role,
         is_active=user.is_active,
         wecom_status=user.wecom_status,
+        can_create_orders=user.can_create_orders,
         approver_node_ids=node_ids,
     )
+
+
+@router.put("/users/{user_id}/password", response_model=dict)
+async def reset_user_password(
+    user_id: int,
+    body: schemas.AdminUserPasswordReset,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Reset a local account password without exposing its hash."""
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    user.password_hash = hash_password(body.password)
+    await db.flush()
+    return {"message": "密码已重置"}
 
 
 @router.post("/users/sync", response_model=dict)
@@ -282,6 +304,7 @@ async def _publish_node_specs(
         )
         created.append(lv)
     await db.flush()
+    await order_service.reconcile_orphan_orders_for_node(db, node_id)
     return created
 
 
@@ -682,6 +705,7 @@ async def edit_entire_node(
         )
 
     await db.flush()
+    await order_service.reconcile_orphan_orders_for_node(db, node_id)
 
     # 6. Return the updated tree
     return await _build_node_tree(db)

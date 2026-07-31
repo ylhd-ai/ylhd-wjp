@@ -9,6 +9,9 @@ export function getOrder(id) {
 export function getOrderLevel(id) {
   return api.get(`/orders/${id}/level`)
 }
+export function getApprovalFlow(id) {
+  return api.get(`/orders/${id}/approval-flow`)
+}
 export function createOrder(data) {
   return api.post('/orders', data)
 }

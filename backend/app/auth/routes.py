@@ -37,6 +37,7 @@ class UserInfo(BaseModel):
     name: str
     role: str
     wecom_userid: str
+    can_create_orders: bool = False
 
 
 class LoginResponse(BaseModel):
@@ -84,6 +85,7 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
             name=user.display_name,
             role=user.role,
             wecom_userid=user.wecom_userid,
+            can_create_orders=user.can_create_orders,
         ),
     )
 
@@ -96,4 +98,5 @@ async def get_me(current_user: User = Depends(get_current_user)):
         name=current_user.display_name,
         role=current_user.role,
         wecom_userid=current_user.wecom_userid,
+        can_create_orders=current_user.can_create_orders,
     )

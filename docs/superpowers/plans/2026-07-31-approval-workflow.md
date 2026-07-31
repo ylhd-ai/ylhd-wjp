@@ -12,7 +12,7 @@
 
 - Work in the current `pgr` checkout and preserve unrelated `README.md` changes.
 - Keep node IDs 1 through 6; rename node 1 to `订单初审`.
-- Administrators and viewers never approve.
+- Administrators never approve; viewers may approve only when assigned to the current level/version.
 - Creators never approve their own orders.
 - Existing in-flight snapshots remain bound to their original level version.
 - All behavior changes start with a failing test.
@@ -48,7 +48,7 @@
 **Interfaces:**
 - Produces: strict `can_approve()` and `my_nodes_only` behavior based on current level/version.
 
-- [ ] Add failing tests for administrator denial, viewer denial, creator denial, current-level approval, and later-level invisibility.
+- [ ] Add failing tests for administrator denial, assigned-viewer approval, creator denial, current-level approval, and later-level invisibility.
 - [ ] Confirm the tests fail for the current implementation.
 - [ ] Restrict `require_approver`, remove the administrator bypass, reject self-approval, and join the current level for actionable queries.
 - [ ] Run focused tests and confirm pass.

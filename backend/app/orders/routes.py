@@ -17,9 +17,12 @@ async def create_order(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a new order, entering node 1 (order input)."""
-    order = await service.create_order(db, body.model_dump(), current_user)
-    return order
+    """Create a new order, entering node 1 (initial review)."""
+    try:
+        return await service.create_order(db, body.model_dump(), current_user)
+    except ValueError as exc:
+        status_code = 403 if "录入权限" in str(exc) else 409
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
 
 @router.get("", response_model=schemas.OrderListResponse)
@@ -124,6 +127,18 @@ async def get_order_level(
     """Return the order's current level info (None for legacy orders without
     an entry in order_current_levels)."""
     return await service.get_order_level_info(db, order_id)
+
+
+@router.get("/{order_id}/approval-flow", response_model=schemas.ApprovalFlowResponse)
+async def get_approval_flow(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    flow = await service.get_order_approval_flow(db, order_id)
+    if flow is None:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    return flow
 
 
 @router.get(

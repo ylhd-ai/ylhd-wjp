@@ -1,4 +1,4 @@
-﻿"""JWT authentication middleware. Injects current_user into route dependencies."""
+"""JWT authentication middleware. Injects current_user into route dependencies."""
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
@@ -56,7 +56,7 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
 
 
 async def require_approver(current_user: User = Depends(get_current_user)) -> User:
-    """Only allow approver or admin role."""
-    if current_user.role not in ("approver", "admin", "viewer"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要审批权限，请先分配审批节点")
+    """Approver and viewer accounts may enter approval endpoints; admins may not."""
+    if current_user.role not in ("approver", "viewer"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前角色不能执行审批")
     return current_user

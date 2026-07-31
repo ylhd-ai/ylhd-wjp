@@ -15,7 +15,7 @@ from app.workflow.nodes.node_06 import node_06_final_payment
 
 # Node registry: node_id -> { name, handler, label }
 NODES: dict[int, dict] = {
-    1: {"name": "node_01", "handler": node_01_order_input, "label": "订单录入与初审"},
+    1: {"name": "node_01", "handler": node_01_order_input, "label": "订单初审"},
     2: {"name": "node_02", "handler": node_02_tech_review, "label": "技术评审/工艺设计"},
     3: {"name": "node_03", "handler": node_03_production_schedule, "label": "生产排期"},
     4: {"name": "node_04", "handler": node_04_production_exec, "label": "生产执行"},
