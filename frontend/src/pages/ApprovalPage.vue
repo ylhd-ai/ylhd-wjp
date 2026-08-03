@@ -1,5 +1,5 @@
 <template>
-  <n-card title="我的审批">
+  <n-card title="我的审批" class="page-card">
     <n-spin :show="loading">
       <n-space vertical size="medium">
         <ApprovalCard v-for="item in items" :key="item.id" :order="item" :wait-minutes="item._wait || 0" @click="goDetail(item.id)" />

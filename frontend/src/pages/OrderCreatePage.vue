@@ -1,5 +1,5 @@
 <template>
-  <n-card title="订单录入" class="order-create">
+  <n-card title="订单录入" class="page-card order-create">
     <n-form ref="formRef" :model="form" :rules="rules" label-placement="left" label-width="90">
       <n-form-item label="客户名称" path="customer_name">
         <n-input v-model:value="form.customer_name" maxlength="128" placeholder="请输入客户名称" />

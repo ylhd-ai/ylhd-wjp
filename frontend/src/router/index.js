@@ -9,6 +9,7 @@ const routes = [
       { path: 'dashboard', name: 'Dashboard', component: () => import('../pages/DashboardPage.vue') },
       { path: 'orders', name: 'OrderList', component: () => import('../pages/OrderListPage.vue') },
       { path: 'orders/create', name: 'OrderCreate', component: () => import('../pages/OrderCreatePage.vue'), meta: { canCreateOrders: true } },
+      { path: 'orders/entry-history', name: 'EntryHistory', component: () => import('../pages/EntryHistoryPage.vue'), meta: { entryHistory: true } },
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true },
       { path: 'approval', name: 'Approval', component: () => import('../pages/ApprovalPage.vue') },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
@@ -28,6 +29,10 @@ export function canAccessRoute(to, store) {
   if (requiredRole && store.role !== requiredRole) return false
   if (to.meta?.canCreateOrders) {
     return store.canCreateOrders === true || store.canCreateOrders?.value === true
+  }
+  if (to.meta?.entryHistory) {
+    if (store.role === 'admin') return false
+    return store.role === 'viewer' || store.canCreateOrders === true || store.canCreateOrders?.value === true
   }
   return true
 }

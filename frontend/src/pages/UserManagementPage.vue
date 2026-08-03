@@ -1,5 +1,5 @@
 <template>
-  <n-card title="用户管理">
+  <n-card title="用户管理" class="page-card">
     <n-space vertical size="large">
       <n-space>
         <n-button @click="syncUsers" :loading="syncing">同步企微用户</n-button>

@@ -1,11 +1,11 @@
 """Dashboard API routes."""
 import asyncio
 import json
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db, async_session
-from app.auth.middleware import get_current_user
+from app.auth.middleware import get_current_user, get_sse_current_user
 from app.auth.models import User
 from app.dashboard import queries, schemas
 
@@ -22,8 +22,43 @@ async def get_summary(
     return schemas.SummaryResponse(**data)
 
 
+
+
+@router.get("/overview", response_model=schemas.OverviewResponse)
+async def get_overview(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the complete dashboard payload."""
+    data = await queries.get_overview(db)
+    return schemas.OverviewResponse(**data)
+
+
+
+@router.get("/risk-orders", response_model=schemas.RiskOrderPage)
+async def get_risk_orders(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=10),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = await queries.get_risk_orders_page(db, page=page, page_size=page_size)
+    return schemas.RiskOrderPage(**data)
+
+
+@router.get("/recent-activity", response_model=schemas.RecentActivityPage)
+async def get_recent_activity(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=10),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = await queries.get_recent_activity_page(db, page=page, page_size=page_size)
+    return schemas.RecentActivityPage(**data)
+
+
 @router.get("/sse/stream")
-async def sse_stream():
+async def sse_stream(current_user: User = Depends(get_sse_current_user)):
     """SSE ???? summary ???? 10 ???."""
     async def event_generator():
         while True:

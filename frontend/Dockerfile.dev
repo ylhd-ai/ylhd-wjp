@@ -8,6 +8,8 @@ RUN npm install
 
 # Source code is mounted as a volume in dev mode
 # (see docker-compose.yml)
+ENV VITE_API_PROXY=http://backend:8001
+
 EXPOSE 3000
 
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

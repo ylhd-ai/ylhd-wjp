@@ -1,44 +1,93 @@
 <template>
-  <n-card title="审批历史">
-    <OrderTable :columns="columns" :data="orders" :pagination="pagination" :loading="loading"
-      @page-change="(p) => { page = p; fetch() }" @page-size-change="(s) => { pageSize = s; fetch() }" />
+  <n-card title="审批历史" class="page-card">
+    <n-alert v-if="errorMessage" type="error" :show-icon="true" class="page-alert">
+      {{ errorMessage }}
+    </n-alert>
+    <OrderTable
+      :columns="columns"
+      :data="items"
+      :pagination="pagination"
+      :loading="loading"
+      @page-change="(value) => { page = value; fetchData() }"
+      @page-size-change="(value) => { pageSize = value; page = 1; fetchData() }"
+    />
   </n-card>
 </template>
+
 <script setup>
-import { ref, onMounted, watch, h } from 'vue'
+import { ref, h, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { NCard, NButton, NTag } from 'naive-ui'
+import { NCard, NAlert, NButton, NTag } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
-import { myApprovals } from '../api/orders'
+import { myApprovalHistory } from '../api/orders'
+import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
 
 const router = useRouter()
 const route = useRoute()
-const orders = ref([]); const loading = ref(false); const page = ref(1); const pageSize = ref(20); const total = ref(0)
+const items = ref([])
+const loading = ref(false)
+const errorMessage = ref('')
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
 
-const statusMap = { pending: '待审批', approved: '已通过', rejected: '已驳回', completed: '已完成' }
-
-const nodeLabels2 = { 1: '订单初审', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
 const columns = [
-  { title: '订单号', key: 'order_no', width: 160, render(r) { return h(NButton, { text: true, onClick: () => router.push('/orders/' + r.id) }, { default: () => r.order_no }) } },
-  { title: '客户', key: 'customer_name', width: 140 },
-  { title: '金额', key: 'amount', width: 120, render(r) { return (r.amount || 0).toLocaleString() } },
-  { title: '审批节点', key: 'approval_node_id', width: 120, render(r) { return nodeLabels2[r.node_id] || r.node_id || '-' } },
-  { title: '操作', key: 'approval_action', width: 80, render(r) { return h(NTag, { type: r.action === 'approve' ? 'success' : 'error', size: 'small' }, { default: () => r.action === 'approve' ? '通过' : '驳回' }) } },
-  { title: '审批时间', key: 'approval_at', width: 180, render(r) { return formatDateTime(r.created_at) } }
+  {
+    title: '订单号',
+    key: 'order_no',
+    width: 170,
+    render(row) {
+      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => router.push(`/orders/${row.order_id}`) }, { default: () => row.order_no })
+    },
+  },
+  { title: '客户名称', key: 'customer_name', minWidth: 130 },
+  {
+    title: '审批节点',
+    key: 'node_name',
+    width: 150,
+    render: row => row.node_name || nodeLabels[row.node_id] || `节点${row.node_id}`,
+  },
+  {
+    title: '审批级别',
+    key: 'level_name',
+    width: 150,
+    render: row => row.level_order ? `第 ${row.level_order} 级${row.level_name ? ` · ${row.level_name}` : ''}` : '历史记录 / 未分级',
+  },
+  { title: '审批人', key: 'approver_name', width: 110, render: row => row.approver_name || '-' },
+  {
+    title: '结果',
+    key: 'action',
+    width: 90,
+    render: row => h(NTag, { type: row.action === 'approve' ? 'success' : 'error', size: 'small' }, { default: () => row.action === 'approve' ? '通过' : '驳回' }),
+  },
+  { title: '审批意见', key: 'comment', minWidth: 180, ellipsis: { tooltip: true }, render: row => row.comment || '-' },
+  { title: '审批时间', key: 'created_at', width: 170, render: row => formatDateTime(row.created_at) },
+  { title: '操作', key: 'actions', width: 80, render: row => h(NButton, { size: 'small', onClick: () => router.push(`/orders/${row.order_id}`) }, { default: () => '查看' }) },
 ]
 
-async function fetch() {
+async function fetchData() {
   loading.value = true
+  errorMessage.value = ''
   try {
-    const res = await myApprovals({ page: page.value, page_size: pageSize.value })
-    orders.value = res.data
-    total.value = res.headers['x-total-count'] || pageSize.value
+    const response = await myApprovalHistory({ page: page.value, page_size: pageSize.value })
+    const payload = response.data
+    items.value = Array.isArray(payload) ? payload : (payload.items || [])
+    total.value = Array.isArray(payload) ? items.value.length : (payload.total || 0)
     pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
-  } finally { loading.value = false }
+  } catch (error) {
+    errorMessage.value = error.response?.data?.detail || '审批历史加载失败，请稍后重试'
+  } finally {
+    loading.value = false
+  }
 }
 
-onMounted(fetch)
-watch(() => route.path, (val) => { if (val === '/approval-history') fetch() })
+onMounted(fetchData)
+watch(() => route.path, value => { if (value === '/approval-history') fetchData() })
 </script>
+
+<style scoped>
+.page-card { min-height: 520px; }
+.page-alert { margin-bottom: 16px; }
+</style>

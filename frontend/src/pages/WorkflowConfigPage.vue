@@ -1,7 +1,7 @@
 <template>
   <n-space vertical size="large">
     <NodeTransitionsEditor :nodes="nodes" :transitions="transitions" @save="saveTransitions" />
-    <n-card title="当前规则总览（矩阵视图）">
+    <n-card title="当前规则总览（矩阵视图）" class="page-card">
       <n-data-table :columns="matrixCols" :data="matrixData" :bordered="true" size="small" :pagination="false" />
     </n-card>
 

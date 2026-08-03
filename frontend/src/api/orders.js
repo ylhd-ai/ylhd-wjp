@@ -3,6 +3,13 @@ import api from './index'
 export function listOrders(params) {
   return api.get('/orders', { params })
 }
+export function entryHistory(params = {}) {
+  return api.get('/orders/entry-history', { params })
+}
+
+export function myApprovalHistory(params = {}) {
+  return api.get('/orders/approvals/my', { params })
+}
 export function getOrder(id) {
   return api.get(`/orders/${id}`)
 }

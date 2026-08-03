@@ -61,9 +61,11 @@
 
 用户角色保存在 `users.role`：
 
-- `admin`：可查看全部订单，可审批任意当前级别，可维护用户、跳转规则和多级审批配置
+- `admin`：可查看全部订单，可维护用户、跳转规则和多级审批配置；不能审批，也不能查看录入历史
 - `approver`：只看到自己负责节点或自己曾审批过的订单；只能审批当前级别中绑定自己的订单
-- `viewer`：可查看看板、订单和用户列表上下文；不可审批
+- `viewer`：可查看看板、全部订单、录入历史和审批历史；可被配置为审批人并按绑定级别审批
+
+具备 `can_create_orders` 的普通用户可创建订单，并可查看自己录入历史；观察者可查看全部录入历史。录入人不能审批自己创建的订单。
 
 订单列表的范围过滤由 `orders/service.py` 的 `_apply_user_filter()` 和 `_get_user_approver_node_ids()` 实现。审批权限由 `can_approve()` 校验。
 
@@ -105,7 +107,8 @@
 - `GET /api/orders/{id}/level`：订单当前多级审批状态
 - `GET /api/orders/{id}/history`：订单流转历史
 - `GET /api/orders/{id}/targets`：当前节点可跳转目标
-- `GET /api/orders/approvals/my`：当前用户审批记录
+- `GET /api/orders/entry-history`：录入历史；普通用户仅返回本人记录，观察者返回全部记录，管理员拒绝访问
+- `GET /api/orders/approvals/my`：当前用户分页审批历史，包含节点和多级审批级别
 
 `filter_type` 与看板卡片对齐：`today_new`、`in_progress`、`abnormal`、`week_completed`、`month_completed`。
 
@@ -126,12 +129,15 @@
 
 ### 6.4 看板
 
-- `GET /api/dashboard/summary`：今日新增、进行中、异常、本周完成、本月完成
+- `GET /api/dashboard/overview`：看板聚合数据，包括摘要、状态分布、节点待办、订单趋势、风险订单、最近动态和节点平均耗时；平均耗时固定返回 6 个节点，缺少数据的节点为 0
+- `GET /api/dashboard/summary`：今日新增、进行中、待审批、异常、本周完成、本月完成
 - `GET /api/dashboard/node-distribution`：固定返回 6 个节点的订单分布，无订单节点补 0
-- `GET /api/dashboard/avg-time`：各节点平均耗时
+- `GET /api/dashboard/avg-time`：各节点平均耗时，固定返回 6 个节点，缺少数据的节点为 0
+- `GET /api/dashboard/risk-orders?page=1&page_size=10`：交付风险订单分页，单页最多 10 条
+- `GET /api/dashboard/recent-activity?page=1&page_size=10`：最近订单动态分页，单页最多 10 条
 - `GET /api/dashboard/sse/stream`：每 10 秒推送 summary
 
-前端还封装了 `/dashboard/trend`，当前后端未实现该端点，页面会容错忽略失败。
+`/api/dashboard/sse/stream` 接受查询参数 `token`，用于浏览器 EventSource 的鉴权，并每 10 秒推送摘要。
 
 ## 7. 部署与开发
 

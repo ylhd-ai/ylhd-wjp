@@ -1,0 +1,91 @@
+import os
+import unittest
+
+from fastapi import HTTPException
+from app.auth.middleware import get_sse_current_user
+from datetime import datetime, timedelta
+
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
+os.environ["DEBUG"] = "false"
+
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.auth.models import User
+from app.dashboard import queries
+from app.db.session import Base
+from app.orders.models import Order, OrderHistory
+
+
+class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_overview_contains_status_risk_recent_and_trend_data(self):
+        async with self.sessions() as db:
+            user = User(wecom_userid="dashboard-user", display_name="Dashboard User", password_hash="", role="viewer")
+            db.add(user)
+            await db.flush()
+            now = datetime.utcnow()
+            orders = [
+                Order(order_no="DASH-001", customer_name="Active", amount=100, current_node_id=2, status="pending", created_by=user.id, delivery_date=now + timedelta(days=1), created_at=now - timedelta(days=1)),
+                Order(order_no="DASH-002", customer_name="Done", amount=200, current_node_id=0, status="completed", created_by=user.id, created_at=now - timedelta(days=2), updated_at=now),
+                Order(order_no="DASH-003", customer_name="Rejected", amount=300, current_node_id=3, status="rejected", created_by=user.id, delivery_date=now - timedelta(days=1), created_at=now),
+            ]
+            db.add_all(orders)
+            await db.flush()
+            db.add_all([
+                OrderHistory(order_id=orders[0].id, from_node=0, to_node=1, action="submit", operator_id=user.id, created_at=now - timedelta(minutes=2)),
+                OrderHistory(order_id=orders[2].id, from_node=2, to_node=3, action="reject", operator_id=user.id, created_at=now),
+            ])
+            await db.commit()
+
+            overview = await queries.get_overview(db)
+
+            self.assertEqual(3, overview["summary"]["total_orders"])
+            self.assertEqual(1, overview["summary"]["pending_approval"])
+            self.assertEqual(3, sum(item["count"] for item in overview["status_distribution"]))
+            self.assertEqual(["DASH-003", "DASH-001"], [item["order_no"] for item in overview["risk_orders"]])
+            self.assertEqual("DASH-003", overview["recent_activity"][0]["order_no"])
+            self.assertEqual(30, len(overview["order_trend"]))
+            self.assertEqual(6, len(overview["avg_node_time"]))
+            self.assertEqual(0.0, next(item["avg_hours"] for item in overview["avg_node_time"] if item["node_id"] == 6))
+    async def test_dashboard_pages_are_limited_to_ten_and_include_totals(self):
+        async with self.sessions() as db:
+            user = User(wecom_userid="page-user", display_name="Page User", password_hash="", role="viewer")
+            db.add(user)
+            await db.flush()
+            now = datetime.utcnow()
+            orders = [
+                Order(order_no=f"PAGE-{index:03d}", customer_name=f"Customer {index}", amount=index, current_node_id=1, status="pending", created_by=user.id, delivery_date=now + timedelta(days=1), created_at=now)
+                for index in range(12)
+            ]
+            db.add_all(orders)
+            await db.flush()
+            db.add_all([
+                OrderHistory(order_id=order.id, from_node=1, to_node=1, action="approve", operator_id=user.id, created_at=now - timedelta(minutes=index))
+                for index, order in enumerate(orders)
+            ])
+            await db.commit()
+
+            risk_page = await queries.get_risk_orders_page(db, page=2, page_size=10)
+            activity_page = await queries.get_recent_activity_page(db, page=2, page_size=10)
+
+            self.assertEqual(12, risk_page["total"])
+            self.assertEqual(2, len(risk_page["items"]))
+            self.assertEqual(12, activity_page["total"])
+            self.assertEqual(2, len(activity_page["items"]))
+
+    async def test_sse_requires_query_token(self):
+        with self.assertRaises(HTTPException) as context:
+            await get_sse_current_user(None, None)
+        self.assertEqual(401, context.exception.status_code)
+
+
+if __name__ == "__main__":
+    unittest.main()

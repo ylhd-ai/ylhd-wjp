@@ -8,6 +8,7 @@ export const nodeLabels = {
 }
 
 export const filterTypeMap = {
+  pending_approval: { label: '待审批' },
   today_new:       { label: '今日新增' },
   in_progress:     { label: '进行中' },
   abnormal:        { label: '异常订单' },

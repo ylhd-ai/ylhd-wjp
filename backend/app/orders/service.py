@@ -245,7 +245,7 @@ async def create_order(
         to_node=1,
         action="submit",
         operator_id=user.id,
-        comment="璁㈠崟鍒涘缓",
+        comment="订单创建",
     )
     db.add(history)
 
@@ -324,6 +324,144 @@ async def reconcile_all_orphan_orders(db: AsyncSession) -> dict[int, int]:
     return repaired
 
 
+
+async def get_entry_history(
+    db: AsyncSession,
+    user: User,
+    page: int = 1,
+    page_size: int = 20,
+    search: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+) -> tuple[list[dict], int]:
+    """Return entry history within the user's allowed scope.
+
+    Viewers can inspect all entry records. Other non-admin users can inspect
+    only orders they created. Administrators are deliberately excluded from
+    this endpoint by policy, even though they can inspect orders elsewhere.
+    """
+    if user.role == "admin":
+        return [], 0
+
+    stmt = (
+        select(Order, User.display_name.label("creator_name"))
+        .outerjoin(User, Order.created_by == User.id)
+    )
+    if user.role != "viewer":
+        stmt = stmt.where(Order.created_by == user.id)
+    if search:
+        stmt = stmt.where(
+            or_(
+                Order.order_no.ilike(f"%{search}%"),
+                Order.customer_name.ilike(f"%{search}%"),
+            )
+        )
+    if status_filter:
+        stmt = stmt.where(Order.status == status_filter)
+    if start_date:
+        stmt = stmt.where(Order.created_at >= start_date)
+    if end_date:
+        stmt = stmt.where(Order.created_at < end_date)
+
+    total = int((await db.execute(
+        select(func.count()).select_from(stmt.subquery())
+    )).scalar() or 0)
+    result = await db.execute(
+        stmt.order_by(Order.created_at.desc(), Order.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = []
+    for order, creator_name in result.all():
+        item = {
+            "id": order.id,
+            "order_no": order.order_no,
+            "customer_name": order.customer_name,
+            "product_desc": order.product_desc,
+            "amount": order.amount or 0,
+            "delivery_date": order.delivery_date,
+            "current_node_id": order.current_node_id,
+            "status": order.status,
+            "version": order.version,
+            "created_by": order.created_by,
+            "created_at": order.created_at,
+            "updated_at": order.updated_at,
+            "creator_name": creator_name,
+        }
+        items.append(item)
+    return items, total
+
+
+async def get_my_approval_history(
+    db: AsyncSession,
+    user: User,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """Return the current user's approval actions with node-level details."""
+    result = await db.execute(
+        select(LevelApprovalRecord, NodeApprovalLevel, Order, User.display_name)
+        .join(NodeApprovalLevel, NodeApprovalLevel.id == LevelApprovalRecord.level_id)
+        .join(Order, Order.id == LevelApprovalRecord.order_id)
+        .join(User, User.id == LevelApprovalRecord.user_id)
+        .where(LevelApprovalRecord.user_id == user.id)
+    )
+    records = []
+    level_keys = set()
+    for record, level, order, approver_name in result.all():
+        key = (order.id, record.user_id, record.action, record.comment, level.node_id)
+        level_keys.add(key)
+        records.append({
+            "id": record.id,
+            "order_id": order.id,
+            "order_no": order.order_no,
+            "customer_name": order.customer_name,
+            "amount": order.amount or 0,
+            "node_id": level.node_id,
+            "node_name": NODES.get(level.node_id, {}).get("label", f"节点{level.node_id}"),
+            "level_order": level.level_order,
+            "level_name": level.name or f"级别{level.level_order}",
+            "approver_name": approver_name,
+            "action": record.action,
+            "comment": record.comment,
+            "created_at": record.created_at,
+        })
+
+    legacy_result = await db.execute(
+        select(Approval, Order, User.display_name)
+        .join(Order, Order.id == Approval.order_id)
+        .join(User, User.id == Approval.approver_id)
+        .where(Approval.approver_id == user.id)
+    )
+    for approval, order, approver_name in legacy_result.all():
+        key = (order.id, approval.approver_id, approval.action, approval.comment, approval.node_id)
+        if key in level_keys:
+            continue
+        records.append({
+            "id": approval.id,
+            "order_id": order.id,
+            "order_no": order.order_no,
+            "customer_name": order.customer_name,
+            "amount": order.amount or 0,
+            "node_id": approval.node_id,
+            "node_name": NODES.get(approval.node_id, {}).get("label", f"节点{approval.node_id}"),
+            "level_order": None,
+            "level_name": None,
+            "approver_name": approver_name,
+            "action": approval.action,
+            "comment": approval.comment,
+            "created_at": approval.created_at,
+        })
+
+    records.sort(
+        key=lambda item: item["created_at"] or datetime.min,
+        reverse=True,
+    )
+    total = len(records)
+    start = (page - 1) * page_size
+    return records[start:start + page_size], total
+
 async def get_order(db: AsyncSession, order_id: int) -> Optional[Order]:
     """Get a single order by ID."""
     result = await db.execute(select(Order).where(Order.id == order_id))
@@ -357,7 +495,9 @@ async def list_orders(
                 Order.customer_name.ilike(f"%{search}%"),
             )
         )
-    if filter_type == "today_new":
+    if filter_type == "pending_approval":
+        stmt = stmt.where(Order.status == "pending")
+    elif filter_type == "today_new":
         stmt = stmt.where(func.date(Order.created_at) == func.current_date())
     elif filter_type == "in_progress":
         stmt = stmt.where(Order.status != "completed")
@@ -478,7 +618,7 @@ async def approve_order(
     allowed = await _get_allowed_transitions(db, order.current_node_id)
     if action == "approve" and target_node_id is not None:
         if target_node_id not in allowed and target_node_id != 0:
-            raise ValueError(f"涓嶅厑璁镐粠鑺傜偣 {order.current_node_id} 璺宠浆鍒拌妭鐐?{target_node_id}")
+            raise ValueError(f"不允许从节点 {order.current_node_id} 跳转到节点 {target_node_id}")
 
     # Optimistic lock: increment version
     result = await db.execute(
@@ -488,7 +628,7 @@ async def approve_order(
     )
     current = result.scalar_one_or_none()
     if current is None:
-        raise ValueError("璁㈠崟宸茶浠栦汉澶勭悊锛岃鍒锋柊椤甸潰")
+        raise ValueError("订单已被他人处理，请刷新页面")
 
     # Save old node before modification (identity map shares the same object)
     old_node_id = order.current_node_id

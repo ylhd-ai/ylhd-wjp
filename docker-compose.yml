@@ -35,15 +35,12 @@ services:
     ports:
       - "8001:8001"
     environment:
-      DATABASE_URL: mysql+aiomysql://damo:damo123@mysql:3306/damo
+      DATABASE_URL: mysql+aiomysql://damo:damo123@mysql:3306/damo?charset=utf8mb4
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: damo-jwt-secret-prod
       DEBUG: "false"
       # Set DEV=1 to enable uvicorn --reload with host source mounted
-      DEV: "${DEV:-1}"
-    volumes:
-      # Mount host source for live code reload (no rebuild needed)
-      - ./backend/app:/app/app
+      DEV: "${DEV:-0}"
     depends_on:
       mysql:
         condition: service_healthy
@@ -51,18 +48,15 @@ services:
         condition: service_started
 
   frontend:
-    # Dev mode: Vite dev server with HMR
+    # Production mode: nginx serves the built static files and proxies
+    # /api to the backend. Set FRONTEND_DEV=1 to use Vite dev server with HMR.
     build:
       context: ./frontend
-      dockerfile: Dockerfile.dev
+      dockerfile: Dockerfile
     container_name: damo-frontend
     restart: unless-stopped
     ports:
-      - "3000:3000"
-    volumes:
-      # Mount host source for HMR
-      - ./frontend:/app
-      - /app/node_modules   # don't overwrite container's node_modules
+      - "80:80"
     depends_on:
       - backend
 

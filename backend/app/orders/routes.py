@@ -1,4 +1,5 @@
 """Order management API routes with role-based access control."""
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, desc
@@ -51,6 +52,40 @@ async def list_orders(
         page_size=page_size,
     )
 
+
+
+@router.get("/entry-history", response_model=schemas.EntryHistoryResponse)
+async def entry_history(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    search: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    start_date: datetime | None = Query(default=None),
+    end_date: datetime | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List order entry history within the role's allowed scope."""
+    if current_user.role == "admin":
+        raise HTTPException(status_code=403, detail="管理员不能查看录入历史")
+    if current_user.role != "viewer" and not current_user.can_create_orders:
+        raise HTTPException(status_code=403, detail="没有录入历史查看权限")
+    items, total = await service.get_entry_history(
+        db,
+        current_user,
+        page=page,
+        page_size=page_size,
+        search=search,
+        status_filter=status,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return schemas.EntryHistoryResponse(
+        items=[schemas.EntryHistoryItem.model_validate(item) for item in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 @router.get("/{order_id}", response_model=schemas.OrderResponse)
 async def get_order(
@@ -158,36 +193,23 @@ async def get_history(
     return [schemas.OrderHistoryResponse.model_validate(h) for h in items]
 
 
-@router.get("/approvals/my", response_model=list[schemas.ApprovalRecord])
+@router.get("/approvals/my", response_model=schemas.ApprovalHistoryResponse)
 async def my_approval_records(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return current user approval records, newest first."""
-    result = await db.execute(
-        select(Approval, Order.order_no, Order.customer_name, Order.amount)
-        .join(Order, Approval.order_id == Order.id)
-        .where(Approval.approver_id == current_user.id)
-        .order_by(desc(Approval.created_at))
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    """Return current user's legacy and multi-level approval records."""
+    records, total = await service.get_my_approval_history(
+        db, current_user, page=page, page_size=page_size
     )
-    records = []
-    for a, order_no, customer_name, amount in result.all():
-        records.append(schemas.ApprovalRecord(
-            id=a.id,
-            order_id=a.order_id,
-            order_no=order_no,
-            customer_name=customer_name,
-            amount=amount or 0,
-            node_id=a.node_id,
-            action=a.action,
-            comment=a.comment,
-            created_at=a.created_at,
-        ))
-    return records
+    return schemas.ApprovalHistoryResponse(
+        items=[schemas.ApprovalRecord.model_validate(record) for record in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/{order_id}/targets", response_model=list[int])

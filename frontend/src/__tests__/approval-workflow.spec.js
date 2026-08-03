@@ -23,6 +23,12 @@ describe('approval workflow frontend', () => {
     expect(buildMenuOptions({ role: 'approver', canCreateOrders: false }).map(i => i.key)).not.toContain('/orders/create')
   })
 
+  it('shows entry history to viewers and permitted entry users, but not administrators', () => {
+    expect(buildMenuOptions({ role: 'viewer', canCreateOrders: false }).map(i => i.key)).toContain('/orders/entry-history')
+    expect(buildMenuOptions({ role: 'approver', canCreateOrders: true }).map(i => i.key)).toContain('/orders/entry-history')
+    expect(buildMenuOptions({ role: 'approver', canCreateOrders: false }).map(i => i.key)).not.toContain('/orders/entry-history')
+    expect(buildMenuOptions({ role: 'admin', canCreateOrders: true }).map(i => i.key)).not.toContain('/orders/entry-history')
+  })
   it('shows approval commands to approvers and viewers, but not administrators', () => {
     expect(buildMenuOptions({ role: 'approver' }).map(i => i.key)).toContain('/approval')
     expect(buildMenuOptions({ role: 'viewer' }).map(i => i.key)).toContain('/approval')

@@ -1,5 +1,5 @@
 <template>
-  <n-card :title="'订单 #' + (order?.order_no || id)">
+  <n-card class="page-card" :title="'订单 #' + (order?.order_no || id)">
     <n-spin :show="loading">
       <n-descriptions v-if="order" bordered :column="2">
         <n-descriptions-item label="订单编号">{{ order.order_no }}</n-descriptions-item>
@@ -19,9 +19,11 @@
 
       <n-divider />
       <n-h4>流转历史</n-h4>
-      <n-timeline v-if="history.length">
+      <n-timeline v-if="history.length" class="history-timeline">
         <n-timeline-item v-for="item in history" :key="item.id"
-          :title="formatHistoryTitle(item)" :content="item.comment || ''" :time="formatTime(item.created_at)" />
+          :type="historyItemType(item)" :title="formatHistoryTitle(item)" :content="item.comment || ''" :time="formatTime(item.created_at)">
+          <template #icon><span :class="['history-icon', item.action]">{{ historyIcon(item) }}</span></template>
+        </n-timeline-item>
       </n-timeline>
       <n-empty v-else description="暂无流转记录" />
 
@@ -125,13 +127,31 @@ const statusType = computed(() => order.value?.status === 'completed' ? 'success
 const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : (order.value?.status === 'rejected' ? '已驳回' : '审批中'))
 
 function formatTime(value) { return formatDateTime(value) }
+function historyNodeName(nodeId) {
+  return nodeId ? (nodeLabels[nodeId] || '节点' + nodeId) : '系统'
+}
+
 function formatHistoryTitle(item) {
   const name = item.operator_name || '未知'
-  const nodeName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
-  if (item.action === 'submit') return '订单录入 (' + name + ')'
-  const action = item.action === 'approve' ? '审批通过' : '驳回'
-  const target = item.to_node ? ' → ' + (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
-  return nodeName + ' · ' + action + ' (' + name + ')' + target
+  const fromName = historyNodeName(item.from_node)
+  const toName = item.to_node ? historyNodeName(item.to_node) : ''
+  if (item.action === 'submit') return '订单录入 → ' + (toName || '订单初审') + ' (' + name + ')'
+  if (item.action === 'reject') return fromName + ' → 驳回 (' + name + ')'
+  return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
+}
+
+function historyItemType(item) {
+  if (item.action === 'reject') return 'error'
+  if (item.action === 'approve') return 'success'
+  if (item.action === 'submit') return 'info'
+  return 'default'
+}
+
+function historyIcon(item) {
+  if (item.action === 'reject') return '×'
+  if (item.action === 'approve') return '✓'
+  if (item.action === 'submit') return '↗'
+  return '•'
 }
 
 async function load() {
@@ -197,3 +217,22 @@ async function doReject() {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.history-timeline { margin-top: 4px; }
+.history-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #e8f1ff;
+  color: #2563eb;
+  font-size: 13px;
+  font-weight: 700;
+}
+.history-icon.approve { background: #e9f8ef; color: #159a68; }
+.history-icon.reject { background: #fff0f0; color: #dc4b4b; }
+.history-icon.submit { background: #e8f1ff; color: #2563eb; }
+</style>

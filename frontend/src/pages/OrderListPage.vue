@@ -1,5 +1,5 @@
 <template>
-  <n-card title="订单管理">
+  <n-card title="订单管理" class="page-card">
     <n-space vertical size="large">
       <n-space v-if="activeFilter" align="center">
         <n-tag type="info" closable @close="clearFilter">{{ activeFilter.label }}</n-tag>

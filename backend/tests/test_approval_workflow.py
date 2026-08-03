@@ -14,6 +14,7 @@ from app.admin import routes as admin_routes, schemas as admin_schemas
 from app.auth.models import NodeTransition, User
 from app.db.session import Base
 from app.orders import service
+from app.orders import routes as order_routes
 from app.orders.models import Approval, NotificationOutbox, Order, OrderHistory
 from app.workflow.level_models import (
     LevelApprovalRecord,
@@ -218,6 +219,10 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             order = await service.create_order(db, {"customer_name": "Viewer review", "amount": 100}, creator)
             self.assertEqual(creator.id, order.created_by)
+            history = (await db.execute(
+                select(OrderHistory).where(OrderHistory.order_id == order.id)
+            )).scalars().all()
+            self.assertEqual("订单创建", history[0].comment)
 
 
     async def test_reconcile_initializes_orphans_and_is_idempotent(self):
@@ -387,5 +392,83 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("completed", updated.status)
             self.assertEqual(0, updated.current_node_id)
 
+    async def test_entry_history_limits_ordinary_users_and_allows_viewers_all_orders(self):
+        async with self.sessions() as db:
+            owner = User(
+                wecom_userid="entry-owner",
+                display_name="Entry Owner",
+                password_hash="",
+                role="approver",
+                can_create_orders=True,
+            )
+            other = User(
+                wecom_userid="entry-other",
+                display_name="Other Owner",
+                password_hash="",
+                role="approver",
+                can_create_orders=True,
+            )
+            viewer = User(
+                wecom_userid="entry-viewer-all",
+                display_name="Viewer All",
+                password_hash="",
+                role="viewer",
+            )
+            db.add_all([owner, other, viewer])
+            await db.flush()
+            db.add_all([
+                Order(order_no="ENTRY-001", customer_name="Owner Customer", created_by=owner.id, current_node_id=1, status="pending"),
+                Order(order_no="ENTRY-002", customer_name="Other Customer", created_by=other.id, current_node_id=1, status="pending"),
+            ])
+            await db.commit()
+
+            own_items, own_total = await service.get_entry_history(db, owner, page=1, page_size=20)
+            all_items, all_total = await service.get_entry_history(db, viewer, page=1, page_size=20)
+
+            self.assertEqual(1, own_total)
+            self.assertEqual(["ENTRY-001"], [item["order_no"] for item in own_items])
+            self.assertEqual(2, all_total)
+            self.assertEqual({"ENTRY-001", "ENTRY-002"}, {item["order_no"] for item in all_items})
+
+    async def test_admin_is_forbidden_from_entry_history(self):
+        admin = User(
+            wecom_userid="entry-admin",
+            display_name="Entry Admin",
+            password_hash="",
+            role="admin",
+        )
+        async with self.sessions() as db:
+            with self.assertRaises(HTTPException) as context:
+                await order_routes.entry_history(
+                    page=1,
+                    page_size=20,
+                    search=None,
+                    status=None,
+                    start_date=None,
+                    end_date=None,
+                    db=db,
+                    current_user=admin,
+                )
+            self.assertEqual(403, context.exception.status_code)
+
+    async def test_approval_history_contains_node_and_multi_level_details(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["first_id"])
+
+            await service.approve_order_at_level(db, order, approver, action="approve", comment="Initial passed")
+            await db.commit()
+
+            records, total = await service.get_my_approval_history(db, approver, page=1, page_size=20)
+
+            self.assertEqual(1, total)
+            self.assertEqual(1, len(records))
+            self.assertEqual("TEST-001", records[0]["order_no"])
+            self.assertEqual("订单初审", records[0]["node_name"])
+            self.assertEqual(1, records[0]["level_order"])
+            self.assertEqual("Initial review", records[0]["level_name"])
+            self.assertEqual("First", records[0]["approver_name"])
+            self.assertEqual("approve", records[0]["action"])
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,9 @@
+from datetime import datetime, timedelta
 """SQL aggregation queries for the Dashboard."""
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, case
-from app.orders.models import Order
+from app.orders.models import Order, OrderHistory
+from app.auth.models import User
 from app.workflow.graph import NODES
 from app.config import get_settings
 
@@ -37,12 +39,25 @@ async def get_summary(db: AsyncSession) -> dict:
         select(func.count(Order.id)).where(Order.status == "completed", month_cond(Order.updated_at))
     )
 
+    pending_approval = await db.scalar(
+        select(func.count(Order.id)).where(Order.status == "pending")
+    )
+    total_orders = await db.scalar(select(func.count(Order.id)))
+    month_amount = await db.scalar(
+        select(func.coalesce(func.sum(Order.amount), 0)).where(
+            Order.status == "completed", month_cond(Order.updated_at)
+        )
+    )
+
     return {
         "today_new": today_new or 0,
         "abnormal": abnormal or 0,
         "week_completed": week_completed or 0,
         "in_progress": in_progress or 0,
         "month_completed": month_completed or 0,
+        "pending_approval": pending_approval or 0,
+        "total_orders": total_orders or 0,
+        "month_amount": float(month_amount or 0),
     }
 
 async def get_node_distribution(db: AsyncSession) -> list[dict]:
@@ -98,13 +113,148 @@ async def get_avg_node_time(db: AsyncSession) -> list[dict]:
             GROUP BY oh.from_node ORDER BY oh.from_node
         """)
     result = await db.execute(sql)
-    avg_times = []
-    for row in result.all():
-        node_id = int(row[0])
-        label = NODES.get(node_id, {}).get("label", f"Node {node_id}")
-        avg_times.append({
+    avg_map = {int(row[0]): round(float(row[1] or 0), 1) for row in result.all()}
+    return [
+        {
             "node_id": node_id,
-            "node_label": label,
-            "avg_hours": round(float(row[1] or 0), 1),
+            "node_label": NODES[node_id]["label"],
+            "avg_hours": avg_map.get(node_id, 0.0),
+        }
+        for node_id in sorted(NODES)
+    ]
+
+async def get_status_distribution(db: AsyncSession) -> list[dict]:
+    """Return all user-facing order statuses, including zero counts."""
+    labels = {
+        "pending": "待审批",
+        "approved": "审批中",
+        "completed": "已完成",
+        "rejected": "已驳回",
+    }
+    result = await db.execute(
+        select(Order.status, func.count(Order.id)).group_by(Order.status)
+    )
+    counts = {status: count for status, count in result.all()}
+    return [
+        {"status": status, "label": label, "count": int(counts.get(status, 0))}
+        for status, label in labels.items()
+    ]
+
+
+async def get_order_trend(db: AsyncSession, days: int = 30) -> list[dict]:
+    """Return daily order creation and completion counts for the recent period."""
+    today = datetime.utcnow().date()
+    first_day = today - timedelta(days=days - 1)
+    result = await db.execute(
+        select(Order.created_at, Order.updated_at, Order.status).where(
+            Order.created_at >= datetime.combine(first_day, datetime.min.time())
+        )
+    )
+    points = {}
+    for index in range(days):
+        point_date = first_day + timedelta(days=index)
+        points[point_date] = {
+            "date": point_date.isoformat(),
+            "new_count": 0,
+            "completed_count": 0,
+        }
+    for created_at, updated_at, status in result.all():
+        if created_at:
+            created_date = created_at.date()
+            if created_date in points:
+                points[created_date]["new_count"] += 1
+        if status == "completed" and updated_at:
+            completed_date = updated_at.date()
+            if completed_date in points:
+                points[completed_date]["completed_count"] += 1
+    return list(points.values())
+
+
+async def get_risk_orders_page(db: AsyncSession, page: int = 1, page_size: int = 10) -> dict:
+    """Return a paginated list of unfinished orders due within two days."""
+    now = datetime.utcnow()
+    horizon = now + timedelta(days=2)
+    conditions = (
+        Order.status != "completed",
+        Order.delivery_date.is_not(None),
+        Order.delivery_date <= horizon,
+    )
+    total = await db.scalar(select(func.count(Order.id)).where(*conditions))
+    result = await db.execute(
+        select(Order)
+        .where(*conditions)
+        .order_by(Order.delivery_date.asc(), Order.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = [
+        {
+            "id": order.id,
+            "order_no": order.order_no,
+            "customer_name": order.customer_name,
+            "current_node_id": order.current_node_id,
+            "node_label": NODES.get(order.current_node_id, {}).get("label", f"节点{order.current_node_id}"),
+            "delivery_date": order.delivery_date,
+            "status": order.status,
+            "risk_type": "overdue" if order.delivery_date < now else "due_soon",
+        }
+        for order in result.scalars().all()
+    ]
+    return {"items": items, "total": int(total or 0), "page": page, "page_size": page_size}
+
+
+async def get_risk_orders(db: AsyncSession, limit: int = 10) -> list[dict]:
+    return (await get_risk_orders_page(db, page=1, page_size=limit))["items"]
+
+
+async def get_recent_activity_page(db: AsyncSession, page: int = 1, page_size: int = 10) -> dict:
+    """Return paginated order history events with human-readable labels."""
+    total = await db.scalar(select(func.count(OrderHistory.id)))
+    result = await db.execute(
+        select(OrderHistory, Order, User.display_name)
+        .join(Order, Order.id == OrderHistory.order_id)
+        .outerjoin(User, User.id == OrderHistory.operator_id)
+        .order_by(OrderHistory.created_at.desc(), OrderHistory.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    activities = []
+    for history, order, operator_name in result.all():
+        node_id = history.to_node if history.to_node and history.to_node > 0 else history.from_node
+        if history.action == "submit":
+            event_label = "新订单录入"
+        elif history.action == "reject":
+            event_label = "订单被驳回"
+        elif history.to_node and history.to_node != history.from_node:
+            event_label = f"流转至{NODES.get(history.to_node, {}).get('label', f'节点{history.to_node}')}"
+        else:
+            event_label = "节点审批通过"
+        activities.append({
+            "id": history.id,
+            "order_id": order.id,
+            "order_no": order.order_no,
+            "event_label": event_label,
+            "node_id": node_id,
+            "node_label": NODES.get(node_id, {}).get("label", f"节点{node_id}"),
+            "operator_name": operator_name,
+            "created_at": history.created_at,
         })
-    return avg_times
+    return {"items": activities, "total": int(total or 0), "page": page, "page_size": page_size}
+
+
+async def get_recent_activity(db: AsyncSession, limit: int = 10) -> list[dict]:
+    return (await get_recent_activity_page(db, page=1, page_size=limit))["items"]
+
+
+async def get_overview(db: AsyncSession) -> dict:
+    """Return the complete dashboard payload used by the overview page."""
+    summary = await get_summary(db)
+    return {
+        "summary": summary,
+        "status_distribution": await get_status_distribution(db),
+        "node_backlog": await get_node_distribution(db),
+        "order_trend": await get_order_trend(db),
+        "risk_orders": await get_risk_orders(db),
+        "recent_activity": await get_recent_activity(db),
+        "avg_node_time": await get_avg_node_time(db),
+    }

@@ -40,6 +40,8 @@ Thumbs.db
 
 # Docker
 docker-compose.override.yml
+*.tar
+*.tar.gz
 
 # Clipboard images
 clipboard-images/

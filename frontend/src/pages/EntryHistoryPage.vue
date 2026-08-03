@@ -1,0 +1,136 @@
+<template>
+  <n-card title="录入历史" class="page-card">
+    <n-space vertical size="large">
+      <n-space align="center" wrap>
+        <n-input
+          v-model:value="search"
+          clearable
+          placeholder="搜索订单号或客户名称"
+          style="width: 240px"
+          @keyup.enter="fetchData"
+        />
+        <n-select
+          v-model:value="status"
+          clearable
+          :options="statusOptions"
+          placeholder="订单状态"
+          style="width: 150px"
+        />
+        <n-date-picker
+          v-model:value="dateRange"
+          type="daterange"
+          clearable
+          style="width: 260px"
+        />
+        <n-button type="primary" @click="fetchData">查询</n-button>
+      </n-space>
+
+      <n-alert v-if="errorMessage" type="error" :show-icon="true">
+        {{ errorMessage }}
+      </n-alert>
+      <OrderTable
+        :columns="columns"
+        :data="items"
+        :pagination="pagination"
+        :loading="loading"
+        @page-change="(value) => { page = value; fetchData() }"
+        @page-size-change="(value) => { pageSize = value; page = 1; fetchData() }"
+      />
+    </n-space>
+  </n-card>
+</template>
+
+<script setup>
+import { ref, h, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { NCard, NSpace, NInput, NSelect, NDatePicker, NButton, NAlert, NTag } from 'naive-ui'
+import OrderTable from '../components/OrderTable.vue'
+import { entryHistory } from '../api/orders'
+import { nodeLabels } from '../utils/constants'
+import { formatDateTime } from '../utils/time'
+
+const router = useRouter()
+const items = ref([])
+const loading = ref(false)
+const errorMessage = ref('')
+const search = ref('')
+const status = ref(null)
+const dateRange = ref(null)
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
+
+const statusOptions = [
+  { label: '待审批', value: 'pending' },
+  { label: '审批中', value: 'approved' },
+  { label: '已驳回', value: 'rejected' },
+  { label: '已完成', value: 'completed' },
+]
+const statusText = { pending: '待审批', approved: '审批中', rejected: '已驳回', completed: '已完成' }
+const statusType = { pending: 'warning', approved: 'info', rejected: 'error', completed: 'success' }
+
+const columns = [
+  {
+    title: '订单号',
+    key: 'order_no',
+    width: 180,
+    render(row) {
+      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => openDetail(row.id) }, { default: () => row.order_no })
+    },
+  },
+  { title: '客户名称', key: 'customer_name', minWidth: 140 },
+  { title: '金额', key: 'amount', width: 120, render: row => `¥${Number(row.amount || 0).toLocaleString()}` },
+  { title: '录入人', key: 'creator_name', width: 110, render: row => row.creator_name || '-' },
+  {
+    title: '当前节点',
+    key: 'current_node_id',
+    width: 130,
+    render: row => h(NTag, { type: 'info', size: 'small' }, { default: () => nodeLabels[row.current_node_id] || `节点${row.current_node_id}` }),
+  },
+  {
+    title: '状态',
+    key: 'status',
+    width: 100,
+    render: row => h(NTag, { type: statusType[row.status] || 'default', size: 'small' }, { default: () => statusText[row.status] || row.status }),
+  },
+  { title: '录入时间', key: 'created_at', width: 170, render: row => formatDateTime(row.created_at) },
+  { title: '操作', key: 'actions', width: 80, render: row => h(NButton, { size: 'small', onClick: () => openDetail(row.id) }, { default: () => '查看' }) },
+]
+
+function openDetail(id) {
+  router.push(`/orders/${id}`)
+}
+
+function buildParams() {
+  const params = { page: page.value, page_size: pageSize.value }
+  if (search.value) params.search = search.value
+  if (status.value) params.status = status.value
+  if (dateRange.value?.length === 2) {
+    params.start_date = new Date(dateRange.value[0]).toISOString()
+    params.end_date = new Date(dateRange.value[1] + 24 * 60 * 60 * 1000).toISOString()
+  }
+  return params
+}
+
+async function fetchData() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const response = await entryHistory(buildParams())
+    items.value = response.data.items || []
+    total.value = response.data.total || 0
+    pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
+  } catch (error) {
+    errorMessage.value = error.response?.data?.detail || '录入历史加载失败，请稍后重试'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(fetchData)
+</script>
+
+<style scoped>
+.page-card { min-height: 520px; }
+</style>

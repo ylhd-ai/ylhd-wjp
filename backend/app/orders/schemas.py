@@ -42,6 +42,18 @@ class OrderListResponse(BaseModel):
     page_size: int
 
 
+class EntryHistoryItem(OrderResponse):
+    """Order entry history item with the creator display name."""
+    creator_name: Optional[str] = None
+
+
+class EntryHistoryResponse(BaseModel):
+    """Paginated order entry history."""
+    items: list[EntryHistoryItem]
+    total: int
+    page: int
+    page_size: int
+
 class ApprovalRequest(BaseModel):
     """Request body for approving/rejecting an order."""
     action: str = Field(..., pattern="^(approve|reject)$")   # approve / reject
@@ -78,12 +90,23 @@ class ApprovalRecord(BaseModel):
     customer_name: str
     amount: float
     node_id: int
+    node_name: Optional[str] = None
+    level_order: Optional[int] = None
+    level_name: Optional[str] = None
+    approver_name: Optional[str] = None
     action: str
     comment: Optional[str] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
+
+class ApprovalHistoryResponse(BaseModel):
+    """Paginated approval history."""
+    items: list[ApprovalRecord]
+    total: int
+    page: int
+    page_size: int
 
 class OrderHistoryResponse(BaseModel):
     """Order transition history record."""
