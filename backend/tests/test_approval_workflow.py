@@ -327,7 +327,7 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(0, second_count)
             self.assertIsNotNone(record)
             self.assertEqual(1, record.node_id)
-    async def test_final_level_requires_explicit_target(self):
+    async def test_final_level_defaults_to_first_target(self):
         async with self.sessions() as db:
             creator = User(wecom_userid="route-creator", display_name="Creator", password_hash="", role="viewer")
             approver = User(wecom_userid="route-approver", display_name="Approver", password_hash="", role="approver")
@@ -343,8 +343,11 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             db.add(OrderCurrentLevel(order_id=order.id, node_id=1, current_level_id=level1.id, level_version=1, level_status="in_progress", approved_count=0))
             await db.flush()
-            with self.assertRaisesRegex(ValueError, "下一节点"):
-                await service.approve_order_at_level(db, order, approver, action="approve", target_node_id=None)
+            updated = await service.approve_order_at_level(
+                db, order, approver, action="approve", target_node_id=None
+            )
+            self.assertEqual(2, updated.current_node_id)
+            self.assertEqual("pending", updated.status)
     async def test_approval_flow_contains_nodes_levels_and_current_status(self):
         ids = await self._seed_current_level()
         async with self.sessions() as db:
@@ -470,5 +473,172 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("Initial review", records[0]["level_name"])
             self.assertEqual("First", records[0]["approver_name"])
             self.assertEqual("approve", records[0]["action"])
+
+    async def _seed_route(self, target_nodes):
+        async with self.sessions() as db:
+            creator = User(
+                wecom_userid=f"route-creator-{len(target_nodes)}",
+                display_name="Route creator",
+                password_hash="",
+                role="viewer",
+            )
+            approver = User(
+                wecom_userid=f"route-approver-{len(target_nodes)}",
+                display_name="Route approver",
+                password_hash="",
+                role="approver",
+            )
+            db.add_all([creator, approver])
+            await db.flush()
+
+            levels = [
+                NodeApprovalLevel(
+                    node_id=node_id,
+                    level_order=1,
+                    version=1,
+                    name=f"Node {node_id}",
+                    approval_mode="sequential",
+                    required_count=1,
+                    is_active=1,
+                )
+                for node_id in [1, *target_nodes]
+            ]
+            db.add_all(levels)
+            await db.flush()
+            db.add_all([
+                LevelApprover(level_id=level.id, user_id=approver.id, version=1)
+                for level in levels
+            ])
+            db.add_all([
+                NodeTransition(from_node=1, to_node=node_id)
+                for node_id in target_nodes
+            ])
+
+            order = Order(
+                order_no=f"ROUTE-{len(target_nodes)}",
+                customer_name="Route customer",
+                current_node_id=1,
+                status="pending",
+                version=1,
+                created_by=creator.id,
+            )
+            db.add(order)
+            await db.flush()
+            db.add(OrderCurrentLevel(
+                order_id=order.id,
+                node_id=1,
+                current_level_id=levels[0].id,
+                level_version=1,
+                level_status="in_progress",
+                approved_count=0,
+            ))
+            await db.commit()
+            return {
+                "order_id": order.id,
+                "approver_id": approver.id,
+                "level_ids": {level.node_id: level.id for level in levels},
+            }
+
+    async def test_approval_without_target_uses_first_configured_transition(self):
+        ids = await self._seed_route([2, 3])
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["approver_id"])
+
+            updated = await service.approve_order_at_level(
+                db, order, approver, action="approve"
+            )
+
+            self.assertEqual(2, updated.current_node_id)
+
+    async def test_explicit_forward_jump_records_skipped_nodes_in_flow(self):
+        ids = await self._seed_route([2, 3])
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["approver_id"])
+
+            updated = await service.approve_order_at_level(
+                db, order, approver, action="approve", target_node_id=3
+            )
+
+            self.assertEqual(3, updated.current_node_id)
+            skip_rows = (await db.execute(
+                select(OrderHistory).where(
+                    OrderHistory.order_id == order.id,
+                    OrderHistory.action == "skip",
+                )
+            )).scalars().all()
+            self.assertEqual([2], [row.from_node for row in skip_rows])
+            flow = await service.get_order_approval_flow(db, order.id)
+            self.assertEqual("skipped", flow["nodes"][1]["status"])
+            self.assertEqual("current", flow["nodes"][2]["status"])
+
+    async def test_rejection_without_target_returns_to_previous_node_level_one(self):
+        async with self.sessions() as db:
+            creator = User(
+                wecom_userid="previous-node-creator",
+                display_name="Previous creator",
+                password_hash="",
+                role="viewer",
+            )
+            approver = User(
+                wecom_userid="previous-node-approver",
+                display_name="Previous approver",
+                password_hash="",
+                role="approver",
+            )
+            db.add_all([creator, approver])
+            await db.flush()
+            level1 = NodeApprovalLevel(
+                node_id=1, level_order=1, version=1, name="Node 1",
+                approval_mode="sequential", required_count=1, is_active=1,
+            )
+            level2 = NodeApprovalLevel(
+                node_id=2, level_order=1, version=1, name="Node 2",
+                approval_mode="sequential", required_count=1, is_active=1,
+            )
+            db.add_all([level1, level2])
+            await db.flush()
+            db.add_all([
+                LevelApprover(level_id=level1.id, user_id=approver.id, version=1),
+                LevelApprover(level_id=level2.id, user_id=approver.id, version=1),
+                NodeTransition(from_node=1, to_node=2),
+            ])
+            order = Order(
+                order_no="PREVIOUS-NODE-001",
+                customer_name="Previous node order",
+                current_node_id=2,
+                status="pending",
+                version=1,
+                created_by=creator.id,
+            )
+            db.add(order)
+            await db.flush()
+            db.add(OrderHistory(
+                order_id=order.id,
+                from_node=1,
+                to_node=2,
+                action="approve",
+                operator_id=approver.id,
+            ))
+            db.add(OrderCurrentLevel(
+                order_id=order.id,
+                node_id=2,
+                current_level_id=level2.id,
+                level_version=1,
+                level_status="in_progress",
+                approved_count=0,
+            ))
+            await db.flush()
+
+            updated = await service.approve_order_at_level(
+                db, order, approver, action="reject"
+            )
+
+            self.assertEqual(1, updated.current_node_id)
+            self.assertEqual("pending", updated.status)
+            current = await db.get(OrderCurrentLevel, order.id)
+            self.assertEqual(level1.id, current.current_level_id)
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,7 @@ class OrderHistory(Base):
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False, index=True)
     from_node = Column(Integer)
     to_node = Column(Integer)
-    action = Column(String(20), nullable=False)          # submit / approve / reject
+    action = Column(String(20), nullable=False)          # submit / approve / reject / skip
     operator_id = Column(Integer, ForeignKey("users.id"))
     comment = Column(Text)
     created_at = Column(DateTime, server_default=func.now())

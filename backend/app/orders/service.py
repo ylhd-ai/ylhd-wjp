@@ -30,9 +30,41 @@ async def _get_allowed_transitions(
 ) -> list[int]:
     """Return all valid target nodes from a given node."""
     result = await db.execute(
-        select(NodeTransition.to_node).where(NodeTransition.from_node == from_node)
+        select(NodeTransition.to_node)
+        .where(NodeTransition.from_node == from_node)
+        .order_by(NodeTransition.id.asc())
     )
     return [row[0] for row in result.all()]
+
+
+def _forward_skipped_nodes(from_node: int, to_node: int) -> list[int]:
+    """Return workflow nodes crossed by a forward jump."""
+    if to_node <= from_node:
+        return []
+    return [
+        node_id
+        for node_id in sorted(NODES)
+        if from_node < node_id < to_node
+    ]
+
+
+def _record_skipped_nodes(
+    db: AsyncSession,
+    order_id: int,
+    from_node: int,
+    to_node: int,
+    operator_id: int,
+) -> None:
+    """Persist an explicit audit record for every node crossed by a jump."""
+    for skipped_node in _forward_skipped_nodes(from_node, to_node):
+        db.add(OrderHistory(
+            order_id=order_id,
+            from_node=skipped_node,
+            to_node=to_node,
+            action="skip",
+            operator_id=operator_id,
+            comment=f"从节点{from_node}直接流转至节点{to_node}，跳过此节点",
+        ))
 
 
 # ── Multi-level approval helpers ────────────────────────────────────────────
@@ -648,11 +680,14 @@ async def approve_order(
         is_final = len(allowed) == 0 or old_node_id == max(NODES.keys())
         if is_final:
             current.status = "completed"
-        elif target_node_id is None:
-            current.status = "approved"
         else:
+            target_node_id = target_node_id if target_node_id is not None else allowed[0]
             current.status = "pending"
-        current.current_node_id = 0 if is_final else (target_node_id or current.current_node_id)
+            current.current_node_id = target_node_id
+            _record_skipped_nodes(
+                db, order.id, old_node_id, target_node_id, user.id
+            )
+        current.current_node_id = 0 if is_final else current.current_node_id
     current.version += 1
 
     # Record approval
@@ -756,9 +791,11 @@ async def approve_order_at_level(
     ))
 
     if action == "reject":
-        return await _handle_level_reject(
+        result = await _handle_level_reject(
             db, order, user, current_level, ocl, reject_target, comment
         )
+        await db.flush()
+        return result
 
     result = await _handle_level_approve(
         db, order, user, current_level, ocl, target_node_id, comment
@@ -812,12 +849,9 @@ async def _handle_level_approve(
         await db.delete(ocl)
         return order
 
-    # The final approver must explicitly confirm the next workflow node.
-    if target_node_id is None:
-        raise ValueError("请确认下一节点")
-    if target_node_id not in allowed:
+    new_node = target_node_id if target_node_id is not None else allowed[0]
+    if new_node not in allowed:
         raise ValueError("所选下一节点不在允许的流转范围内")
-    new_node = target_node_id
     old_node = order.current_node_id
     order.current_node_id = new_node
     order.status = "pending"
@@ -833,6 +867,7 @@ async def _handle_level_approve(
     first_of_new = await _get_first_level_of_node(db, new_node)
     if first_of_new:
         await _activate_order_level(db, order, first_of_new)
+        _record_skipped_nodes(db, order.id, old_node, new_node, user.id)
     else:
         # No level config for new node: keep the order at the LAST level
         # of the OLD node (the one we just approved) instead of orphaning it
@@ -862,7 +897,7 @@ async def _handle_level_reject(
     reject_target: Optional[str], comment: Optional[str],
 ) -> Order:
     """Handle a reject action within a level."""
-    target = reject_target or "current_node_start"
+    target = reject_target or "prev_node"
     ocl.level_status = "rejected"
 
     if target == "current_node_start":
@@ -897,22 +932,17 @@ async def _handle_level_reject(
         )
         if last_approve and last_approve > 0:
             prev_node = last_approve
-        if prev_node is None:
-            # Fallback: look at any transition going to current_node
-            prev_node = await db.scalar(
-                select(NodeTransition.from_node)
-                .where(NodeTransition.to_node == current_level.node_id)
-                .order_by(NodeTransition.from_node.asc())
-                .limit(1)
-            )
         if prev_node is None or prev_node == current_level.node_id:
-            raise ValueError("找不到上一节点")
-        first_of_prev = await _get_first_level_of_node(db, prev_node)
-        if first_of_prev is None:
-            raise ValueError("上一节点未配置级别")
-        order.current_node_id = prev_node
-        await _activate_order_level(db, order, first_of_prev)
-        new_node_id = prev_node
+            order.status = "rejected"
+            new_node_id = current_level.node_id
+        else:
+            first_of_prev = await _get_first_level_of_node(db, prev_node)
+            if first_of_prev is None:
+                raise ValueError("上一节点未配置级别")
+            order.current_node_id = prev_node
+            order.status = "pending"
+            await _activate_order_level(db, order, first_of_prev)
+            new_node_id = prev_node
     else:
         raise ValueError(f"未知的 reject_target: {target}")
 
@@ -948,6 +978,14 @@ async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[d
         )
     )
     completed_nodes = {row[0] for row in completed_result.all() if row[0]}
+    skipped_result = await db.execute(
+        select(OrderHistory.from_node).where(
+            OrderHistory.order_id == order_id,
+            OrderHistory.action == "skip",
+            OrderHistory.from_node.is_not(None),
+        )
+    )
+    skipped_nodes = {row[0] for row in skipped_result.all() if row[0]}
 
     nodes = []
     for node_id in sorted(NODES):
@@ -1030,10 +1068,12 @@ async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[d
                     "records": records,
                 })
 
-        if node_id in completed_nodes:
-            node_status = "completed"
-        elif order.current_node_id == node_id:
+        if order.current_node_id == node_id:
             node_status = "rejected" if order.status == "rejected" else "current"
+        elif node_id in completed_nodes:
+            node_status = "completed"
+        elif node_id in skipped_nodes:
+            node_status = "skipped"
         else:
             node_status = "pending"
         nodes.append({
