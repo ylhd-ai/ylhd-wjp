@@ -1,4 +1,5 @@
 """FastAPI application entry point."""
+import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
@@ -8,6 +9,7 @@ from app.dashboard.routes import router as dashboard_router
 from app.admin.routes import router as admin_router
 from app.db.session import async_session
 from app.orders import service as order_service
+from app.dashboard.retention import initialize_recent_activity, run_cleanup_loop
 
 settings = get_settings()
 
@@ -32,6 +34,8 @@ app.include_router(orders_router)
 app.include_router(dashboard_router)
 app.include_router(admin_router)
 
+activity_cleanup_task: asyncio.Task | None = None
+
 
 @app.on_event("startup")
 async def repair_orphan_approval_states():
@@ -39,7 +43,17 @@ async def repair_orphan_approval_states():
     async with async_session() as db:
         await order_service.reconcile_all_orphan_orders(db)
         await order_service.backfill_approval_history(db)
+        await initialize_recent_activity(db)
         await db.commit()
+    global activity_cleanup_task
+    activity_cleanup_task = asyncio.create_task(run_cleanup_loop())
+
+
+@app.on_event("shutdown")
+async def stop_dashboard_activity_cleanup():
+    if activity_cleanup_task is not None:
+        activity_cleanup_task.cancel()
+        await asyncio.gather(activity_cleanup_task, return_exceptions=True)
 
 
 @app.get("/api/health")

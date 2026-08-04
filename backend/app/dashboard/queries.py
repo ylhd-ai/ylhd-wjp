@@ -2,7 +2,9 @@ from datetime import datetime, timedelta
 """SQL aggregation queries for the Dashboard."""
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, case
-from app.orders.models import Order, OrderHistory
+from app.orders.models import Order
+from app.dashboard.models import DashboardActivity
+from app.dashboard.retention import activity_cutoff
 from app.auth.models import User
 from app.workflow.graph import NODES
 from app.config import get_settings
@@ -208,13 +210,15 @@ async def get_risk_orders(db: AsyncSession, limit: int = 10) -> list[dict]:
 
 
 async def get_recent_activity_page(db: AsyncSession, page: int = 1, page_size: int = 10) -> dict:
-    """Return paginated order history events with human-readable labels."""
-    total = await db.scalar(select(func.count(OrderHistory.id)))
+    """Return the paginated seven-day dashboard activity feed."""
+    conditions = (DashboardActivity.created_at >= activity_cutoff(),)
+    total = await db.scalar(select(func.count(DashboardActivity.id)).where(*conditions))
     result = await db.execute(
-        select(OrderHistory, Order, User.display_name)
-        .join(Order, Order.id == OrderHistory.order_id)
-        .outerjoin(User, User.id == OrderHistory.operator_id)
-        .order_by(OrderHistory.created_at.desc(), OrderHistory.id.desc())
+        select(DashboardActivity, Order, User.display_name)
+        .join(Order, Order.id == DashboardActivity.order_id)
+        .outerjoin(User, User.id == DashboardActivity.operator_id)
+        .where(*conditions)
+        .order_by(DashboardActivity.created_at.desc(), DashboardActivity.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -225,6 +229,8 @@ async def get_recent_activity_page(db: AsyncSession, page: int = 1, page_size: i
             event_label = "新订单录入"
         elif history.action == "reject":
             event_label = "订单被驳回"
+        elif history.action == "skip":
+            event_label = f"已跳过 {NODES.get(history.from_node, {}).get('label', f'节点{history.from_node}')}"
         elif history.to_node and history.to_node != history.from_node:
             event_label = f"流转至{NODES.get(history.to_node, {}).get('label', f'节点{history.to_node}')}"
         else:

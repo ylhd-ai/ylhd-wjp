@@ -11,6 +11,7 @@ from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord,
 )
 from app.notifications import outbox as notif_outbox
+from app.dashboard import models as _dashboard_models  # noqa: F401 - registers history mirroring
 from app.workflow.graph import build_workflow, NODES
 from app.workflow.state import OrderState
 

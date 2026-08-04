@@ -159,7 +159,7 @@ function setOverview(data) {
   riskOrders.value = data.risk_orders || []
   recentActivity.value = data.recent_activity || []
   riskTotal.value = riskOrders.value.length
-  activityTotal.value = recentActivity.value.length
+  activityTotal.value = data.recent_activity_total ?? recentActivity.value.length
   avgTimeData.value = data.avg_node_time || []
 }
 

@@ -9,9 +9,12 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 os.environ["DEBUG"] = "false"
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import select
 
 from app.auth.models import User
 from app.dashboard import queries
+from app.dashboard.models import DashboardActivity
+from app.dashboard.retention import cleanup_recent_activity
 from app.db.session import Base
 from app.orders.models import Order, OrderHistory
 
@@ -80,6 +83,37 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(2, len(risk_page["items"]))
             self.assertEqual(12, activity_page["total"])
             self.assertEqual(2, len(activity_page["items"]))
+
+    async def test_recent_activity_is_retained_for_seven_days_and_cleanup_is_isolated(self):
+        async with self.sessions() as db:
+            user = User(wecom_userid="retention-user", display_name="Retention User", password_hash="", role="viewer")
+            db.add(user)
+            await db.flush()
+            now = datetime.utcnow()
+            old_order = Order(order_no="RETENTION-OLD", customer_name="Old", amount=1, current_node_id=1, status="pending", created_by=user.id, created_at=now - timedelta(days=8))
+            new_order = Order(order_no="RETENTION-NEW", customer_name="New", amount=2, current_node_id=1, status="pending", created_by=user.id, created_at=now)
+            db.add_all([old_order, new_order])
+            await db.flush()
+            old_history = OrderHistory(order_id=old_order.id, from_node=0, to_node=1, action="submit", operator_id=user.id, created_at=now - timedelta(days=8))
+            new_history = OrderHistory(order_id=new_order.id, from_node=0, to_node=1, action="submit", operator_id=user.id, created_at=now)
+            db.add_all([old_history, new_history])
+            await db.commit()
+
+            page = await queries.get_recent_activity_page(db, page=1, page_size=10)
+            self.assertEqual(1, page["total"])
+            self.assertEqual(["RETENTION-NEW"], [item["order_no"] for item in page["items"]])
+
+            deleted = await cleanup_recent_activity(db, now=now)
+            await db.commit()
+            self.assertEqual(1, deleted)
+            self.assertIsNotNone(await db.get(OrderHistory, old_history.id))
+            self.assertIsNone(
+                await db.scalar(
+                    select(DashboardActivity.id).where(
+                        DashboardActivity.history_id == old_history.id
+                    )
+                )
+            )
 
     async def test_sse_requires_query_token(self):
         with self.assertRaises(HTTPException) as context:
