@@ -970,14 +970,21 @@ async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[d
         )
 
     completed_result = await db.execute(
-        select(OrderHistory.from_node).where(
+        select(OrderHistory.from_node, OrderHistory.to_node).where(
             OrderHistory.order_id == order_id,
             OrderHistory.action == "approve",
             OrderHistory.from_node.is_not(None),
             OrderHistory.to_node != OrderHistory.from_node,
         )
     )
-    completed_nodes = {row[0] for row in completed_result.all() if row[0]}
+    completed_nodes = set()
+    skipped_nodes = set()
+    for from_node, to_node in completed_result.all():
+        if from_node:
+            completed_nodes.add(from_node)
+        if from_node and to_node:
+            skipped_nodes.update(_forward_skipped_nodes(from_node, to_node))
+
     skipped_result = await db.execute(
         select(OrderHistory.from_node).where(
             OrderHistory.order_id == order_id,
@@ -985,7 +992,7 @@ async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[d
             OrderHistory.from_node.is_not(None),
         )
     )
-    skipped_nodes = {row[0] for row in skipped_result.all() if row[0]}
+    skipped_nodes.update(row[0] for row in skipped_result.all() if row[0])
 
     nodes = []
     for node_id in sorted(NODES):

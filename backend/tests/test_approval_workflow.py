@@ -573,6 +573,25 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("skipped", flow["nodes"][1]["status"])
             self.assertEqual("current", flow["nodes"][2]["status"])
 
+    async def test_flow_derives_skipped_nodes_from_existing_forward_history(self):
+        ids = await self._seed_route([2, 3])
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            order.current_node_id = 3
+            db.add(OrderHistory(
+                order_id=order.id,
+                from_node=1,
+                to_node=3,
+                action="approve",
+                operator_id=ids["approver_id"],
+            ))
+            await db.flush()
+
+            flow = await service.get_order_approval_flow(db, order.id)
+
+            self.assertEqual("skipped", flow["nodes"][1]["status"])
+            self.assertEqual("current", flow["nodes"][2]["status"])
+
     async def test_rejection_without_target_returns_to_previous_node_level_one(self):
         async with self.sessions() as db:
             creator = User(
