@@ -63,7 +63,7 @@
               <n-space vertical>
                 <n-radio value="current_node_start">重新走当前节点全部级别（回到 L1）</n-radio>
                 <n-radio value="prev_level" :disabled="!levelInfo || levelInfo.level_order <= 1">仅上一级别重新审批</n-radio>
-                <n-radio value="prev_node">回到上一节点重新审批</n-radio>
+                <n-radio value="prev_node" :disabled="order?.current_node_id === 1">回到上一节点重新审批</n-radio>
               </n-space>
             </n-radio-group>
           </n-form-item>
@@ -79,6 +79,24 @@
     </n-modal>
   </n-card>
 </template>
+
+<script>
+import { nodeLabels } from '../utils/constants'
+
+export function defaultTargetId(targets) {
+  return Array.isArray(targets) && targets.length ? targets[0] : null
+}
+
+export function formatHistoryTitle(item) {
+  const name = item.operator_name || '未知'
+  const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
+  const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
+  if (item.action === 'submit') return '订单录入 → ' + (toName || '订单初审') + ' (' + name + ')'
+  if (item.action === 'skip') return fromName + ' → ' + (toName || '后续节点') + ' · 已跳过此节点 (' + name + ')'
+  if (item.action === 'reject') return fromName + ' → 驳回 (' + name + ')'
+  return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
+}
+</script>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
@@ -106,7 +124,7 @@ const justApproved = ref(false)
 const showRouteDialog = ref(false)
 const selectedTarget = ref(null)
 const showRejectDialog = ref(false)
-const rejectTarget = ref('current_node_start')
+const rejectTarget = ref('prev_node')
 const rejectComment = ref('')
 
 const canApprove = computed(() => order.value?.can_user_approve ?? false)
@@ -135,6 +153,7 @@ function formatHistoryTitle(item) {
   const name = item.operator_name || '未知'
   const fromName = historyNodeName(item.from_node)
   const toName = item.to_node ? historyNodeName(item.to_node) : ''
+  if (item.action === 'skip') return fromName + ' → ' + (toName || '后续节点') + ' · 已跳过此节点 (' + name + ')'
   if (item.action === 'submit') return '订单录入 → ' + (toName || '订单初审') + ' (' + name + ')'
   if (item.action === 'reject') return fromName + ' → 驳回 (' + name + ')'
   return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
@@ -170,7 +189,8 @@ async function load() {
     if (order.value.can_user_approve) {
       const targetResponse = await getAllowedTargets(props.id)
       targets.value = targetResponse.data
-      selectedTarget.value = targets.value.length === 1 ? targets.value[0] : null
+      selectedTarget.value = defaultTargetId(targets.value)
+      rejectTarget.value = order.value.current_node_id === 1 ? 'current_node_start' : 'prev_node'
     }
   } catch (error) {
     message.error(error.response?.data?.detail || '加载失败')

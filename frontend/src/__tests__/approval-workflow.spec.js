@@ -5,6 +5,7 @@ import { canAccessRoute } from '../router/index.js'
 import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
 import { emptyApprovalDescription } from '../pages/ApprovalPage.vue'
+import { defaultTargetId, formatHistoryTitle } from '../pages/OrderDetailPage.vue'
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 vi.mock('axios', () => ({
@@ -53,6 +54,27 @@ describe('approval workflow frontend', () => {
     expect(wrapper.findAll('.flow-node')).toHaveLength(6)
     expect(wrapper.findAll('.flow-arrow')).toHaveLength(5)
     expect(wrapper.find('.flow-node.current').exists()).toBe(true)
+  })
+
+  it('defaults the approval route to the first configured target', () => {
+    expect(defaultTargetId([3, 5])).toBe(3)
+    expect(defaultTargetId([])).toBe(null)
+  })
+
+  it('renders skipped workflow nodes and explains skip history', () => {
+    const wrapper = mount(ApprovalFlow, {
+      props: {
+        nodes: [{ node_id: 2, name: 'Node 2', status: 'skipped', levels: [] }],
+      },
+    })
+    expect(wrapper.find('.flow-node.skipped').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已跳过')
+    expect(formatHistoryTitle({
+      action: 'skip',
+      from_node: 2,
+      to_node: 4,
+      operator_name: 'Approver',
+    })).toContain('已跳过')
   })
 
   it('explains that only current-level assignments appear in an empty approval queue', () => {

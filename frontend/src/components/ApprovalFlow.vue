@@ -4,7 +4,7 @@
       <div class="flow-node" :class="node.status">
         <span class="node-index">{{ node.node_id }}</span>
         <span class="node-name">{{ node.name }}</span>
-        <span class="node-status">{{ statusLabels[node.status] || node.status }}</span>
+        <span class="node-status">{{ node.status === 'skipped' ? '已跳过' : (statusLabels[node.status] || node.status) }}</span>
       </div>
       <span v-if="index < nodes.length - 1" class="flow-arrow" aria-hidden="true">→</span>
     </template>
@@ -28,6 +28,8 @@ const statusLabels = { completed: '已完成', current: '进行中', pending: '�
 .flow-node.current .node-index { background: #2869c7; }
 .flow-node.rejected { border-color: #d75b5b; background: #fff2f2; }
 .flow-node.rejected .node-index { background: #c43d3d; }
+.flow-node.skipped { border-color: #aab2bd; border-style: dashed; background: #f1f3f5; }
+.flow-node.skipped .node-index { background: #7e8794; }
 .flow-arrow { flex: 0 0 20px; align-self: center; color: #7e8794; font-size: 22px; text-align: center; }
 @media (max-width: 760px) {
   .approval-flow { flex-direction: column; overflow: visible; }
