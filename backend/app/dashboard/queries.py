@@ -255,12 +255,14 @@ async def get_recent_activity(db: AsyncSession, limit: int = 10) -> list[dict]:
 async def get_overview(db: AsyncSession) -> dict:
     """Return the complete dashboard payload used by the overview page."""
     summary = await get_summary(db)
+    recent_activity_page = await get_recent_activity_page(db)
     return {
         "summary": summary,
         "status_distribution": await get_status_distribution(db),
         "node_backlog": await get_node_distribution(db),
         "order_trend": await get_order_trend(db),
         "risk_orders": await get_risk_orders(db),
-        "recent_activity": await get_recent_activity(db),
+        "recent_activity": recent_activity_page["items"],
+        "recent_activity_total": recent_activity_page["total"],
         "avg_node_time": await get_avg_node_time(db),
     }

@@ -57,6 +57,7 @@
             :loading="activityLoading"
             @update:page="handleActivityPage"
           />
+          <n-text depth="3" class="activity-retention">最近7天，共 {{ activityTotal }} 条动态</n-text>
         </n-card>
       </n-grid-item>
     </n-grid>
@@ -313,6 +314,7 @@ function handleResize() {
 .dashboard-heading h1 { margin: 0 0 5px; font-size: 22px; font-weight: 750; letter-spacing: 0; }
 .dashboard-heading .n-text { font-size: 13px; }
 .dashboard-panel { border-radius: 6px; }
+.activity-retention { display: block; margin-top: 8px; font-size: 12px; }
 .chart-box { width: 100%; height: 250px; }
 .chart-box--compact { height: 250px; }
 .avg-time-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; }

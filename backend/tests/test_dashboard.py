@@ -55,6 +55,7 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(3, sum(item["count"] for item in overview["status_distribution"]))
             self.assertEqual(["DASH-003", "DASH-001"], [item["order_no"] for item in overview["risk_orders"]])
             self.assertEqual("DASH-003", overview["recent_activity"][0]["order_no"])
+            self.assertEqual(2, overview["recent_activity_total"])
             self.assertEqual(30, len(overview["order_trend"]))
             self.assertEqual(6, len(overview["avg_node_time"]))
             self.assertEqual(0.0, next(item["avg_hours"] for item in overview["avg_node_time"] if item["node_id"] == 6))

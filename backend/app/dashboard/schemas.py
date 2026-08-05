@@ -84,3 +84,4 @@ class OverviewResponse(BaseModel):
     risk_orders: list[RiskOrder]
     recent_activity: list[RecentActivity]
     avg_node_time: list[AvgNodeTime]
+    recent_activity_total: int = 0
