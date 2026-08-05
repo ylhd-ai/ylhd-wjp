@@ -304,6 +304,53 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(record)
             self.assertEqual("approve", record.action)
             self.assertEqual(1, record.node_id)
+
+    async def test_parallel_level_rejects_a_second_action_from_the_same_approver(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["first_id"])
+            level = await db.get(NodeApprovalLevel, 1)
+            level.approval_mode = "parallel"
+            level.required_count = 2
+
+            await service.approve_order_at_level(db, order, approver, action="approve")
+
+            self.assertFalse(await service.can_approve(db, approver, order))
+            with self.assertRaisesRegex(ValueError, "已完成当前级别审批"):
+                await service.approve_order_at_level(db, order, approver, action="approve")
+
+            records = (await db.execute(
+                select(LevelApprovalRecord).where(
+                    LevelApprovalRecord.order_id == order.id,
+                    LevelApprovalRecord.level_id == level.id,
+                    LevelApprovalRecord.user_id == approver.id,
+                )
+            )).scalars().all()
+            current = await db.get(OrderCurrentLevel, order.id)
+            self.assertEqual(1, len(records))
+            self.assertEqual(1, current.approved_count)
+
+    async def test_parallel_approver_can_act_again_after_same_node_restart(self):
+        ids = await self._seed_current_level()
+        first_round = datetime(2026, 8, 5, 9, 0, 0)
+        restart = first_round + timedelta(minutes=10)
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["first_id"])
+            db.add_all([
+                LevelApprovalRecord(
+                    order_id=order.id, level_id=1, user_id=approver.id,
+                    action="approve", created_at=first_round,
+                ),
+                OrderHistory(
+                    order_id=order.id, from_node=1, to_node=1,
+                    action="reject", operator_id=approver.id, created_at=restart,
+                ),
+            ])
+            await db.flush()
+
+            self.assertTrue(await service.can_approve(db, approver, order))
     async def test_backfill_approval_history_recovers_existing_level_records(self):
         ids = await self._seed_current_level()
         async with self.sessions() as db:

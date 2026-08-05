@@ -152,6 +152,47 @@ async def _user_is_level_approver(
     return r is not None
 
 
+async def _has_user_acted_in_current_level_round(
+    db: AsyncSession, order_id: int, ocl: OrderCurrentLevel, user_id: int,
+) -> bool:
+    """Return whether the user already acted in this level's current round.
+
+    Historical audit records must remain available when an order returns to a
+    node.  A cross-node entry or a same-node rejection starts a new round, so
+    only records at or after that boundary can block another action.
+    """
+    round_started_at = await db.scalar(
+        select(OrderHistory.created_at)
+        .where(
+            OrderHistory.order_id == order_id,
+            or_(
+                and_(
+                    OrderHistory.to_node == ocl.node_id,
+                    or_(
+                        OrderHistory.action == "submit",
+                        OrderHistory.from_node != ocl.node_id,
+                    ),
+                ),
+                and_(
+                    OrderHistory.action == "reject",
+                    OrderHistory.from_node == ocl.node_id,
+                    OrderHistory.to_node == ocl.node_id,
+                ),
+            ),
+        )
+        .order_by(OrderHistory.created_at.desc(), OrderHistory.id.desc())
+        .limit(1)
+    )
+    acted = select(LevelApprovalRecord.id).where(
+        LevelApprovalRecord.order_id == order_id,
+        LevelApprovalRecord.level_id == ocl.current_level_id,
+        LevelApprovalRecord.user_id == user_id,
+    )
+    if round_started_at is not None:
+        acted = acted.where(LevelApprovalRecord.created_at >= round_started_at)
+    return await db.scalar(acted.limit(1)) is not None
+
+
 async def _eligible_level_approver_count(
     db: AsyncSession, level: NodeApprovalLevel, creator_id: int
 ) -> int:
@@ -630,8 +671,11 @@ async def can_approve(
 
     ocl = await db.get(OrderCurrentLevel, order.id)
     if ocl and ocl.level_status == "in_progress":
-        return await _user_is_level_approver(
+        is_level_approver = await _user_is_level_approver(
             db, user.id, ocl.current_level_id, ocl.level_version
+        )
+        return is_level_approver and not await _has_user_acted_in_current_level_round(
+            db, order.id, ocl, user.id
         )
     # No active OCL → order is in a non-approvable state (orphan).
     # Returning False prevents the API from accepting the click.
@@ -774,6 +818,8 @@ async def approve_order_at_level(
             db, user.id, current_level.id, ocl.level_version
         ):
             raise ValueError("您不是当前级别的审批人")
+    if await _has_user_acted_in_current_level_round(db, order.id, ocl, user.id):
+        raise ValueError("您已完成当前级别审批")
 
     # Append to level audit log
     db.add(LevelApprovalRecord(
