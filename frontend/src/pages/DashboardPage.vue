@@ -36,6 +36,7 @@
       <n-grid-item span="1">
         <n-card title="交付风险订单" class="dashboard-panel">
           <n-data-table
+            remote
             :columns="riskColumns"
             :data="riskOrders"
             :pagination="riskPagination"
@@ -49,6 +50,7 @@
       <n-grid-item span="1">
         <n-card title="最近订单动态" class="dashboard-panel">
           <n-data-table
+            remote
             :columns="activityColumns"
             :data="recentActivity"
             :pagination="activityPagination"

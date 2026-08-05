@@ -4,6 +4,9 @@ import OrderTable from '../components/OrderTable.vue'
 import { canAccessRoute } from '../router/index.js'
 import { buildMenuOptions } from '../components/Layout.vue'
 import * as dashboardApi from '../api/dashboard.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 describe('frontend regression fixes', () => {
   afterEach(() => {
@@ -56,5 +59,12 @@ describe('frontend regression fixes', () => {
 
   it('does not expose the unimplemented dashboard trend API', () => {
     expect('getTrend' in dashboardApi).toBe(false)
+  })
+
+  it('enables remote mode for dashboard server-side pagination tables', () => {
+    const pagePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/DashboardPage.vue')
+    const source = fs.readFileSync(pagePath, 'utf8')
+
+    expect(source.match(/<n-data-table\s+remote/g)).toHaveLength(2)
   })
 })
