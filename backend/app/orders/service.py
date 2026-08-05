@@ -956,8 +956,10 @@ async def _handle_level_reject(
     return order
 
 
-async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[dict]:
-    """Serialize the six-node workflow and each node's approval levels."""
+async def get_order_approval_flow(
+    db: AsyncSession, order_id: int, include_levels: bool = False
+) -> Optional[dict]:
+    """Serialize the six-node workflow, optionally including level details."""
     order = await db.get(Order, order_id)
     if order is None:
         return None
@@ -1008,7 +1010,7 @@ async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[d
             )
 
         levels = []
-        if publish_version is not None:
+        if include_levels and publish_version is not None:
             level_result = await db.execute(
                 select(NodeApprovalLevel)
                 .where(
@@ -1084,15 +1086,113 @@ async def get_order_approval_flow(db: AsyncSession, order_id: int) -> Optional[d
             node_status = "skipped"
         else:
             node_status = "pending"
-        nodes.append({
+        node = {
             "node_id": node_id,
             "name": NODES[node_id]["label"],
             "status": node_status,
             "version": publish_version,
-            "levels": levels,
-        })
+        }
+        if include_levels:
+            node["levels"] = levels
+        nodes.append(node)
 
     return {"order_id": order.id, "status": order.status, "nodes": nodes}
+
+
+async def get_order_approval_node_detail(
+    db: AsyncSession, order_id: int, node_id: int
+) -> Optional[dict]:
+    """Return the approval levels and records for exactly one workflow node."""
+    if node_id not in NODES:
+        return None
+    order = await db.get(Order, order_id)
+    if order is None:
+        return None
+    flow = await get_order_approval_flow(db, order_id, include_levels=True)
+    if flow is None:
+        return None
+    node = next((item for item in flow["nodes"] if item["node_id"] == node_id), None)
+    if node is None:
+        return None
+    rounds = await _get_approval_rounds(db, order, node_id, node["levels"])
+    return {
+        "order_id": flow["order_id"],
+        "node_id": node["node_id"],
+        "name": node["name"],
+        "status": node["status"],
+        "version": node["version"],
+        "levels": node["levels"],
+        "rounds": rounds,
+    }
+
+
+async def _get_approval_rounds(
+    db: AsyncSession, order: Order, node_id: int, levels: list[dict]
+) -> list[dict]:
+    """Split a node's level records into each time it was entered."""
+    entry_result = await db.execute(
+        select(OrderHistory)
+        .where(
+            OrderHistory.order_id == order.id,
+            OrderHistory.to_node == node_id,
+            OrderHistory.action.in_(("submit", "approve", "reject")),
+            or_(
+                OrderHistory.action == "submit",
+                OrderHistory.from_node != node_id,
+            ),
+        )
+        .order_by(OrderHistory.created_at, OrderHistory.id)
+    )
+    entries = list(entry_result.scalars().all())
+    if not entries:
+        first_record_time = min(
+            (
+                record["created_at"]
+                for level in levels
+                for record in level["records"]
+                if record["created_at"] is not None
+            ),
+            default=order.created_at,
+        )
+        entries = [type("ApprovalRoundStart", (), {"created_at": first_record_time})()]
+
+    rounds = []
+    for index, entry in enumerate(entries):
+        starts_at = entry.created_at
+        ends_at = entries[index + 1].created_at if index + 1 < len(entries) else None
+        round_levels = []
+        for level in levels:
+            records = [
+                record
+                for record in level["records"]
+                if (
+                    record["created_at"] is None
+                    or starts_at is None
+                    or record["created_at"] >= starts_at
+                )
+                and (ends_at is None or record["created_at"] is None or record["created_at"] < ends_at)
+            ]
+            approved_count = sum(record["action"] == "approve" for record in records)
+            if any(record["action"] == "reject" for record in records):
+                status = "rejected"
+            elif approved_count >= level["required_count"]:
+                status = "completed"
+            elif index == len(entries) - 1:
+                status = level["status"]
+            else:
+                status = "pending"
+            round_levels.append({
+                **level,
+                "records": records,
+                "approved_count": approved_count,
+                "status": status,
+            })
+        rounds.append({
+            "round_number": index + 1,
+            "started_at": starts_at,
+            "levels": round_levels,
+        })
+    return rounds
 
 
 async def get_order_level_info(db: AsyncSession, order_id: int) -> Optional[dict]:

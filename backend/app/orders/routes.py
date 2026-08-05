@@ -12,6 +12,32 @@ from app.orders.models import Order, Approval
 router = APIRouter(prefix="/api/orders", tags=["订单管理"])
 
 
+async def _get_order_detail_access(
+    db: AsyncSession, order_id: int, current_user: User
+) -> Order:
+    """Return an order only when the user may access its detail page."""
+    order = await service.get_order(db, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="订单不存在")
+
+    if current_user.role == "approver":
+        approver_nodes = await service._get_user_approver_node_ids(db, current_user.id)
+        result = await db.execute(
+            select(Approval).where(
+                and_(Approval.order_id == order_id, Approval.approver_id == current_user.id)
+            ).limit(1)
+        )
+        has_approved = result.scalar_one_or_none() is not None
+        can_see = (
+            order.current_node_id in approver_nodes
+            or order.created_by == current_user.id
+            or has_approved
+        )
+        if not can_see:
+            raise HTTPException(status_code=404, detail="订单不存在")
+    return order
+
+
 @router.post("", response_model=schemas.OrderResponse)
 async def create_order(
     body: schemas.OrderCreate,
@@ -94,27 +120,7 @@ async def get_order(
     current_user: User = Depends(get_current_user),
 ):
     """Get order detail. Approvers only see orders in their scope."""
-    order = await service.get_order(db, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="订单不存在")
-
-    # User isolation: approvers can only see their scope
-    if current_user.role == "approver":
-        approver_nodes = await service._get_user_approver_node_ids(db, current_user.id)
-        # Also allow access to orders this approver has previously approved
-        result = await db.execute(
-            select(Approval).where(
-                and_(Approval.order_id == order_id, Approval.approver_id == current_user.id)
-            ).limit(1)
-        )
-        has_approved = result.scalar_one_or_none() is not None
-        can_see = (
-            order.current_node_id in approver_nodes
-            or order.created_by == current_user.id
-            or has_approved
-        )
-        if not can_see:
-            raise HTTPException(status_code=404, detail="订单不存在")
+    order = await _get_order_detail_access(db, order_id, current_user)
 
     resp = schemas.OrderResponse.model_validate(order)
     resp.can_user_approve = await service.can_approve(db, current_user, order)
@@ -161,6 +167,7 @@ async def get_order_level(
 ):
     """Return the order's current level info (None for legacy orders without
     an entry in order_current_levels)."""
+    await _get_order_detail_access(db, order_id, current_user)
     return await service.get_order_level_info(db, order_id)
 
 
@@ -170,10 +177,40 @@ async def get_approval_flow(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    await _get_order_detail_access(db, order_id, current_user)
     flow = await service.get_order_approval_flow(db, order_id)
     if flow is None:
         raise HTTPException(status_code=404, detail="订单不存在")
+    approver_nodes = set()
+    if current_user.role == "approver":
+        approver_nodes = set(await service._get_user_approver_node_ids(db, current_user.id))
+    for node in flow["nodes"]:
+        can_view = current_user.role in ("admin", "viewer") or node["node_id"] in approver_nodes
+        node["can_view_detail"] = can_view
+        node["detail_denied_reason"] = None if can_view else "无权查看该节点审批明细"
     return flow
+
+
+@router.get(
+    "/{order_id}/approval-flow/nodes/{node_id}/detail",
+    response_model=schemas.ApprovalFlowNodeDetailResponse,
+)
+async def get_approval_node_detail(
+    order_id: int,
+    node_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return one approval node's detail after enforcing node-level access."""
+    await _get_order_detail_access(db, order_id, current_user)
+    if current_user.role == "approver":
+        approver_nodes = await service._get_user_approver_node_ids(db, current_user.id)
+        if node_id not in approver_nodes:
+            raise HTTPException(status_code=403, detail="无权查看该节点审批明细")
+    detail = await service.get_order_approval_node_detail(db, order_id, node_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="审批节点不存在")
+    return detail
 
 
 @router.get(
@@ -186,9 +223,7 @@ async def get_history(
     current_user: User = Depends(get_current_user),
 ):
     """Get the full transition history for an order."""
-    order = await service.get_order(db, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="订单不存在")
+    await _get_order_detail_access(db, order_id, current_user)
     items = await service.get_order_history(db, order_id)
     return [schemas.OrderHistoryResponse.model_validate(h) for h in items]
 

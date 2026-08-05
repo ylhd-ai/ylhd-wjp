@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import datetime, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 os.environ["DEBUG"] = "false"
@@ -355,8 +356,97 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(6, len(flow["nodes"]))
             self.assertEqual("current", flow["nodes"][0]["status"])
             self.assertEqual("pending", flow["nodes"][1]["status"])
-            self.assertEqual([1, 2], [level["level_order"] for level in flow["nodes"][0]["levels"]])
-            self.assertEqual("First", flow["nodes"][0]["levels"][0]["approvers"][1]["name"])
+            self.assertNotIn("levels", flow["nodes"][0])
+            detail = await service.get_order_approval_node_detail(db, ids["order_id"], 1)
+            self.assertEqual([1, 2], [level["level_order"] for level in detail["levels"]])
+            self.assertEqual("First", detail["levels"][0]["approvers"][1]["name"])
+
+    async def test_approval_flow_summary_marks_only_assigned_nodes_viewable(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            second = await db.get(User, ids["second_id"])
+            node_two_level = NodeApprovalLevel(
+                node_id=2, level_order=1, version=1, name="Node two",
+                approval_mode="sequential", required_count=1, is_active=1,
+            )
+            db.add(node_two_level)
+            await db.flush()
+            db.add(LevelApprover(level_id=node_two_level.id, user_id=second.id, version=1))
+            await db.flush()
+
+            first = await db.get(User, ids["first_id"])
+            viewer = await db.get(User, ids["viewer_id"])
+            first_flow = await order_routes.get_approval_flow(ids["order_id"], db, first)
+            viewer_flow = await order_routes.get_approval_flow(ids["order_id"], db, viewer)
+
+            self.assertTrue(first_flow["nodes"][0]["can_view_detail"])
+            self.assertFalse(first_flow["nodes"][1]["can_view_detail"])
+            self.assertTrue(all(node["can_view_detail"] for node in viewer_flow["nodes"]))
+            self.assertNotIn("levels", first_flow["nodes"][0])
+
+    async def test_node_detail_rejects_unassigned_approver_and_allows_viewer(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            second = await db.get(User, ids["second_id"])
+            node_two_level = NodeApprovalLevel(
+                node_id=2, level_order=1, version=1, name="Node two",
+                approval_mode="sequential", required_count=1, is_active=1,
+            )
+            db.add(node_two_level)
+            await db.flush()
+            db.add(LevelApprover(level_id=node_two_level.id, user_id=second.id, version=1))
+            await db.flush()
+
+            first = await db.get(User, ids["first_id"])
+            viewer = await db.get(User, ids["viewer_id"])
+            own_detail = await order_routes.get_approval_node_detail(ids["order_id"], 1, db, first)
+            self.assertEqual(1, own_detail["node_id"])
+
+            with self.assertRaises(HTTPException) as denied:
+                await order_routes.get_approval_node_detail(ids["order_id"], 2, db, first)
+            self.assertEqual(403, denied.exception.status_code)
+
+            viewer_detail = await order_routes.get_approval_node_detail(ids["order_id"], 2, db, viewer)
+            self.assertEqual(2, viewer_detail["node_id"])
+
+    async def test_node_detail_groups_records_by_reentry_round(self):
+        ids = await self._seed_current_level()
+        first_round = datetime(2026, 8, 4, 8, 0, 0)
+        second_round = first_round + timedelta(hours=1)
+        async with self.sessions() as db:
+            db.add_all([
+                OrderHistory(
+                    order_id=ids["order_id"], from_node=0, to_node=1,
+                    action="submit", operator_id=ids["creator_id"], created_at=first_round,
+                ),
+                OrderHistory(
+                    order_id=ids["order_id"], from_node=3, to_node=1,
+                    action="reject", operator_id=ids["first_id"], created_at=second_round,
+                ),
+                LevelApprovalRecord(
+                    order_id=ids["order_id"], level_id=1, user_id=ids["first_id"],
+                    action="approve", comment="首次一级", created_at=first_round + timedelta(minutes=5),
+                ),
+                LevelApprovalRecord(
+                    order_id=ids["order_id"], level_id=2, user_id=ids["second_id"],
+                    action="approve", comment="首次二级", created_at=first_round + timedelta(minutes=10),
+                ),
+                LevelApprovalRecord(
+                    order_id=ids["order_id"], level_id=1, user_id=ids["first_id"],
+                    action="approve", comment="重审一级", created_at=second_round + timedelta(minutes=5),
+                ),
+                LevelApprovalRecord(
+                    order_id=ids["order_id"], level_id=2, user_id=ids["second_id"],
+                    action="approve", comment="重审二级", created_at=second_round + timedelta(minutes=10),
+                ),
+            ])
+            await db.flush()
+
+            detail = await service.get_order_approval_node_detail(db, ids["order_id"], 1)
+
+            self.assertEqual([1, 2], [round_["round_number"] for round_ in detail["rounds"]])
+            self.assertEqual("首次一级", detail["rounds"][0]["levels"][0]["records"][0]["comment"])
+            self.assertEqual("重审一级", detail["rounds"][1]["levels"][0]["records"][0]["comment"])
 
     async def test_invalid_explicit_target_is_rejected(self):
         async with self.sessions() as db:

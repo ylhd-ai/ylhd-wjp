@@ -13,18 +13,44 @@
       <template v-if="flow?.nodes?.length">
         <n-divider />
         <n-h4>审批流程</n-h4>
-        <ApprovalFlow :nodes="flow.nodes" />
-        <ApprovalLevels :levels="currentNodeLevels" />
+        <ApprovalFlow :nodes="flow.nodes" :selected-node-id="selectedNodeId" @node-select="selectApprovalNode" />
+        <ApprovalLevels
+          v-if="selectedNodeId"
+          :node-name="selectedNode?.name || ''"
+          :rounds="selectedNodeDetail?.rounds || []"
+          :loading="detailLoading"
+        />
+        <n-empty v-else description="暂无可查看的审批明细" />
       </template>
 
       <n-divider />
       <n-h4>流转历史</n-h4>
-      <n-timeline v-if="history.length" class="history-timeline">
-        <n-timeline-item v-for="item in history" :key="item.id"
-          :type="historyItemType(item)" :title="formatHistoryTitle(item)" :content="item.comment || ''" :time="formatTime(item.created_at)">
-          <template #icon><span :class="['history-icon', item.action]">{{ historyIcon(item) }}</span></template>
-        </n-timeline-item>
-      </n-timeline>
+      <template v-if="history.length">
+        <n-card class="history-overview" size="small">
+          <n-space vertical size="small">
+            <n-text>流转概览</n-text>
+            <n-text depth="3">{{ history.length }} 次操作 · {{ rejectedHistoryCount }} 次驳回</n-text>
+            <n-text depth="3">当前：{{ currentNodeName }} · {{ statusText }}</n-text>
+          </n-space>
+        </n-card>
+        <n-timeline class="history-timeline">
+          <n-timeline-item v-for="item in historyTimeline" :key="item.id"
+            :type="historyItemType(item)" :title="formatHistoryTitle(item)" :time="formatTime(item.created_at)">
+            <template #icon><span :class="['history-icon', item.action]">{{ historyIcon(item) }}</span></template>
+            <n-collapse class="history-steps">
+              <n-collapse-item name="steps" :title="`查看详细步骤（${item.details.length} 条）`">
+                <n-space vertical size="small">
+                  <div v-for="detail in item.details" :key="detail.id" class="history-step">
+                    <div>{{ formatHistoryStep(detail) }}</div>
+                    <n-text depth="3">{{ detail.operator_name || '未知' }} · {{ formatTime(detail.created_at) }}</n-text>
+                    <n-text v-if="detail.comment" depth="3">{{ detail.comment }}</n-text>
+                  </div>
+                </n-space>
+              </n-collapse-item>
+            </n-collapse>
+          </n-timeline-item>
+        </n-timeline>
+      </template>
       <n-empty v-else description="暂无流转记录" />
 
       <template v-if="canApprove && order?.status === 'pending' && !justApproved">
@@ -87,34 +113,88 @@ export function defaultTargetId(targets) {
   return Array.isArray(targets) && targets.length ? targets[0] : null
 }
 
+export function defaultApprovalDetailNode(nodes, role) {
+  if (!Array.isArray(nodes) || !nodes.length) return null
+  const isObserver = role === 'viewer' || role === 'admin'
+  const viewable = isObserver ? nodes : nodes.filter(node => node.can_view_detail)
+  if (!viewable.length) return null
+  const current = viewable.find(node => node.status === 'current')
+  if (current) return current.node_id
+  const handled = [...viewable].reverse().find(node => ['completed', 'skipped', 'rejected'].includes(node.status))
+  return (handled || viewable[0]).node_id
+}
+
 export function formatHistoryTitle(item) {
   const name = item.operator_name || '未知'
   const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
   const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
   if (item.action === 'submit') return '订单录入 → ' + (toName || '订单初审') + ' (' + name + ')'
   if (item.action === 'skip') return fromName + ' → ' + (toName || '后续节点') + ' · 已跳过此节点 (' + name + ')'
-  if (item.action === 'reject') return fromName + ' → 驳回 (' + name + ')'
+  if (item.action === 'reject') return fromName + ' → ' + (toName || '驳回') + ' · 审批驳回 (' + name + ')'
   return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
+}
+
+export function formatHistoryStep(item) {
+  const name = item.operator_name || '未知'
+  const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
+  const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
+  if (item.action === 'submit') return '订单创建并提交至 ' + (toName || '订单初审')
+  if (item.action === 'skip') return fromName + ' 已跳过'
+  if (item.action === 'reject') return fromName + ' 驳回至 ' + (toName || '当前节点') + '（' + name + '）'
+  if (item.from_node && item.from_node === item.to_node) return fromName + ' 节点内审批通过（' + name + '）'
+  return fromName + ' 流转至 ' + (toName || '当前节点') + '（' + name + '）'
+}
+
+export function buildHistoryTimeline(history) {
+  const pendingByNode = new Map()
+  const timeline = []
+  for (const item of history || []) {
+    if (item.action === 'approve' && item.from_node && item.from_node === item.to_node) {
+      pendingByNode.set(item.from_node, [...(pendingByNode.get(item.from_node) || []), item])
+      continue
+    }
+    const pending = item.from_node ? (pendingByNode.get(item.from_node) || []) : []
+    if (item.from_node) pendingByNode.delete(item.from_node)
+    timeline.push({ ...item, details: [...pending, item] })
+  }
+  for (const [nodeId, details] of pendingByNode) {
+    timeline.push({
+      id: `pending-${nodeId}`,
+      action: 'approve',
+      from_node: nodeId,
+      to_node: nodeId,
+      operator_name: details[details.length - 1]?.operator_name,
+      created_at: details[details.length - 1]?.created_at,
+      details,
+    })
+  }
+  return timeline
 }
 </script>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import {
-  NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem,
+  NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NCollapse, NCollapseItem,
   NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, NModal, NRadioGroup, NRadio, NText, useMessage,
 } from 'naive-ui'
 import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
-import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getAllowedTargets } from '../api/orders'
+import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets } from '../api/orders'
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
+import { useUserStore } from '../stores/user'
 
 const props = defineProps({ id: [String, Number] })
 const message = useMessage()
+const userStore = useUserStore()
 const order = ref(null)
 const history = ref([])
 const flow = ref(null)
+const selectedNodeId = ref(null)
+const selectedNodeDetail = ref(null)
+const currentNodeDetail = ref(null)
+const detailLoading = ref(false)
 const levelInfo = ref(null)
 const targets = ref([])
 const loading = ref(true)
@@ -129,8 +209,11 @@ const rejectComment = ref('')
 
 const canApprove = computed(() => order.value?.can_user_approve ?? false)
 const isFinalNode = computed(() => order.value?.current_node_id === 6 || targets.value.length === 0)
-const currentNodeLevels = computed(() => flow.value?.nodes?.find(node => node.node_id === order.value?.current_node_id)?.levels || [])
+const selectedNode = computed(() => flow.value?.nodes?.find(node => node.node_id === selectedNodeId.value) || null)
+const currentNodeLevels = computed(() => currentNodeDetail.value?.levels || [])
 const currentNodeName = computed(() => order.value?.current_node_id ? (nodeLabels[order.value.current_node_id] || '节点' + order.value.current_node_id) : '-')
+const historyTimeline = computed(() => buildHistoryTimeline(history.value))
+const rejectedHistoryCount = computed(() => history.value.filter(item => item.action === 'reject').length)
 const targetOptions = computed(() => targets.value.map(id => ({ label: nodeLabels[id] || '节点' + id, value: id })))
 const isLastLevel = computed(() => {
   if (!levelInfo.value || !currentNodeLevels.value.length) return false
@@ -145,19 +228,6 @@ const statusType = computed(() => order.value?.status === 'completed' ? 'success
 const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : (order.value?.status === 'rejected' ? '已驳回' : '审批中'))
 
 function formatTime(value) { return formatDateTime(value) }
-function historyNodeName(nodeId) {
-  return nodeId ? (nodeLabels[nodeId] || '节点' + nodeId) : '系统'
-}
-
-function formatHistoryTitle(item) {
-  const name = item.operator_name || '未知'
-  const fromName = historyNodeName(item.from_node)
-  const toName = item.to_node ? historyNodeName(item.to_node) : ''
-  if (item.action === 'skip') return fromName + ' → ' + (toName || '后续节点') + ' · 已跳过此节点 (' + name + ')'
-  if (item.action === 'submit') return '订单录入 → ' + (toName || '订单初审') + ' (' + name + ')'
-  if (item.action === 'reject') return fromName + ' → 驳回 (' + name + ')'
-  return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
-}
 
 function historyItemType(item) {
   if (item.action === 'reject') return 'error'
@@ -173,6 +243,30 @@ function historyIcon(item) {
   return '•'
 }
 
+async function loadApprovalNodeDetail(nodeId) {
+  if (!nodeId) {
+    selectedNodeDetail.value = null
+    return
+  }
+  detailLoading.value = true
+  try {
+    const response = await getApprovalNodeDetail(props.id, nodeId)
+    selectedNodeDetail.value = response.data
+    if (nodeId === order.value?.current_node_id) currentNodeDetail.value = response.data
+  } catch (error) {
+    selectedNodeDetail.value = null
+    message.error(error.response?.data?.detail || '审批明细加载失败')
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function selectApprovalNode(node) {
+  if (!node?.can_view_detail) return
+  selectedNodeId.value = node.node_id
+  await loadApprovalNodeDetail(node.node_id)
+}
+
 async function load() {
   loading.value = true
   try {
@@ -186,6 +280,10 @@ async function load() {
     history.value = historyResponse.data
     levelInfo.value = levelResponse.data
     flow.value = flowResponse.data
+    selectedNodeDetail.value = null
+    currentNodeDetail.value = null
+    selectedNodeId.value = defaultApprovalDetailNode(flow.value?.nodes, userStore.role)
+    await loadApprovalNodeDetail(selectedNodeId.value)
     if (order.value.can_user_approve) {
       const targetResponse = await getAllowedTargets(props.id)
       targets.value = targetResponse.data
@@ -239,7 +337,11 @@ onMounted(load)
 </script>
 
 <style scoped>
+.history-overview { margin-bottom: 12px; }
 .history-timeline { margin-top: 4px; }
+.history-steps { margin-top: 8px; }
+.history-step { padding: 8px 0; border-bottom: 1px solid #edf0f3; }
+.history-step:last-child { border-bottom: 0; }
 .history-icon {
   display: inline-flex;
   width: 20px;

@@ -152,6 +152,23 @@ class ApprovalFlowNode(BaseModel):
     name: str
     status: str
     version: Optional[int] = None
+    can_view_detail: bool = False
+    detail_denied_reason: Optional[str] = None
+
+
+class ApprovalFlowNodeDetailResponse(BaseModel):
+    order_id: int
+    node_id: int
+    name: str
+    status: str
+    version: Optional[int] = None
+    levels: list[ApprovalFlowLevel]
+    rounds: list["ApprovalFlowRound"]
+
+
+class ApprovalFlowRound(BaseModel):
+    round_number: int
+    started_at: Optional[datetime] = None
     levels: list[ApprovalFlowLevel]
 
 
