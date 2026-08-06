@@ -8,20 +8,21 @@
       :data="items"
       :pagination="pagination"
       :loading="loading"
-      @page-change="(value) => { page = value; fetchData() }"
-      @page-size-change="(value) => { pageSize = value; page = 1; fetchData() }"
+      @page-change="(value) => updateHistoryContext({ page: value })"
+      @page-size-change="(value) => updateHistoryContext({ pageSize: value, page: 1 })"
     />
   </n-card>
 </template>
 
 <script setup>
-import { ref, h, onMounted, watch } from 'vue'
+import { ref, h, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NCard, NAlert, NButton, NTag } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
 import { myApprovalHistory } from '../api/orders'
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
+import { orderDetailLocation } from '../utils/order-navigation'
 
 const router = useRouter()
 const route = useRoute()
@@ -39,7 +40,7 @@ const columns = [
     key: 'order_no',
     width: 170,
     render(row) {
-      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => router.push(`/orders/${row.order_id}`) }, { default: () => row.order_no })
+      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => openDetail(row.order_id) }, { default: () => row.order_no })
     },
   },
   { title: '客户名称', key: 'customer_name', minWidth: 130 },
@@ -64,8 +65,24 @@ const columns = [
   },
   { title: '审批意见', key: 'comment', minWidth: 180, ellipsis: { tooltip: true }, render: row => row.comment || '-' },
   { title: '审批时间', key: 'created_at', width: 170, render: row => formatDateTime(row.created_at) },
-  { title: '操作', key: 'actions', width: 80, render: row => h(NButton, { size: 'small', onClick: () => router.push(`/orders/${row.order_id}`) }, { default: () => '查看' }) },
+  { title: '操作', key: 'actions', width: 80, render: row => h(NButton, { size: 'small', onClick: () => openDetail(row.order_id) }, { default: () => '查看' }) },
 ]
+
+function asPositiveInteger(value, fallback) {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function updateHistoryContext(changes) {
+  router.replace({ query: {
+    page: changes.page ?? page.value,
+    page_size: changes.pageSize ?? pageSize.value,
+  } })
+}
+
+function openDetail(id) {
+  router.push(orderDetailLocation(id, route.fullPath))
+}
 
 async function fetchData() {
   loading.value = true
@@ -83,8 +100,11 @@ async function fetchData() {
   }
 }
 
-onMounted(fetchData)
-watch(() => route.path, value => { if (value === '/approval-history') fetchData() })
+watch(() => route.fullPath, () => {
+  page.value = asPositiveInteger(route.query.page, 1)
+  pageSize.value = asPositiveInteger(route.query.page_size, 20)
+  fetchData()
+}, { immediate: true })
 </script>
 
 <style scoped>

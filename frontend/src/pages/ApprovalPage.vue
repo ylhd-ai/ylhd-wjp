@@ -18,6 +18,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { NCard, NSpin, NSpace, NEmpty } from 'naive-ui'
 import ApprovalCard from '../components/ApprovalCard.vue'
 import { listOrders } from '../api/orders'
+import { orderDetailLocation } from '../utils/order-navigation'
 
 const router = useRouter()
 const route = useRoute()
@@ -36,7 +37,7 @@ function calcWait(created) {
   return Math.floor((Date.now() - new Date(created + 'Z').getTime()) / 60000)
 }
 
-function goDetail(id) { router.push('/orders/' + id) }
+function goDetail(id) { router.push(orderDetailLocation(id, route.fullPath)) }
 
 onMounted(fetch)
 // Re-fetch when coming back from detail page (if component is reused)

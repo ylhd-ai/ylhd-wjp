@@ -7,7 +7,7 @@
           clearable
           placeholder="搜索订单号或客户名称"
           style="width: 240px"
-          @keyup.enter="fetchData"
+          @keyup.enter="updateHistoryContext({ page: 1 })"
         />
         <n-select
           v-model:value="status"
@@ -22,7 +22,7 @@
           clearable
           style="width: 260px"
         />
-        <n-button type="primary" @click="fetchData">查询</n-button>
+        <n-button type="primary" @click="updateHistoryContext({ page: 1 })">查询</n-button>
       </n-space>
 
       <n-alert v-if="errorMessage" type="error" :show-icon="true">
@@ -33,23 +33,25 @@
         :data="items"
         :pagination="pagination"
         :loading="loading"
-        @page-change="(value) => { page = value; fetchData() }"
-        @page-size-change="(value) => { pageSize = value; page = 1; fetchData() }"
+        @page-change="(value) => updateHistoryContext({ page: value })"
+        @page-size-change="(value) => updateHistoryContext({ pageSize: value, page: 1 })"
       />
     </n-space>
   </n-card>
 </template>
 
 <script setup>
-import { ref, h, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, h, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { NCard, NSpace, NInput, NSelect, NDatePicker, NButton, NAlert, NTag } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
 import { entryHistory } from '../api/orders'
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
+import { orderDetailLocation } from '../utils/order-navigation'
 
 const router = useRouter()
+const route = useRoute()
 const items = ref([])
 const loading = ref(false)
 const errorMessage = ref('')
@@ -99,7 +101,36 @@ const columns = [
 ]
 
 function openDetail(id) {
-  router.push(`/orders/${id}`)
+  router.push(orderDetailLocation(id, route.fullPath))
+}
+
+function asPositiveInteger(value, fallback) {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function historyQuery(state = {}) {
+  const [start, end] = state.dateRange || []
+  return Object.fromEntries(Object.entries({
+    search: state.search,
+    status: state.status,
+    start_time: start,
+    end_time: end,
+    page: state.page,
+    page_size: state.pageSize,
+  }).filter(([, value]) => value !== undefined && value !== null && value !== ''))
+}
+
+function updateHistoryContext(changes) {
+  const state = {
+    search: search.value,
+    status: status.value,
+    dateRange: dateRange.value,
+    page: page.value,
+    pageSize: pageSize.value,
+    ...changes,
+  }
+  router.replace({ query: historyQuery(state) })
 }
 
 function buildParams() {
@@ -128,7 +159,16 @@ async function fetchData() {
   }
 }
 
-onMounted(fetchData)
+watch(() => route.fullPath, () => {
+  search.value = typeof route.query.search === 'string' ? route.query.search : ''
+  status.value = typeof route.query.status === 'string' ? route.query.status : null
+  const start = asPositiveInteger(route.query.start_time, null)
+  const end = asPositiveInteger(route.query.end_time, null)
+  dateRange.value = start && end ? [start, end] : null
+  page.value = asPositiveInteger(route.query.page, 1)
+  pageSize.value = asPositiveInteger(route.query.page_size, 20)
+  fetchData()
+}, { immediate: true })
 </script>
 
 <style scoped>

@@ -1,5 +1,8 @@
 <template>
   <n-card class="page-card" :title="'订单 #' + (order?.order_no || id)">
+    <template #header-extra>
+      <n-button quaternary size="small" @click="goBack">返回</n-button>
+    </template>
     <n-spin :show="loading">
       <n-descriptions v-if="order" bordered :column="2">
         <n-descriptions-item label="订单编号">{{ order.order_no }}</n-descriptions-item>
@@ -174,6 +177,7 @@ export function buildHistoryTimeline(history) {
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NCollapse, NCollapseItem,
   NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, NModal, NRadioGroup, NRadio, NText, useMessage,
@@ -184,8 +188,11 @@ import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
 import { useUserStore } from '../stores/user'
+import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
 
 const props = defineProps({ id: [String, Number] })
+const route = useRoute()
+const router = useRouter()
 const message = useMessage()
 const userStore = useUserStore()
 const order = ref(null)
@@ -228,6 +235,10 @@ const statusType = computed(() => order.value?.status === 'completed' ? 'success
 const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : (order.value?.status === 'rejected' ? '已驳回' : '审批中'))
 
 function formatTime(value) { return formatDateTime(value) }
+
+function goBack() {
+  router.push(resolveOrderDetailReturnTo(route.query.return_to))
+}
 
 function historyItemType(item) {
   if (item.action === 'reject') return 'error'

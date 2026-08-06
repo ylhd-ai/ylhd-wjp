@@ -26,6 +26,7 @@ import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { NCard, NForm, NFormItem, NInput, NInputNumber, NDatePicker, NSpace, NButton, useMessage } from 'naive-ui'
 import { createOrder } from '../api/orders'
+import { orderDetailLocation } from '../utils/order-navigation'
 
 const router = useRouter()
 const message = useMessage()
@@ -44,7 +45,7 @@ async function submit() {
       delivery_date: deliveryTimestamp.value ? new Date(deliveryTimestamp.value).toISOString() : null,
     })
     message.success('订单已提交初审')
-    router.push('/orders/' + response.data.id)
+    router.push(orderDetailLocation(response.data.id, '/orders'))
   } catch (error) {
     message.error(error.response?.data?.detail || '订单提交失败')
   } finally { submitting.value = false }
