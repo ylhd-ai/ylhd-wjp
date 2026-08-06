@@ -1,6 +1,6 @@
 <template>
   <div class="login-page">
-    <n-card class="login-card" title="工业流程多Agent系统">
+    <n-card class="login-card" title="工业智能审批系统">
       <n-form ref="formRef" :model="form" :rules="rules">
         <n-form-item label="企业微信 UserID" path="wecomUserid">
           <n-input v-model:value="form.wecomUserid" placeholder="请输入企微 UserID" />

@@ -5,8 +5,8 @@
         <n-layout has-sider class="app-layout">
           <n-layout-sider bordered collapse-mode="width" :width="212" class="app-sider">
             <div class="brand-block">
-              <div class="brand-title">工业流程多 Agent</div>
-              <div class="brand-subtitle">订单与审批协同</div>
+              <div class="brand-title">工业智能审批系统</div>
+              <div class="brand-subtitle"></div>
             </div>
             <n-menu :value="activeKey" :options="menuOptions" class="app-menu" @update:value="handleMenu" />
           </n-layout-sider>
