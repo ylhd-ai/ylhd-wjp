@@ -131,7 +131,7 @@ export function formatHistoryTitle(item) {
   const name = item.operator_name || '未知'
   const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
   const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
-  if (item.action === 'submit') return '订单录入 → ' + (toName || '订单初审') + ' (' + name + ')'
+  if (item.action === 'submit') return '订单录入 → ' + (toName || '客户下单') + ' (' + name + ')'
   if (item.action === 'skip') return fromName + ' → ' + (toName || '后续节点') + ' · 已跳过此节点 (' + name + ')'
   if (item.action === 'reject') return fromName + ' → ' + (toName || '驳回') + ' · 审批驳回 (' + name + ')'
   return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
@@ -141,7 +141,7 @@ export function formatHistoryStep(item) {
   const name = item.operator_name || '未知'
   const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
   const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
-  if (item.action === 'submit') return '订单创建并提交至 ' + (toName || '订单初审')
+  if (item.action === 'submit') return '订单创建并提交至 ' + (toName || '客户下单')
   if (item.action === 'skip') return fromName + ' 已跳过'
   if (item.action === 'reject') return fromName + ' 驳回至 ' + (toName || '当前节点') + '（' + name + '）'
   if (item.from_node && item.from_node === item.to_node) return fromName + ' 节点内审批通过（' + name + '）'

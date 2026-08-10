@@ -294,10 +294,10 @@ async def create_order(
 
     first_level = await _get_first_level_of_node(db, 1)
     if first_level is None:
-        raise ValueError("订单初审尚未配置")
+        raise ValueError("客户下单尚未配置")
     eligible_count = await _eligible_level_approver_count(db, first_level, user.id)
     if eligible_count < first_level.required_count:
-        raise ValueError("订单初审必须配置足够的其他审批人")
+        raise ValueError("客户下单必须配置足够的其他审批人")
 
     order = Order(
         order_no=_generate_order_no(),

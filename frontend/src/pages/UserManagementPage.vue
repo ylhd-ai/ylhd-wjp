@@ -58,7 +58,7 @@ const message = useMessage()
 const users = ref([]); const loading = ref(false); const syncing = ref(false)
 const showEdit = ref(false); const editUser = ref(null); const newPassword = ref(''); const resettingPassword = ref(false)
 const roleOpts = [{ label: '管理员', value: 'admin' }, { label: '审批人', value: 'approver' }, { label: '观察者', value: 'viewer' }]
-const nodeLabels = { 1: '订单初审', 2: '技术评审', 3: '生产排期', 4: '生产执行', 5: '质检验收', 6: '尾款结清' }
+const nodeLabels = { 1: '客户下单', 2: '下ERP订单', 3: '订单评审', 4: '采购订单申请', 5: '出货申请', 6: '出货财务复核' }
 const wecomStatusMap = { 1: '启用', 0: '已禁用' }
 
 const editNodeSummary = computed(() => {

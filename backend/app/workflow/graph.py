@@ -15,12 +15,12 @@ from app.workflow.nodes.node_06 import node_06_final_payment
 
 # Node registry: node_id -> { name, handler, label }
 NODES: dict[int, dict] = {
-    1: {"name": "node_01", "handler": node_01_order_input, "label": "订单初审"},
-    2: {"name": "node_02", "handler": node_02_tech_review, "label": "技术评审/工艺设计"},
-    3: {"name": "node_03", "handler": node_03_production_schedule, "label": "生产排期"},
-    4: {"name": "node_04", "handler": node_04_production_exec, "label": "生产执行"},
-    5: {"name": "node_05", "handler": node_05_quality_check, "label": "质检验收"},
-    6: {"name": "node_06", "handler": node_06_final_payment, "label": "尾款结清"},
+    1: {"name": "node_01", "handler": node_01_order_input, "label": "客户下单"},
+    2: {"name": "node_02", "handler": node_02_tech_review, "label": "下ERP订单"},
+    3: {"name": "node_03", "handler": node_03_production_schedule, "label": "订单评审"},
+    4: {"name": "node_04", "handler": node_04_production_exec, "label": "采购订单申请"},
+    5: {"name": "node_05", "handler": node_05_quality_check, "label": "出货申请"},
+    6: {"name": "node_06", "handler": node_06_final_payment, "label": "出货财务复核"},
 }
 
 

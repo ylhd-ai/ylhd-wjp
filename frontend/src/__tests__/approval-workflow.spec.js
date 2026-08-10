@@ -6,6 +6,7 @@ import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
 import { emptyApprovalDescription } from '../pages/ApprovalPage.vue'
 import { buildHistoryTimeline, defaultApprovalDetailNode, defaultTargetId, formatHistoryTitle } from '../pages/OrderDetailPage.vue'
+import { nodeLabels } from '../utils/constants.js'
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 vi.mock('axios', () => ({
@@ -19,6 +20,17 @@ vi.mock('axios', () => ({
 }))
 
 describe('approval workflow frontend', () => {
+  it('uses the current six business node labels', () => {
+    expect(nodeLabels).toEqual({
+      1: '客户下单',
+      2: '下ERP订单',
+      3: '订单评审',
+      4: '采购订单申请',
+      5: '出货申请',
+      6: '出货财务复核',
+    })
+  })
+
   it('shows order entry only to users with the independent permission', () => {
     expect(buildMenuOptions({ role: 'viewer', canCreateOrders: true }).map(i => i.key)).toContain('/orders/create')
     expect(buildMenuOptions({ role: 'approver', canCreateOrders: false }).map(i => i.key)).not.toContain('/orders/create')
@@ -110,10 +122,10 @@ describe('approval workflow frontend', () => {
   })
 
   it('groups approval records by round and collapses history by default', async () => {
-    const levels = [{ id: 1, level_order: 1, name: '订单初审', approval_mode: 'sequential', required_count: 1, approved_count: 1, status: 'completed', approvers: [], records: [{ id: 1, user_name: '审批人1', action: 'approve', comment: '第一轮', created_at: '2026-08-04T08:00:00' }] }]
+    const levels = [{ id: 1, level_order: 1, name: '客户下单', approval_mode: 'sequential', required_count: 1, approved_count: 1, status: 'completed', approvers: [], records: [{ id: 1, user_name: '审批人1', action: 'approve', comment: '第一轮', created_at: '2026-08-04T08:00:00' }] }]
     const wrapper = mount(ApprovalLevels, {
       props: {
-        nodeName: '订单初审',
+        nodeName: '客户下单',
         rounds: [
           { round_number: 1, started_at: '2026-08-04T08:00:00', levels },
           { round_number: 2, started_at: '2026-08-04T09:00:00', levels: [{ ...levels[0], records: [{ id: 2, user_name: '审批人1', action: 'approve', comment: '第二轮', created_at: '2026-08-04T09:05:00' }] }] },

@@ -5,12 +5,12 @@ from app.config import get_settings
 def _node_label(node_id: int) -> str:
     """Return human-readable node label."""
     labels = {
-        1: "订单初审",
-        2: "技术评审/工艺设计",
-        3: "生产排期",
-        4: "生产执行",
-        5: "质检验收",
-        6: "尾款结清",
+        1: "客户下单",
+        2: "下ERP订单",
+        3: "订单评审",
+        4: "采购订单申请",
+        5: "出货申请",
+        6: "出货财务复核",
     }
     return labels.get(node_id, f"节点 {node_id}")
 

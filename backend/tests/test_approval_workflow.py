@@ -23,9 +23,17 @@ from app.workflow.level_models import (
     NodeApprovalLevel,
     OrderCurrentLevel,
 )
+from app.workflow.graph import NODES
+from app.notifications.templates import approval_notice
 
 
 class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
+    async def test_workflow_and_notifications_use_current_business_node_labels(self):
+        self.assertEqual("客户下单", NODES[1]["label"])
+        self.assertEqual("出货财务复核", NODES[6]["label"])
+        notice = approval_notice("TEST-001", 6, "客户", 1)
+        self.assertIn("出货财务复核", notice["description"])
+
     async def asyncSetUp(self):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
@@ -191,7 +199,7 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             user = User(wecom_userid="entry-no-level", display_name="Entry user", password_hash="", role="viewer", can_create_orders=True)
             db.add(user)
             await db.flush()
-            with self.assertRaisesRegex(ValueError, "订单初审"):
+            with self.assertRaisesRegex(ValueError, "客户下单"):
                 await service.create_order(db, {"customer_name": "No level customer", "amount": 100}, user)
 
     async def test_create_order_requires_enough_non_creator_approvers(self):
@@ -605,7 +613,7 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, total)
             self.assertEqual(1, len(records))
             self.assertEqual("TEST-001", records[0]["order_no"])
-            self.assertEqual("订单初审", records[0]["node_name"])
+            self.assertEqual("客户下单", records[0]["node_name"])
             self.assertEqual(1, records[0]["level_order"])
             self.assertEqual("Initial review", records[0]["level_name"])
             self.assertEqual("First", records[0]["approver_name"])
