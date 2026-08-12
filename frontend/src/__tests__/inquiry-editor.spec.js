@@ -1,8 +1,24 @@
-import { describe, expect, it } from 'vitest'
-import { editorErrorMessage } from '../components/InquiryExcelEditor.vue'
+import { describe, expect, it, vi } from 'vitest'
+import { createDocEditor, editorErrorMessage, editorPlaceholderId } from '../components/InquiryExcelEditor.vue'
+import editorSource from '../components/InquiryExcelEditor.vue?raw'
 
 describe('InquiryExcelEditor', () => {
   it('shows a useful error when OnlyOffice does not expose DocsAPI', () => {
     expect(editorErrorMessage(new Error('DocsAPI unavailable'))).toContain('OnlyOffice 编辑器未成功加载')
+  })
+
+  it('uses the editor container id when creating an OnlyOffice editor', () => {
+    const DocEditor = vi.fn()
+    const placeholderId = editorPlaceholderId(42, 4)
+    const config = { documentType: 'cell' }
+
+    createDocEditor({ DocEditor }, placeholderId, config)
+
+    expect(DocEditor).toHaveBeenCalledWith('onlyoffice-editor-42-4', config)
+  })
+
+  it('gives the OnlyOffice iframe a non-zero height through the spinner container', () => {
+    expect(editorSource).toContain('.editor-shell :deep(.n-spin-container) { height: 100%; }')
+    expect(editorSource).toContain('.editor-shell :deep(.n-spin-content) { height: 100%; }')
   })
 })

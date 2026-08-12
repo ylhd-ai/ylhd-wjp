@@ -5,7 +5,7 @@
         {{ errorMessage }}
         <template #action><n-button size="small" @click="initialize">重试</n-button></template>
       </n-alert>
-      <div v-else ref="editorEl" class="editor-host" />
+      <div v-else :id="placeholderId" class="editor-host" />
     </n-spin>
   </div>
 </template>
@@ -15,6 +15,14 @@ export function editorErrorMessage(error) {
   if (String(error?.message || '').includes('DocsAPI')) return 'OnlyOffice 编辑器未成功加载，请确认文档服务可用后重试。'
   return '在线编辑器初始化失败，请重试；如持续失败，请联系管理员检查 OnlyOffice 服务。'
 }
+
+export function editorPlaceholderId(orderId, fileId) {
+  return `onlyoffice-editor-${orderId}-${fileId}`
+}
+
+export function createDocEditor(DocsAPI, placeholderId, config) {
+  return new DocsAPI.DocEditor(placeholderId, config)
+}
 </script>
 
 <script setup>
@@ -23,9 +31,9 @@ import { NAlert, NButton, NSpin } from 'naive-ui'
 import api from '../api/index'
 
 const props = defineProps({ orderId: [String, Number], fileId: [String, Number] })
-const editorEl = ref(null)
 const loading = ref(false)
 const errorMessage = ref('')
+const placeholderId = editorPlaceholderId(props.orderId, props.fileId)
 let editor
 
 function loadScript(src) {
@@ -57,7 +65,7 @@ async function initialize() {
     if (!serverUrl || !config) throw new Error('editor config missing')
     await loadScript(`${serverUrl}/web-apps/apps/api/documents/api.js`)
     if (!window.DocsAPI?.DocEditor) throw new Error('DocsAPI unavailable')
-    editor = new window.DocsAPI.DocEditor(editorEl.value, config)
+    editor = createDocEditor(window.DocsAPI, placeholderId, config)
   } catch (error) {
     errorMessage.value = editorErrorMessage(error)
   } finally { loading.value = false }
@@ -68,5 +76,9 @@ onBeforeUnmount(() => editor?.destroyEditor?.())
 </script>
 
 <style scoped>
-.editor-shell { height: 72vh; min-height: 560px; }.editor-host { width: 100%; height: 100%; }.editor-error { margin: 24px; }
+.editor-shell { height: 72vh; min-height: 560px; }
+.editor-shell :deep(.n-spin-container) { height: 100%; }
+.editor-shell :deep(.n-spin-content) { height: 100%; }
+.editor-host { width: 100%; height: 100%; }
+.editor-error { margin: 24px; }
 </style>

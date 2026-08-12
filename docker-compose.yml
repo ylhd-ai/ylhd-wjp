@@ -60,6 +60,11 @@ services:
     image: onlyoffice/documentserver:8.3.1
     container_name: damo-onlyoffice
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       JWT_ENABLED: "true"
       JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-damo-onlyoffice-jwt-change-me}
