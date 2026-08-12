@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDocEditor, editorErrorMessage, editorPlaceholderId } from '../components/InquiryExcelEditor.vue'
 import editorSource from '../components/InquiryExcelEditor.vue?raw'
+import nginxConfig from '../../nginx.conf?raw'
 
 describe('InquiryExcelEditor', () => {
   it('shows a useful error when OnlyOffice does not expose DocsAPI', () => {
@@ -20,5 +21,10 @@ describe('InquiryExcelEditor', () => {
   it('gives the OnlyOffice iframe a non-zero height through the spinner container', () => {
     expect(editorSource).toContain('.editor-shell :deep(.n-spin-container) { height: 100%; }')
     expect(editorSource).toContain('.editor-shell :deep(.n-spin-content) { height: 100%; }')
+  })
+
+  it('proxies OnlyOffice cache files instead of returning the SPA page', () => {
+    expect(nginxConfig).toContain('location /cache/ {')
+    expect(nginxConfig).toContain('proxy_pass http://onlyoffice;')
   })
 })
