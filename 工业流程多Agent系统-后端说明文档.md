@@ -13,7 +13,7 @@
 - `node_approval_levels`、`level_approvers`：大节点多级审批配置与审批人绑定；
 - `order_current_levels`：运行中订单当前审批层及版本快照；
 - `level_approval_records`、`approvals`：层级操作和兼容审批记录；
-- `inquiry_files`、`inquiry_file_versions`、`inquiry_file_events`：逻辑附件、不可变版本和附件事件；
+- `inquiry_files`、`inquiry_file_versions`、`inquiry_file_events`：逻辑附件、历史兼容记录和附件事件；新附件只使用询案目录中的直存文件。
 - `order_archives`：下 ERP 前的询案目录归档记录；
 - `dashboard_activity`：看板最近动态副本，独立于完整流转历史。
 
@@ -44,7 +44,7 @@
 - `INQUIRY_STAGING_ROOT=/data/inquiry-staging`，宿主机映射到 `E:\数据文件\询案暂存`；
 - `INQUIRY_ARCHIVE_ROOT=/data/inquiry-archive`，宿主机映射到 `E:\最终的共享文件`。
 
-每份附件保留版本，不覆盖旧版本。管理员、当前资料处理人或当前审批人可上传、编辑；只有原上传人能逻辑删除。OnlyOffice 配置由 `GET /api/orders/{id}/files/{file_id}/editor-config` 生成，使用签名 URL 下载文件和接收保存回调。仅 `.xlsx` 可以在线编辑；OnlyOffice 回调仅在确认保存状态下写入新版本。
+每份附件以原始名称直接存放在 `E:\数据文件\询案暂存\{询案号}` 中，仅保留最新文件。新上传同名返回 `409` 和“命名存在冲突，请改名后再上传”；在线保存使用临时文件后覆盖原文件，不创建版本文件或附件子目录。管理员、当前资料处理人或当前审批人可上传、编辑；只有原上传人能逻辑删除。OnlyOffice 配置由 `GET /api/orders/{id}/files/{file_id}/editor-config` 生成，使用签名 URL 下载文件和接收保存回调。`.xls/.xlsx` 均可在线编辑。
 
 ## 6. 主要 API
 
@@ -67,7 +67,7 @@
 
 ## 7. 看板保留策略
 
-最近订单动态只查询 `dashboard_activity` 最近 7 天的数据，默认与最大页大小均为 10。清理任务每小时删除过期活动副本；不会删除 `orders`、`order_history`、`approvals` 或附件版本。
+最近订单动态只查询 `dashboard_activity` 最近 7 天的数据，默认与最大页大小均为 10。清理任务每小时删除过期活动副本；不会删除 `orders`、`order_history`、`approvals` 或附件操作记录。
 
 ## 8. 测试与部署
 

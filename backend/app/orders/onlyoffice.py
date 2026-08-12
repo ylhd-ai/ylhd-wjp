@@ -26,15 +26,18 @@ def verify_token(token: str) -> dict:
         raise HTTPException(status_code=403, detail="在线文档令牌无效") from exc
 
 
-def build_editor_config(order: Order, attachment: InquiryFile, version: InquiryFileVersion, user: User) -> dict:
+def build_editor_config(order: Order, attachment: InquiryFile, version: InquiryFileVersion | None, user: User) -> dict:
     settings = get_settings()
+    suffix = Path(attachment.original_name).suffix.lower()
+    file_type = suffix.lstrip(".") or "xlsx"
+    current_key = f"{attachment.id}-{attachment.current_path or (version.version_no if version else 'current')}"
     file_token = _token({"kind": "office_file", "order_id": order.id, "file_id": attachment.id, "user_id": user.id})
     callback_token = _token({"kind": "office_callback", "order_id": order.id, "file_id": attachment.id, "user_id": user.id})
     config = {
         "documentType": "cell",
         "document": {
-            "fileType": "xlsx",
-            "key": f"inquiry-{attachment.id}-v{version.version_no}",
+            "fileType": file_type,
+            "key": f"inquiry-{order.id}-{current_key}",
             "title": attachment.original_name,
             "url": f"{settings.app_base_url}/api/orders/{order.id}/files/{attachment.id}/office-download?token={file_token}",
             "permissions": {"edit": True, "download": True},

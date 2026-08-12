@@ -27,11 +27,11 @@
       <n-divider />
       <n-h4>附件</n-h4>
       <n-space vertical>
-        <input v-if="canEditFiles" type="file" multiple accept=".xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" />
+        <input v-if="canEditFiles" type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" />
         <n-list bordered v-if="files.length">
           <n-list-item v-for="file in files" :key="file.id">
             <n-space justify="space-between" align="center">
-              <span>{{ file.original_name }} · v{{ file.current_version }}</span>
+              <span>{{ file.original_name }}</span>
               <n-space>
                 <n-button size="small" @click="downloadFile(file)">下载</n-button>
                 <n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button>
@@ -166,7 +166,7 @@ export function defaultApprovalDetailNode(nodes, role) {
 export function historyStageName(stageCode, nodeId) {
   const stages = {
     inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
-    drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', customer_order: '客户下单',
+    drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
     project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
     erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
     shipment_request: '出货申请', shipment_finance_review: '出货财务复核',
@@ -271,7 +271,7 @@ const showExcelEditor = ref(false)
 const editingFile = ref(null)
 const stageLabels = {
   inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
-  drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', customer_order: '客户下单',
+  drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
   project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
   erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
   shipment_request: '出货申请', shipment_finance_review: '出货财务复核',

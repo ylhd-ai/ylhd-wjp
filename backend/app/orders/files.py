@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import re
 import shutil
+import os
 from pathlib import Path
-from uuid import uuid4
+from tempfile import NamedTemporaryFile
 
 from fastapi import UploadFile
 from sqlalchemy import func, select
@@ -14,7 +15,7 @@ from app.config import get_settings
 from app.orders.models import InquiryFile, InquiryFileEvent, InquiryFileVersion, Order, OrderArchive
 from app.auth.models import User
 
-ALLOWED_SUFFIXES = {".xlsx", ".pdf", ".docx", ".png", ".jpg", ".jpeg", ".zip"}
+ALLOWED_SUFFIXES = {".xls", ".xlsx", ".pdf", ".docx", ".png", ".jpg", ".jpeg", ".zip"}
 INQUIRY_NO_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -32,9 +33,20 @@ def _inquiry_dir(order: Order) -> Path:
     return target
 
 
-def _version_relative_path(file_id: int, version_no: int, filename: str) -> str:
+def _attachment_relative_path(filename: str) -> str:
     safe_name = Path(filename).name
-    return f"{file_id}/v{version_no}-{uuid4().hex}-{safe_name}"
+    if not safe_name or safe_name in {".", ".."} or safe_name != filename:
+        raise ValueError("附件名称不合法")
+    return safe_name
+
+
+def resolve_attachment_path(order: Order, attachment: InquiryFile) -> Path:
+    base = _inquiry_dir(order)
+    relative_path = attachment.current_path or attachment.original_name
+    target = (base / relative_path).resolve()
+    if target.parent != base:
+        raise ValueError("附件路径不合法")
+    return target
 
 
 def resolve_version_path(order: Order, version: InquiryFileVersion) -> Path:
@@ -54,7 +66,7 @@ async def _new_version(
     content_type: str | None,
     user: User,
     save_source: str,
-) -> InquiryFileVersion:
+) -> InquiryFile:
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
         raise ValueError("不支持的附件格式")
@@ -63,42 +75,63 @@ async def _new_version(
         raise ValueError("附件不能为空")
     if len(content) > settings.inquiry_max_file_bytes:
         raise ValueError("单个附件不能超过20MB")
-    result = await db.execute(
-        select(func.max(InquiryFileVersion.version_no)).where(InquiryFileVersion.file_id == attachment.id)
-    )
-    version_no = (result.scalar_one_or_none() or 0) + 1
-    relative_path = _version_relative_path(attachment.id, version_no, filename)
-    version = InquiryFileVersion(
-        file_id=attachment.id,
-        version_no=version_no,
-        relative_path=relative_path,
-        content_type=content_type,
-        size_bytes=len(content),
-        stage_code=order.current_stage_code or "legacy",
-        saved_by=user.id,
-        save_source=save_source,
-    )
-    db.add(version)
-    await db.flush()
-    target = resolve_version_path(order, version)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
-    attachment.current_version_id = version.id
+    relative_path = _attachment_relative_path(filename)
+    target = ( _inquiry_dir(order) / relative_path).resolve()
+    base = _inquiry_dir(order)
+    if target.parent != base:
+        raise ValueError("附件路径不合法")
+    base.mkdir(parents=True, exist_ok=True)
+    old_path = None
+    if attachment.current_path:
+        old_path = resolve_attachment_path(order, attachment)
+    elif attachment.current_version_id:
+        old_version = await db.get(InquiryFileVersion, attachment.current_version_id)
+        if old_version:
+            old_path = resolve_version_path(order, old_version)
+    temp_path = None
+    try:
+        with NamedTemporaryFile(dir=base, prefix=f".{target.name}.", suffix=".upload", delete=False) as temp:
+            temp_path = Path(temp.name)
+            temp.write(content)
+            temp.flush()
+            os.fsync(temp.fileno())
+        os.replace(temp_path, target)
+        if old_path and old_path != target and old_path.is_file():
+            old_path.unlink()
+    except Exception:
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+        raise
+    attachment.current_path = relative_path
+    attachment.content_type = content_type
+    attachment.size_bytes = len(content)
+    attachment.current_version_id = None
     db.add(InquiryFileEvent(
         order_id=order.id,
         file_id=attachment.id,
-        event_type="version_saved",
+        event_type="file_saved" if save_source != "upload" else "uploaded",
         operator_id=user.id,
         stage_code=order.current_stage_code,
-        detail=f"v{version_no}:{Path(filename).name}",
+        detail=Path(filename).name,
     ))
-    return version
+    return attachment
 
 
 async def store_uploaded_file(db: AsyncSession, order: Order, upload: UploadFile, user: User) -> InquiryFile:
     filename = Path(upload.filename or "").name
     if not filename:
         raise ValueError("附件名称不能为空")
+    if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
+        raise ValueError("不支持的附件格式")
+    duplicate = await db.scalar(select(InquiryFile.id).where(
+        InquiryFile.order_id == order.id,
+        InquiryFile.original_name == filename,
+        InquiryFile.deleted_at.is_(None),
+    ).limit(1))
+    if duplicate:
+        raise ValueError("命名存在冲突，请改名后再上传")
+    if (_inquiry_dir(order) / filename).exists():
+        raise ValueError("命名存在冲突，请改名后再上传")
     live_count = await db.scalar(
         select(func.count(InquiryFile.id)).where(
             InquiryFile.order_id == order.id,
@@ -116,8 +149,8 @@ async def store_uploaded_file(db: AsyncSession, order: Order, upload: UploadFile
 
 async def save_file_version(
     db: AsyncSession, order: Order, attachment: InquiryFile, content: bytes, user: User, save_source: str = "online_save"
-) -> InquiryFileVersion:
-    return await _new_version(db, order, attachment, content, attachment.original_name, None, user, save_source)
+) -> InquiryFile:
+    return await _new_version(db, order, attachment, content, attachment.original_name, attachment.content_type, user, save_source)
 
 
 async def archive_inquiry_folder(db: AsyncSession, order: Order, actor: User) -> OrderArchive:
@@ -126,16 +159,16 @@ async def archive_inquiry_folder(db: AsyncSession, order: Order, actor: User) ->
     source = _inquiry_dir(order)
     if not source.exists():
         raise ValueError("询案暂存文件夹不存在")
-    result = await db.execute(
-        select(func.max(OrderArchive.archive_version)).where(OrderArchive.order_id == order.id)
-    )
+    result = await db.execute(select(func.max(OrderArchive.archive_version)).where(OrderArchive.order_id == order.id))
     archive_version = (result.scalar_one_or_none() or 0) + 1
     archive_root = _root(get_settings().inquiry_archive_root)
-    target = (archive_root / order.inquiry_no / f"归档版本-{archive_version}").resolve()
+    target = (archive_root / order.inquiry_no).resolve()
     if archive_root not in target.parents:
         raise ValueError("归档目录不合法")
+    if target.exists():
+        raise ValueError("归档目标已存在，请先处理共享目录中的同名询案")
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, target)
+    shutil.move(str(source), str(target))
     archive = OrderArchive(
         order_id=order.id,
         archive_version=archive_version,
@@ -148,6 +181,6 @@ async def archive_inquiry_folder(db: AsyncSession, order: Order, actor: User) ->
         event_type="archived",
         operator_id=actor.id,
         stage_code=order.current_stage_code,
-        detail=f"归档版本-{archive_version}",
+        detail=f"归档目录:{order.inquiry_no}",
     ))
     return archive

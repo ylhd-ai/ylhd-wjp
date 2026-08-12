@@ -72,6 +72,9 @@ class InquiryFile(Base):
     original_name = Column(String(255), nullable=False)
     uploaded_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     current_version_id = Column(Integer, nullable=True)
+    current_path = Column(String(512), nullable=True)
+    content_type = Column(String(128), nullable=True)
+    size_bytes = Column(Integer, nullable=False, default=0)
     deleted_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 

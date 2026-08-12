@@ -7,7 +7,7 @@ describe('continuous inquiry flow', () => {
 
     expect(stages.map(stage => stage.code)).toEqual([
       'inquiry_start', 'bom_supplement', 'final_price_confirm', 'drawing_email_upload',
-      'drawing_confirm', 'customer_order', 'project_form_submit', 'project_form_supplement',
+      'drawing_confirm', 'contract_upload', 'customer_order', 'project_form_submit', 'project_form_supplement',
       'rd_material_confirm', 'erp_order', 'order_review', 'purchase_request',
       'shipment_request', 'shipment_finance_review',
     ])

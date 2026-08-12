@@ -14,7 +14,7 @@
 const definitions = [
   ['inquiry_start', '询案发起', 'material'], ['bom_supplement', '报价BOM补充', 'material'],
   ['final_price_confirm', '确认最终价格', 'material'], ['drawing_email_upload', '出图邮件上传', 'material'],
-  ['drawing_confirm', '确认出图', 'material'], ['customer_order', '客户下单', 'approval'],
+  ['drawing_confirm', '确认出图', 'material'], ['contract_upload', '合同上传', 'material'], ['customer_order', '客户下单', 'approval'],
   ['project_form_submit', '立项单提交', 'material'], ['project_form_supplement', '补充立项单', 'material'],
   ['rd_material_confirm', '研发资料确认', 'material'], ['erp_order', '下ERP订单', 'approval'],
   ['order_review', '订单评审', 'approval'], ['purchase_request', '采购订单申请', 'approval'],

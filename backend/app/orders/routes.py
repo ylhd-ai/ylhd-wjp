@@ -300,15 +300,21 @@ async def list_inquiry_files(
     items = []
     for attachment in files:
         version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
+        if attachment.current_path:
+            path = inquiry_files.resolve_attachment_path(await service.get_order(db, order_id), attachment)
+            size_bytes = attachment.size_bytes
+        else:
+            path = inquiry_files.resolve_version_path(await service.get_order(db, order_id), version) if version else None
+            size_bytes = version.size_bytes if version else 0
         items.append({
             "id": attachment.id,
             "original_name": attachment.original_name,
             "uploaded_by": attachment.uploaded_by,
-            "current_version": version.version_no if version else 0,
-            "size_bytes": version.size_bytes if version else 0,
+            "current_version": 0,
+            "size_bytes": size_bytes if path is None or path.is_file() else 0,
             "can_delete": service.can_delete_inquiry_file(attachment, current_user),
             "can_edit": await service.can_edit_inquiry_files(db, await service.get_order(db, order_id), current_user),
-            "is_excel": attachment.original_name.lower().endswith(".xlsx"),
+            "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
         })
     return items
 
@@ -339,10 +345,12 @@ async def download_inquiry_file(
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
-    version = await db.get(InquiryFileVersion, attachment.current_version_id)
-    if version is None:
-        raise HTTPException(status_code=404, detail="附件版本不存在")
-    path = inquiry_files.resolve_version_path(order, version)
+    version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
+    path = inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else (
+        inquiry_files.resolve_version_path(order, version) if version else None
+    )
+    if path is None:
+        raise HTTPException(status_code=404, detail="附件文件不存在")
     if not path.is_file():
         raise HTTPException(status_code=404, detail="附件文件不存在")
     return FileResponse(path, filename=attachment.original_name, media_type=version.content_type or "application/octet-stream")
@@ -355,10 +363,13 @@ async def office_download(order_id: int, file_id: int, token: str, db: AsyncSess
         raise HTTPException(status_code=403, detail="在线文档访问被拒绝")
     order = await service.get_order(db, order_id)
     attachment = await _get_attachment(db, order_id, file_id)
-    version = await db.get(InquiryFileVersion, attachment.current_version_id)
-    if order is None or version is None:
+    version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
+    path = inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else (
+        inquiry_files.resolve_version_path(order, version) if version else None
+    )
+    if order is None or path is None:
         raise HTTPException(status_code=404, detail="在线文档不存在")
-    return FileResponse(inquiry_files.resolve_version_path(order, version), filename=attachment.original_name)
+    return FileResponse(path, filename=attachment.original_name)
 
 
 @router.get("/{order_id}/files/{file_id}/editor-config")
@@ -369,9 +380,9 @@ async def inquiry_editor_config(
     if not await service.can_edit_inquiry_files(db, order, current_user):
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
     attachment = await _get_attachment(db, order_id, file_id)
-    if not attachment.original_name.lower().endswith(".xlsx"):
-        raise HTTPException(status_code=409, detail="仅支持在线编辑xlsx文件")
-    version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    if not attachment.original_name.lower().endswith((".xls", ".xlsx")):
+        raise HTTPException(status_code=409, detail="仅支持在线编辑xls或xlsx文件")
+    version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
     return onlyoffice.build_editor_config(order, attachment, version, current_user)
 
 

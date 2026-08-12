@@ -30,7 +30,7 @@
 
 ### 3.1 询案发起
 
-`OrderCreatePage.vue` 仅收集客户名称、询案号和至少一个附件。附件最大 10 个，前端限制格式为 `.xlsx`、`.pdf`、`.docx`、`.png`、`.jpg`、`.jpeg`、`.zip`。提交 `POST /api/orders/inquiries` 成功后跳转订单详情。
+`OrderCreatePage.vue` 仅收集客户名称、询案号和至少一个附件。附件最大 10 个，前端限制格式为 `.xls`、`.xlsx`、`.pdf`、`.docx`、`.png`、`.jpg`、`.jpeg`、`.zip`。提交 `POST /api/orders/inquiries` 成功后跳转订单详情。
 
 ### 3.2 我的审批
 
@@ -53,7 +53,7 @@
 - 通过、驳回与最后一级的下一大节点确认弹窗；
 - 返回来源页面的按钮。
 
-附件的“在线编辑”仅对 `.xlsx` 且后端返回 `can_edit=true` 的文件显示。编辑器弹窗加载 OnlyOffice 脚本；初始化失败时展示可重试错误，不显示空白弹窗。
+附件列表仅展示原始文件名；同名新上传由后端拒绝。附件的“在线编辑”对 `.xls/.xlsx` 且后端返回 `can_edit=true` 的文件显示，保存后覆盖原文件。编辑器弹窗加载 OnlyOffice 脚本；初始化失败时展示可重试错误，不显示空白弹窗。
 
 审批按钮仅在 `can_user_approve=true`、订单为 `pending` 且当前会话尚未完成操作时显示。该字段为 `false` 常见原因是：当前用户不属于当前层级、已在该轮次处理、是询案发起人或订单不在审批中。
 

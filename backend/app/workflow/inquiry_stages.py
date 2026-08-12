@@ -7,6 +7,7 @@ BOM_SUPPLEMENT = "bom_supplement"
 FINAL_PRICE_CONFIRM = "final_price_confirm"
 DRAWING_EMAIL_UPLOAD = "drawing_email_upload"
 DRAWING_CONFIRM = "drawing_confirm"
+CONTRACT_UPLOAD = "contract_upload"
 CUSTOMER_ORDER = "customer_order"
 PROJECT_FORM_SUBMIT = "project_form_submit"
 PROJECT_FORM_SUPPLEMENT = "project_form_supplement"
@@ -33,7 +34,8 @@ STAGES = (
     StageDefinition(BOM_SUPPLEMENT, "报价BOM补充", 1, FINAL_PRICE_CONFIRM),
     StageDefinition(FINAL_PRICE_CONFIRM, "确认最终价格", 1, DRAWING_EMAIL_UPLOAD),
     StageDefinition(DRAWING_EMAIL_UPLOAD, "出图邮件上传", 1, DRAWING_CONFIRM),
-    StageDefinition(DRAWING_CONFIRM, "确认出图", 1, CUSTOMER_ORDER),
+    StageDefinition(DRAWING_CONFIRM, "确认出图", 1, CONTRACT_UPLOAD),
+    StageDefinition(CONTRACT_UPLOAD, "合同上传", 1, CUSTOMER_ORDER),
     StageDefinition(CUSTOMER_ORDER, "客户下单", 1, PROJECT_FORM_SUBMIT, is_approval=True),
     StageDefinition(PROJECT_FORM_SUBMIT, "立项单提交", 2, PROJECT_FORM_SUPPLEMENT),
     StageDefinition(PROJECT_FORM_SUPPLEMENT, "补充立项单", 2, RD_MATERIAL_CONFIRM, project_no_required=True),

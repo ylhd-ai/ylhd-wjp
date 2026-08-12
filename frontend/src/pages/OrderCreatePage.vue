@@ -8,7 +8,7 @@
         <n-input v-model:value="form.inquiry_no" maxlength="64" placeholder="例如：XJ-202608-001" />
       </n-form-item>
       <n-form-item label="附件" path="files">
-        <n-upload v-model:file-list="fileList" multiple :default-upload="false" :max="10" accept=".xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip">
+        <n-upload v-model:file-list="fileList" multiple :default-upload="false" :max="10" accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip">
           <n-button>选择附件</n-button>
         </n-upload>
       </n-form-item>
