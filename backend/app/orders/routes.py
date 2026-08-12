@@ -261,6 +261,12 @@ async def my_approval_records(
     records, total = await service.get_my_approval_history(
         db, current_user, page=page, page_size=page_size
     )
+    return schemas.ApprovalHistoryResponse(
+        items=[schemas.ApprovalRecord.model_validate(record) for record in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 async def _get_attachment(db: AsyncSession, order_id: int, file_id: int) -> InquiryFile:
@@ -422,12 +428,6 @@ async def update_project_no(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return schemas.ApprovalHistoryResponse(
-        items=[schemas.ApprovalRecord.model_validate(record) for record in records],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
 
 
 @router.get("/{order_id}/targets", response_model=list[int])

@@ -619,6 +619,23 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("First", records[0]["approver_name"])
             self.assertEqual("approve", records[0]["action"])
 
+    async def test_approval_history_endpoint_returns_paginated_response(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            approver = await db.get(User, ids["first_id"])
+            await service.approve_order_at_level(db, order, approver, action="approve")
+            await db.commit()
+
+            response = await order_routes.my_approval_records(
+                page=1, page_size=20, db=db, current_user=approver
+            )
+
+            self.assertEqual(1, response.total)
+            self.assertEqual(1, len(response.items))
+            self.assertEqual(1, response.page)
+            self.assertEqual(20, response.page_size)
+
     async def _seed_route(self, target_nodes):
         async with self.sessions() as db:
             creator = User(
