@@ -44,7 +44,7 @@
 - `INQUIRY_STAGING_ROOT=/data/inquiry-staging`，宿主机映射到 `E:\数据文件\询案暂存`；
 - `INQUIRY_ARCHIVE_ROOT=/data/inquiry-archive`，宿主机映射到 `E:\最终的共享文件`。
 
-每份附件以原始名称直接存放在 `E:\数据文件\询案暂存\{询案号}` 中，仅保留最新文件。新上传同名返回 `409` 和“命名存在冲突，请改名后再上传”；在线保存使用临时文件后覆盖原文件，不创建版本文件或附件子目录。管理员、当前资料处理人或当前审批人可上传、编辑；只有原上传人能逻辑删除。OnlyOffice 配置由 `GET /api/orders/{id}/files/{file_id}/editor-config` 生成，使用签名 URL 下载文件和接收保存回调。`.xls/.xlsx` 均可在线编辑。
+每份附件以原始名称直接存放在 `E:\数据文件\询案暂存\{询案号}` 中，仅保留最新文件。新上传同名返回 `409` 和“命名存在冲突，请改名后再上传”；在线保存使用临时文件后覆盖原文件，不创建版本文件或附件子目录。管理员、当前资料处理人或当前审批人可上传、编辑；只有原上传人能逻辑删除。OnlyOffice 配置由 `GET /api/orders/{id}/files/{file_id}/editor-config` 生成，使用签名 URL 下载文件和接收保存回调。`.xls/.xlsx` 均可在线编辑；编辑器文档键由订单、附件和内容哈希生成，仅使用 ASCII 安全字符，避免中文原文件名导致 OnlyOffice 初始化失败。OnlyOffice 文档下载与回调使用 Docker 内部 `APP_INTERNAL_URL=http://backend:8001`，浏览器加载地址仍使用外部 `APP_BASE_URL`。
 
 ## 6. 主要 API
 

@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     wecom_secret: str = ""
     wecom_contact_secret: str = ""
     app_base_url: str = "http://localhost:8000"
+    app_internal_url: str = "http://backend:8001"
 
     # Timeout
     timeout_first_minutes: int = 30

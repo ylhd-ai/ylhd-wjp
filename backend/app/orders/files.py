@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import shutil
 import os
+import hashlib
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -105,6 +106,7 @@ async def _new_version(
     attachment.current_path = relative_path
     attachment.content_type = content_type
     attachment.size_bytes = len(content)
+    attachment.content_hash = hashlib.sha256(content).hexdigest()
     attachment.current_version_id = None
     db.add(InquiryFileEvent(
         order_id=order.id,

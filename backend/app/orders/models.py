@@ -75,6 +75,7 @@ class InquiryFile(Base):
     current_path = Column(String(512), nullable=True)
     content_type = Column(String(128), nullable=True)
     size_bytes = Column(Integer, nullable=False, default=0)
+    content_hash = Column(String(64), nullable=True)
     deleted_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
