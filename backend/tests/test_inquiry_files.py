@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 os.environ["DEBUG"] = "false"
@@ -15,6 +15,7 @@ from starlette.datastructures import UploadFile
 from app.auth.models import User
 from app.db.session import Base
 from app.orders import files
+from app.orders import onlyoffice
 from app.orders.models import InquiryFileVersion, Order
 from app.workflow.inquiry_stages import (
     CONTRACT_UPLOAD,
@@ -96,6 +97,77 @@ class InquiryFilesTest(unittest.IsolatedAsyncioTestCase):
                 target = Path(temp_dir) / "XJ-FILE-001" / "报价.xlsx"
                 self.assertEqual(target.read_bytes(), b"new")
                 self.assertEqual([path.name for path in target.parent.iterdir()], ["报价.xlsx"])
+
+    async def test_deleting_an_attachment_removes_its_staged_file(self):
+        with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):
+            order_id, user_id = await self._seed(temp_dir)
+            async with self.sessions() as db:
+                order = await db.get(Order, order_id)
+                user = await db.get(User, user_id)
+                attachment = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="生产单.xls", file=BytesIO(b"legacy-xls")), user
+                )
+
+                await files.delete_uploaded_file(db, order, attachment)
+
+                self.assertFalse((Path(temp_dir) / "XJ-FILE-001" / "生产单.xls").exists())
+
+    async def test_deleting_an_attachment_removes_its_legacy_versions(self):
+        with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):
+            order_id, user_id = await self._seed(temp_dir)
+            async with self.sessions() as db:
+                order = await db.get(Order, order_id)
+                user = await db.get(User, user_id)
+                attachment = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="旧生产单.xls", file=BytesIO(b"current")), user
+                )
+                legacy_path = Path(temp_dir) / "XJ-FILE-001" / str(attachment.id) / "v1-旧生产单.xls"
+                legacy_path.parent.mkdir()
+                legacy_path.write_bytes(b"legacy")
+                version = InquiryFileVersion(
+                    file_id=attachment.id,
+                    version_no=1,
+                    relative_path=f"{attachment.id}/v1-旧生产单.xls",
+                    size_bytes=6,
+                    stage_code="bom_supplement",
+                    saved_by=user.id,
+                    save_source="upload",
+                )
+                db.add(version)
+                await db.flush()
+
+                await files.delete_uploaded_file(db, order, attachment)
+
+                self.assertFalse(legacy_path.exists())
+
+    async def test_normal_close_callback_saves_the_edited_file(self):
+        with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):
+            order_id, user_id = await self._seed(temp_dir)
+            async with self.sessions() as db:
+                order = await db.get(Order, order_id)
+                user = await db.get(User, user_id)
+                attachment = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="报价.xlsx", file=BytesIO(b"old")), user
+                )
+                response = MagicMock(content=b"new")
+                response.raise_for_status = MagicMock()
+                client = AsyncMock()
+                client.get.return_value = response
+                context = MagicMock()
+                context.__aenter__ = AsyncMock(return_value=client)
+                context.__aexit__ = AsyncMock(return_value=False)
+
+                with patch("app.orders.onlyoffice.httpx.AsyncClient", return_value=context):
+                    result = await onlyoffice.save_callback(
+                        db,
+                        order,
+                        attachment,
+                        user,
+                        {"status": 2, "url": "http://onlyoffice/edited.xlsx"},
+                    )
+
+                self.assertEqual({"error": 0}, result)
+                self.assertEqual((Path(temp_dir) / "XJ-FILE-001" / "报价.xlsx").read_bytes(), b"new")
 
     async def test_legacy_version_is_removed_when_first_saved_to_direct_path(self):
         with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):

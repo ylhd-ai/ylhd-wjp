@@ -41,7 +41,8 @@
           </n-list-item>
         </n-list>
         <n-empty v-else description="暂无附件" />
-        <n-button v-if="canEditFiles && !canApprove" type="primary" :loading="submitting" @click="completeStage">资料完成并流转</n-button>
+        <n-text v-if="editorSaving" type="warning">正在等待在线编辑保存完成，请勿关闭页面。</n-text>
+        <n-button v-if="canEditFiles && !canApprove" type="primary" :loading="submitting || editorSaving" :disabled="editorIsOpen || editorSaving" @click="completeStage">资料完成并流转</n-button>
       </n-space>
 
       <template v-if="flow?.nodes?.length">
@@ -138,7 +139,7 @@
       </n-card>
     </n-modal>
     <n-modal v-model:show="showExcelEditor" :mask-closable="false" style="width:92vw">
-      <n-card :title="editingFile?.original_name || '在线编辑Excel'" closable @close="showExcelEditor = false">
+      <n-card :title="editingFile?.original_name || '在线编辑Excel'" closable @close="closeExcelEditor">
         <InquiryExcelEditor v-if="showExcelEditor && editingFile" :order-id="props.id" :file-id="editingFile.id" />
       </n-card>
     </n-modal>
@@ -236,7 +237,7 @@ import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import ContinuousFlow, { flowCompletionMessage } from '../components/ContinuousFlow.vue'
-import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets, listInquiryFiles, uploadInquiryFiles, deleteInquiryFile, downloadInquiryFile, completeInquiryStage, updateProjectNo } from '../api/orders'
+import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets, listInquiryFiles, uploadInquiryFiles, deleteInquiryFile, downloadInquiryFile, completeInquiryStage, updateProjectNo, getInquiryEditorSessions } from '../api/orders'
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
 import { useUserStore } from '../stores/user'
@@ -269,6 +270,7 @@ const files = ref([])
 const projectNo = ref('')
 const showExcelEditor = ref(false)
 const editingFile = ref(null)
+const editorSaving = ref(false)
 const stageLabels = {
   inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
   drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
@@ -284,6 +286,7 @@ const currentNodeLevels = computed(() => currentNodeDetail.value?.levels || [])
 const currentNodeName = computed(() => stageLabels[order.value?.current_stage_code] || (order.value?.current_node_id ? (nodeLabels[order.value.current_node_id] || '节点' + order.value.current_node_id) : '-'))
 const canEditFiles = computed(() => order.value?.can_edit_files ?? false)
 const canEditProject = computed(() => order.value?.current_stage_code === 'project_form_supplement' && canEditFiles.value)
+const editorIsOpen = computed(() => showExcelEditor.value)
 const isMaterialStage = computed(() => Boolean(order.value?.current_stage_code) && !['customer_order', 'erp_order', 'order_review', 'purchase_request', 'shipment_request', 'shipment_finance_review'].includes(order.value.current_stage_code))
 const historyTimeline = computed(() => buildHistoryTimeline(history.value))
 const rejectedHistoryCount = computed(() => history.value.filter(item => item.action === 'reject').length)
@@ -392,6 +395,35 @@ function editExcel(file) {
   showExcelEditor.value = true
 }
 
+async function waitForEditorSave() {
+  editorSaving.value = true
+  const deadline = Date.now() + 30000
+  try {
+    while (Date.now() < deadline) {
+      const response = await getInquiryEditorSessions(props.id)
+      const pending = response.data.some(session => session.is_open || session.has_unsaved_changes || session.last_error)
+      if (!pending) {
+        await load()
+        return true
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+    message.warning('文件仍在保存中，请稍后再流转。')
+    return false
+  } catch (error) {
+    message.error(error.response?.data?.detail || '无法确认在线编辑保存状态')
+    return false
+  } finally {
+    editorSaving.value = false
+  }
+}
+
+async function closeExcelEditor() {
+  showExcelEditor.value = false
+  editingFile.value = null
+  await waitForEditorSave()
+}
+
 async function uploadFiles(event) {
   const selected = [...(event.target.files || [])]
   if (!selected.length) return
@@ -421,6 +453,10 @@ async function saveProjectNo() {
 }
 
 async function completeStage() {
+  if (editorIsOpen.value || editorSaving.value) {
+    message.warning('请先关闭在线编辑器，并等待文件保存完成。')
+    return
+  }
   const fromName = currentNodeName.value
   try {
     const response = await completeInquiryStage(props.id)

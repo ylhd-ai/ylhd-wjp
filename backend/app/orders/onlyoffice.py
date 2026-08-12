@@ -2,17 +2,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from datetime import datetime
 import hashlib
 
 import httpx
 from fastapi import HTTPException
 from jose import JWTError, jwt
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.config import get_settings
 from app.orders import files as inquiry_files
-from app.orders.models import InquiryFile, InquiryFileVersion, Order
+from app.orders.models import InquiryEditorSession, InquiryFile, InquiryFileVersion, Order
 
 
 def _token(payload: dict) -> str:
@@ -57,16 +59,63 @@ def build_editor_config(order: Order, attachment: InquiryFile, version: InquiryF
     return {"document_server_url": settings.onlyoffice_url, "config": config}
 
 
+def should_save_callback(payload: dict) -> bool:
+    """Whether an OnlyOffice callback contains a document to persist."""
+    return payload.get("status") in (2, 6) and bool(payload.get("url"))
+
+
+async def open_editor_session(db: AsyncSession, order: Order, attachment: InquiryFile, document_key: str) -> None:
+    session = await db.scalar(select(InquiryEditorSession).where(InquiryEditorSession.file_id == attachment.id))
+    if session is None:
+        db.add(InquiryEditorSession(
+            order_id=order.id,
+            file_id=attachment.id,
+            document_key=document_key,
+            is_open=True,
+            has_unsaved_changes=False,
+        ))
+        return
+    session.document_key = document_key
+    session.is_open = True
+    session.has_unsaved_changes = False
+    session.last_error = None
+    session.saved_at = None
+
+
+async def get_editor_sessions(db: AsyncSession, order_id: int) -> list[InquiryEditorSession]:
+    result = await db.execute(select(InquiryEditorSession).where(InquiryEditorSession.order_id == order_id))
+    return list(result.scalars().all())
+
+
 async def save_callback(
     db: AsyncSession, order: Order, attachment: InquiryFile, actor: User, payload: dict
 ) -> dict:
-    if payload.get("status") != 6 or payload.get("forcesavetype") != 1:
+    session = await db.scalar(select(InquiryEditorSession).where(InquiryEditorSession.file_id == attachment.id))
+    status = payload.get("status")
+    if session is not None and status == 1:
+        session.is_open = True
+    if session is not None and status == 4:
+        session.is_open = False
+        session.has_unsaved_changes = False
         return {"error": 0}
-    source = payload.get("url")
-    if not source:
+    if status in (3, 7):
+        if session is not None:
+            session.last_error = "OnlyOffice 保存失败，请重新打开文件确认内容后再流转"
+            session.has_unsaved_changes = True
+            if status == 3:
+                session.is_open = False
         return {"error": 1}
+    if not should_save_callback(payload):
+        return {"error": 0}
+    source = payload["url"]
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.get(source)
         response.raise_for_status()
     await inquiry_files.save_file_version(db, order, attachment, response.content, actor, "online_confirm")
+    if session is not None:
+        session.has_unsaved_changes = False
+        session.last_error = None
+        session.saved_at = datetime.utcnow()
+        if status == 2:
+            session.is_open = False
     return {"error": 0}

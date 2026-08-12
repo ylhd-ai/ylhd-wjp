@@ -152,7 +152,21 @@ async def store_uploaded_file(db: AsyncSession, order: Order, upload: UploadFile
 async def save_file_version(
     db: AsyncSession, order: Order, attachment: InquiryFile, content: bytes, user: User, save_source: str = "online_save"
 ) -> InquiryFile:
+    if attachment.content_hash == hashlib.sha256(content).hexdigest():
+        return attachment
     return await _new_version(db, order, attachment, content, attachment.original_name, attachment.content_type, user, save_source)
+
+
+async def delete_uploaded_file(db: AsyncSession, order: Order, attachment: InquiryFile) -> None:
+    """Remove active and legacy staged files belonging to an attachment."""
+    paths = [resolve_attachment_path(order, attachment)] if attachment.current_path else []
+    versions = (await db.execute(
+        select(InquiryFileVersion).where(InquiryFileVersion.file_id == attachment.id)
+    )).scalars().all()
+    paths.extend(resolve_version_path(order, version) for version in versions)
+    for path in set(paths):
+        if path.is_file():
+            path.unlink()
 
 
 async def archive_inquiry_folder(db: AsyncSession, order: Order, actor: User) -> OrderArchive:

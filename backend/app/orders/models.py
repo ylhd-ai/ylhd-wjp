@@ -108,6 +108,20 @@ class InquiryFileEvent(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class InquiryEditorSession(Base):
+    __tablename__ = "inquiry_editor_sessions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_id = Column(Integer, ForeignKey("inquiry_files.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    document_key = Column(String(128), nullable=False)
+    is_open = Column(Integer, nullable=False, default=1)
+    has_unsaved_changes = Column(Integer, nullable=False, default=0)
+    last_error = Column(String(255), nullable=True)
+    saved_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class OrderArchive(Base):
     __tablename__ = "order_archives"
 

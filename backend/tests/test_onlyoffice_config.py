@@ -9,7 +9,7 @@ os.environ["DEBUG"] = "false"
 
 from app.auth.models import User
 from app.orders.models import InquiryFile, Order
-from app.orders.onlyoffice import build_editor_config
+from app.orders.onlyoffice import build_editor_config, should_save_callback
 
 
 class OnlyOfficeConfigTest(unittest.TestCase):
@@ -49,3 +49,9 @@ class OnlyOfficeConfigTest(unittest.TestCase):
             config = build_editor_config(order, attachment, None, user)["config"]
         self.assertTrue(config["document"]["url"].startswith("http://backend:8001/"))
         self.assertTrue(config["editorConfig"]["callbackUrl"].startswith("http://backend:8001/"))
+
+    def test_normal_close_callback_is_saved_without_manual_save(self):
+        self.assertTrue(should_save_callback({"status": 2, "url": "http://onlyoffice/edited.xlsx"}))
+        self.assertTrue(should_save_callback({"status": 6, "forcesavetype": 1, "url": "http://onlyoffice/edited.xlsx"}))
+        self.assertTrue(should_save_callback({"status": 6, "forcesavetype": 2, "url": "http://onlyoffice/edited.xlsx"}))
+        self.assertFalse(should_save_callback({"status": 4}))

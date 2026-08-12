@@ -4,7 +4,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text, update as sa_update
 from sqlalchemy.orm import selectinload
-from app.orders.models import Order, OrderHistory, Approval, InquiryFile
+from app.orders.models import InquiryEditorSession, Order, OrderHistory, Approval, InquiryFile
 from app.orders.filters import week_cond, month_cond
 from app.auth.models import User, NodeTransition
 from app.workflow.level_models import (
@@ -67,6 +67,11 @@ async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> 
         raise ValueError("当前不是可资料流转的节点")
     if not await _is_stage_assignee(db, user, stage.code):
         raise PermissionError("您不是当前资料节点的处理人")
+    sessions = (await db.execute(
+        select(InquiryEditorSession).where(InquiryEditorSession.order_id == order.id)
+    )).scalars().all()
+    if any(session.is_open or session.has_unsaved_changes or session.last_error for session in sessions):
+        raise ValueError("存在未完成的在线编辑，请关闭编辑器并等待文件保存完成后再流转")
     if stage.project_no_required and not (order.project_no or "").strip():
         raise ValueError("补充立项单流转前必须填写立项号")
     next_stage = get_stage(stage.next_code)
@@ -164,6 +169,19 @@ async def can_handle_current_inquiry_stage(db: AsyncSession, order: Order, user:
     """Whether a user is the configured handler of the current material stage."""
     stage = get_stage(order.current_stage_code)
     return bool(stage and not stage.is_approval and await _is_stage_assignee(db, user, stage.code))
+
+
+def is_approval_stage(order: Order) -> bool:
+    """Whether an order is currently at an approval stage.
+
+    Older orders predate ``current_stage_code`` and retain their original
+    node-based approval behavior. Inquiry orders must explicitly be at an
+    approval stage before an approval level can be acted on.
+    """
+    if order.current_stage_code is None:
+        return True
+    stage = get_stage(order.current_stage_code)
+    return bool(stage and stage.is_approval)
 
 
 # 鈹€鈹€ User isolation helpers 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
@@ -490,6 +508,8 @@ async def reconcile_orphan_orders_for_node(db: AsyncSession, node_id: int) -> in
     )
     initialized = 0
     for order in result.scalars().all():
+        if not is_approval_stage(order):
+            continue
         eligible_count = await _eligible_level_approver_count(
             db, first_level, order.created_by
         )
@@ -500,6 +520,28 @@ async def reconcile_orphan_orders_for_node(db: AsyncSession, node_id: int) -> in
 
     await db.flush()
     return initialized
+
+
+async def clear_stale_inquiry_material_approval_levels(db: AsyncSession) -> int:
+    """Remove approval-level rows left on inquiry material stages.
+
+    Material stages share their parent approval node id, so older repair logic
+    could create an ``OrderCurrentLevel`` row before the material chain had
+    reached its actual approval stage.
+    """
+    result = await db.execute(
+        select(Order, OrderCurrentLevel)
+        .join(OrderCurrentLevel, OrderCurrentLevel.order_id == Order.id)
+        .where(Order.current_stage_code.is_not(None))
+    )
+    removed = 0
+    for order, current_level in result.all():
+        stage = get_stage(order.current_stage_code)
+        if stage is not None and not stage.is_approval:
+            await db.delete(current_level)
+            removed += 1
+    await db.flush()
+    return removed
 
 
 async def backfill_approval_history(db: AsyncSession) -> int:
@@ -742,6 +784,8 @@ async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
     for order, level in approval_result.all():
         if order.id in seen_order_ids:
             continue
+        if not is_approval_stage(order):
+            continue
         stage = get_stage(order.current_stage_code)
         tasks.append({
             "id": f"approval-{order.id}-{level.id}",
@@ -881,6 +925,8 @@ async def can_approve(
     Multi-level system only. Administrators never approve; approvers and
     viewers may approve only when bound to the current level/version.
     """
+    if not is_approval_stage(order):
+        return False
     if user.role not in ("approver", "viewer"):
         return False
     if order.created_by == user.id:
@@ -1011,6 +1057,9 @@ async def approve_order_at_level(
     If the order has no order_current_levels row, falls back to the legacy
     approve_order() so older orders still work.
     """
+    if not is_approval_stage(order):
+        raise ValueError("当前资料节点尚未完成，不能审批")
+
     ocl = await db.get(OrderCurrentLevel, order.id)
     if ocl is None:
         # Legacy path: order predates the multi-level layer

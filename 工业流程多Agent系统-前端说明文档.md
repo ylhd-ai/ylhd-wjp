@@ -10,6 +10,8 @@
 - `/onlyoffice/` 到 OnlyOffice Document Server；
 - `/cache/` 到 OnlyOffice，确保编辑器的 `Editor.bin` 等文件不会被 SPA 回退为 HTML。
 
+Nginx 同时设置 `client_max_body_size 20m`，与后端单附件限制保持一致；超过限制的请求不会被默认 1 MB 代理限制提前拦截。
+
 ## 2. 路由与导航
 
 | 路由 | 页面 | 访问规则 |
@@ -37,7 +39,7 @@
 `ApprovalPage.vue` 调用 `GET /api/orders/tasks/my`，以两种标签显示：
 
 - 资料待办：当前资料小节点的处理人，按钮为“处理资料”；
-- 审批待办：当前大节点、当前审批层的审批人，按钮为“处理审批”。
+- 审批待办：当前审批阶段、当前审批层的审批人，按钮为“处理审批”。资料小节点即使有历史遗留层记录也不会显示为审批待办。
 
 “补充立项单”待办会明确提示需要填写立项号。
 
@@ -53,9 +55,9 @@
 - 通过、驳回与最后一级的下一大节点确认弹窗；
 - 返回来源页面的按钮。
 
-附件列表仅展示原始文件名；同名新上传由后端拒绝。附件的“在线编辑”对 `.xls/.xlsx` 且后端返回 `can_edit=true` 的文件显示，保存后覆盖原文件。编辑器弹窗加载 OnlyOffice 脚本；初始化失败时展示可重试错误，不显示空白弹窗。
+附件列表仅展示原始文件名；同名新上传由后端拒绝。附件的“在线编辑”对 `.xls/.xlsx` 且后端返回 `can_edit=true` 的文件显示，保存后覆盖原文件。编辑器弹窗加载 OnlyOffice 脚本；初始化失败时展示可重试错误，不显示空白弹窗。关闭编辑器后，页面通过 `getInquiryEditorSessions()` 最多等待 30 秒确认 OnlyOffice 回调保存；等待期间会显示保存提示并禁用“资料完成并流转”，避免文件版本改变时仍打开旧编辑器。
 
-审批按钮仅在 `can_user_approve=true`、订单为 `pending` 且当前会话尚未完成操作时显示。该字段为 `false` 常见原因是：当前用户不属于当前层级、已在该轮次处理、是询案发起人或订单不在审批中。
+审批按钮仅在 `can_user_approve=true`、订单为 `pending` 且当前会话尚未完成操作时显示。该字段为 `false` 常见原因是：当前节点仍是资料小节点、当前用户不属于当前层级、已在该轮次处理、是询案发起人或订单不在审批中。
 
 ### 3.4 询案发起历史与审批历史
 
@@ -84,7 +86,7 @@
 
 - 询案：`createInquiry`、`entryHistory`、`getOrder`、`getOrderHistory`；
 - 待办和审批：`myWorkflowTasks`、`approveOrder`、`getOrderLevel`、`getApprovalFlow`、`getApprovalNodeDetail`、`getAllowedTargets`；
-- 附件和资料流转：`listInquiryFiles`、`uploadInquiryFiles`、`downloadInquiryFile`、`deleteInquiryFile`、`getInquiryEditorConfig`、`completeInquiryStage`、`updateProjectNo`。
+- 附件和资料流转：`listInquiryFiles`、`uploadInquiryFiles`、`downloadInquiryFile`、`deleteInquiryFile`、`getInquiryEditorConfig`、`getInquiryEditorSessions`、`completeInquiryStage`、`updateProjectNo`。
 
 ## 5. 开发与验证
 

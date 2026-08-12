@@ -10,7 +10,7 @@ from app.db.session import Base
 from app.auth.models import User, NodeTransition
 from app.orders.models import (
     Order, OrderHistory, Approval, NotificationOutbox,
-    InquiryFile, InquiryFileVersion, InquiryFileEvent, OrderArchive,
+    InquiryEditorSession, InquiryFile, InquiryFileVersion, InquiryFileEvent, OrderArchive,
 )
 from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,

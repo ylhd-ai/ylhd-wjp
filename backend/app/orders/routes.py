@@ -383,7 +383,26 @@ async def inquiry_editor_config(
     if not attachment.original_name.lower().endswith((".xls", ".xlsx")):
         raise HTTPException(status_code=409, detail="仅支持在线编辑xls或xlsx文件")
     version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
-    return onlyoffice.build_editor_config(order, attachment, version, current_user)
+    editor_config = onlyoffice.build_editor_config(order, attachment, version, current_user)
+    await onlyoffice.open_editor_session(db, order, attachment, editor_config["config"]["document"]["key"])
+    return editor_config
+
+
+@router.get("/{order_id}/editor-sessions")
+async def inquiry_editor_sessions(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_order_detail_access(db, order_id, current_user)
+    sessions = await onlyoffice.get_editor_sessions(db, order_id)
+    return [{
+        "file_id": session.file_id,
+        "is_open": bool(session.is_open),
+        "has_unsaved_changes": bool(session.has_unsaved_changes),
+        "last_error": session.last_error,
+        "saved_at": session.saved_at,
+    } for session in sessions]
 
 
 @router.post("/files/{file_id}/onlyoffice/callback")
@@ -406,11 +425,11 @@ async def delete_inquiry_file(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_detail_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
     if not service.can_delete_inquiry_file(attachment, current_user):
         raise HTTPException(status_code=403, detail="仅原上传人可删除附件")
-    from datetime import datetime
+    await inquiry_files.delete_uploaded_file(db, order, attachment)
     attachment.deleted_at = datetime.utcnow()
     return {"message": "附件已删除"}
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createDocEditor, editorErrorMessage, editorPlaceholderId } from '../components/InquiryExcelEditor.vue'
+import { createDocEditor, editorErrorMessage, editorPlaceholderId, editorSaveMessage } from '../components/InquiryExcelEditor.vue'
 import editorSource from '../components/InquiryExcelEditor.vue?raw'
+import orderDetailSource from '../pages/OrderDetailPage.vue?raw'
 import nginxConfig from '../../nginx.conf?raw'
 
 describe('InquiryExcelEditor', () => {
@@ -16,6 +17,16 @@ describe('InquiryExcelEditor', () => {
     createDocEditor({ DocEditor }, placeholderId, config)
 
     expect(DocEditor).toHaveBeenCalledWith('onlyoffice-editor-42-4', config)
+  })
+
+  it('explains that a closed editor is still saving before workflow can continue', () => {
+    expect(editorSaveMessage(true)).toContain('等待 OnlyOffice 保存完成')
+    expect(editorSaveMessage(false)).toBe('')
+  })
+
+  it('disables material workflow while the editor is open or its save is pending', () => {
+    expect(orderDetailSource).toContain(':disabled="editorIsOpen || editorSaving"')
+    expect(orderDetailSource).toContain('await waitForEditorSave()')
   })
 
   it('gives the OnlyOffice iframe a non-zero height through the spinner container', () => {

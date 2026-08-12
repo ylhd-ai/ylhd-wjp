@@ -23,6 +23,10 @@ export function editorPlaceholderId(orderId, fileId) {
 export function createDocEditor(DocsAPI, placeholderId, config) {
   return new DocsAPI.DocEditor(placeholderId, config)
 }
+
+export function editorSaveMessage(isSaving) {
+  return isSaving ? '正在等待 OnlyOffice 保存完成，请勿关闭页面。' : ''
+}
 </script>
 
 <script setup>

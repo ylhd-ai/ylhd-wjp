@@ -41,6 +41,7 @@ activity_cleanup_task: asyncio.Task | None = None
 async def repair_orphan_approval_states():
     """Repair pending orders created before approval-state initialization existed."""
     async with async_session() as db:
+        await order_service.clear_stale_inquiry_material_approval_levels(db)
         await order_service.reconcile_all_orphan_orders(db)
         await order_service.backfill_approval_history(db)
         await initialize_recent_activity(db)

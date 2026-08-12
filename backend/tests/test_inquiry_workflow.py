@@ -14,9 +14,9 @@ from starlette.datastructures import UploadFile
 from app.auth.models import User
 from app.db.session import Base
 from app.orders import service
-from app.orders.models import InquiryFile, Order
+from app.orders.models import InquiryEditorSession, InquiryFile, Order
 from app.workflow.inquiry_stages import PROJECT_FORM_SUPPLEMENT
-from app.workflow.level_models import LevelApprover, NodeApprovalLevel, OrderStageAssignee
+from app.workflow.level_models import LevelApprover, NodeApprovalLevel, OrderCurrentLevel, OrderStageAssignee
 
 
 class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
@@ -104,6 +104,89 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(order_id, tasks[0]["order_id"])
             self.assertEqual(PROJECT_FORM_SUPPLEMENT, tasks[0]["stage_code"])
             self.assertEqual([], outsider_tasks)
+
+    async def test_material_stage_cannot_be_approved_even_with_a_stale_approval_level(self):
+        order_id, _, _, outsider_id, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            outsider = await db.get(User, outsider_id)
+            level = NodeApprovalLevel(
+                node_id=2,
+                level_order=1,
+                version=1,
+                name="ERP review",
+                approval_mode="sequential",
+                required_count=1,
+                is_active=1,
+            )
+            db.add(level)
+            await db.flush()
+            db.add_all([
+                LevelApprover(level_id=level.id, user_id=outsider.id, version=1),
+                OrderCurrentLevel(
+                    order_id=order.id,
+                    node_id=2,
+                    current_level_id=level.id,
+                    level_version=1,
+                    level_status="in_progress",
+                    approved_count=0,
+                ),
+            ])
+            await db.flush()
+
+            self.assertFalse(await service.can_approve(db, outsider, order))
+            self.assertEqual([], await service.get_my_tasks(db, outsider))
+            with self.assertRaisesRegex(ValueError, "资料节点"):
+                await service.approve_order_at_level(db, order, outsider, action="approve")
+
+    async def test_cleanup_removes_stale_approval_level_from_material_stage(self):
+        order_id, _, _, outsider_id, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            outsider = await db.get(User, outsider_id)
+            level = NodeApprovalLevel(
+                node_id=2,
+                level_order=1,
+                version=1,
+                name="ERP review",
+                approval_mode="sequential",
+                required_count=1,
+                is_active=1,
+            )
+            db.add(level)
+            await db.flush()
+            db.add_all([
+                LevelApprover(level_id=level.id, user_id=outsider.id, version=1),
+                OrderCurrentLevel(
+                    order_id=order.id,
+                    node_id=2,
+                    current_level_id=level.id,
+                    level_version=1,
+                    level_status="in_progress",
+                    approved_count=0,
+                ),
+            ])
+            await db.flush()
+
+            self.assertEqual(1, await service.clear_stale_inquiry_material_approval_levels(db))
+            self.assertIsNone(await db.get(OrderCurrentLevel, order.id))
+
+    async def test_material_stage_cannot_flow_while_an_online_editor_is_open(self):
+        order_id, _, assignee_id, _, attachment_id = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            assignee = await db.get(User, assignee_id)
+            db.add(InquiryEditorSession(
+                order_id=order.id,
+                file_id=attachment_id,
+                document_key="inquiry-1-test-key",
+                is_open=True,
+                has_unsaved_changes=True,
+            ))
+            await db.flush()
+
+            with self.assertRaisesRegex(ValueError, "在线编辑"):
+                await service.complete_inquiry_stage(db, order, assignee)
 
     async def test_only_original_uploader_can_delete_an_attachment(self):
         _, uploader_id, assignee_id, _, attachment_id = await self._seed()

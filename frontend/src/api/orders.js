@@ -42,6 +42,7 @@ export function downloadInquiryFile(id, fileId) { return api.get(`/orders/${id}/
 export function completeInquiryStage(id) { return api.post(`/orders/${id}/complete-stage`) }
 export function updateProjectNo(id, projectNo) { return api.put(`/orders/${id}/project-no`, { project_no: projectNo }) }
 export function getInquiryEditorConfig(id, fileId) { return api.get(`/orders/${id}/files/${fileId}/editor-config`) }
+export function getInquiryEditorSessions(id) { return api.get(`/orders/${id}/editor-sessions`) }
 export function approveOrder(id, data) {
   return api.post(`/orders/${id}/approve`, data)
 }
