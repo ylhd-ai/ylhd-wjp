@@ -679,6 +679,81 @@ async def get_order(db: AsyncSession, order_id: int) -> Optional[Order]:
     return result.scalar_one_or_none()
 
 
+async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
+    """Return the user's current approval and material-handling tasks."""
+    if user.role not in ("approver", "viewer"):
+        return []
+
+    material_result = await db.execute(
+        select(Order, OrderStageAssignee)
+        .join(
+            OrderStageAssignee,
+            and_(
+                OrderStageAssignee.stage_code == Order.current_stage_code,
+                OrderStageAssignee.user_id == user.id,
+            ),
+        )
+        .where(Order.status == "pending")
+    )
+    tasks: list[dict] = []
+    seen_order_ids: set[int] = set()
+    for order, _ in material_result.all():
+        stage = get_stage(order.current_stage_code)
+        if stage is None or stage.is_approval:
+            continue
+        seen_order_ids.add(order.id)
+        tasks.append({
+            "id": f"material-{order.id}-{stage.code}",
+            "task_type": "material",
+            "order_id": order.id,
+            "order_no": order.order_no,
+            "inquiry_no": order.inquiry_no,
+            "customer_name": order.customer_name,
+            "current_node_id": order.current_node_id,
+            "stage_code": stage.code,
+            "stage_name": stage.label,
+            "arrived_at": order.updated_at or order.created_at,
+            "project_no_required": stage.project_no_required,
+        })
+
+    approval_result = await db.execute(
+        select(Order, NodeApprovalLevel)
+        .join(OrderCurrentLevel, OrderCurrentLevel.order_id == Order.id)
+        .join(NodeApprovalLevel, NodeApprovalLevel.id == OrderCurrentLevel.current_level_id)
+        .join(
+            LevelApprover,
+            and_(
+                LevelApprover.level_id == OrderCurrentLevel.current_level_id,
+                LevelApprover.version == OrderCurrentLevel.level_version,
+                LevelApprover.user_id == user.id,
+            ),
+        )
+        .where(
+            Order.status == "pending",
+            OrderCurrentLevel.level_status == "in_progress",
+            Order.created_by != user.id,
+        )
+    )
+    for order, level in approval_result.all():
+        if order.id in seen_order_ids:
+            continue
+        stage = get_stage(order.current_stage_code)
+        tasks.append({
+            "id": f"approval-{order.id}-{level.id}",
+            "task_type": "approval",
+            "order_id": order.id,
+            "order_no": order.order_no,
+            "inquiry_no": order.inquiry_no,
+            "customer_name": order.customer_name,
+            "current_node_id": order.current_node_id,
+            "stage_code": order.current_stage_code,
+            "stage_name": stage.label if stage else NODES.get(order.current_node_id, {}).get("label", f"节点{order.current_node_id}"),
+            "arrived_at": order.updated_at or order.created_at,
+            "project_no_required": False,
+        })
+    return sorted(tasks, key=lambda item: item["arrived_at"] or datetime.min)
+
+
 async def list_orders(
     db: AsyncSession,
     user: User,
@@ -1459,6 +1534,7 @@ async def get_order_history(
         d = {
             "id": h.id, "order_id": h.order_id,
             "from_node": h.from_node, "to_node": h.to_node,
+            "from_stage_code": h.from_stage_code, "to_stage_code": h.to_stage_code,
             "action": h.action, "operator_id": h.operator_id,
             "operator_name": op_name,
             "comment": h.comment, "created_at": h.created_at,

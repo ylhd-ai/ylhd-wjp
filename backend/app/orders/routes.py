@@ -127,6 +127,15 @@ async def entry_history(
         start_date=start_date,
         end_date=end_date,
     )
+
+
+@router.get("/tasks/my", response_model=schemas.WorkflowTaskListResponse)
+async def my_workflow_tasks(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the current user's approval and material tasks."""
+    return schemas.WorkflowTaskListResponse(items=await service.get_my_tasks(db, current_user))
     return schemas.EntryHistoryResponse(
         items=[schemas.EntryHistoryItem.model_validate(item) for item in items],
         total=total,

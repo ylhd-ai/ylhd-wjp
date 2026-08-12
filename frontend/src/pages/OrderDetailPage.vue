@@ -18,6 +18,12 @@
         <n-descriptions-item label="状态"><n-tag :type="statusType">{{ statusText }}</n-tag></n-descriptions-item>
       </n-descriptions>
 
+      <n-alert v-if="isMaterialStage" type="info" class="material-task-banner" title="当前资料待办">
+        当前需要完成“{{ currentNodeName }}”的数据补充、附件上传或在线编辑；确认保存后点击“资料完成并流转”。
+      </n-alert>
+      <n-divider />
+      <n-h4>连续流转</n-h4>
+      <ContinuousFlow :current-stage-code="order?.current_stage_code" />
       <n-divider />
       <n-h4>附件</n-h4>
       <n-space vertical>
@@ -27,9 +33,9 @@
             <n-space justify="space-between" align="center">
               <span>{{ file.original_name }} · v{{ file.current_version }}</span>
               <n-space>
-                <n-button size="tiny" text @click="downloadFile(file)">下载</n-button>
-                <n-button v-if="file.is_excel && file.can_edit" size="tiny" type="primary" text @click="editExcel(file)">在线编辑</n-button>
-                <n-button v-if="file.can_delete" size="tiny" type="error" secondary @click="removeFile(file.id)">删除</n-button>
+                <n-button size="small" @click="downloadFile(file)">下载</n-button>
+                <n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button>
+                <n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button>
               </n-space>
             </n-space>
           </n-list-item>
@@ -157,7 +163,21 @@ export function defaultApprovalDetailNode(nodes, role) {
   return (handled || viewable[0]).node_id
 }
 
+export function historyStageName(stageCode, nodeId) {
+  const stages = {
+    inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
+    drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', customer_order: '客户下单',
+    project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
+    erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
+    shipment_request: '出货申请', shipment_finance_review: '出货财务复核',
+  }
+  return stages[stageCode] || nodeLabels[nodeId] || '下一节点'
+}
+
 export function formatHistoryTitle(item) {
+  if (item.action === 'stage_complete') {
+    return `${historyStageName(item.from_stage_code, item.from_node)} → ${historyStageName(item.to_stage_code, item.to_node)} · 资料已完成 (${item.operator_name || '未知'})`
+  }
   const name = item.operator_name || '未知'
   const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
   const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
@@ -215,6 +235,7 @@ import {
 import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
+import ContinuousFlow, { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets, listInquiryFiles, uploadInquiryFiles, deleteInquiryFile, downloadInquiryFile, completeInquiryStage, updateProjectNo } from '../api/orders'
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
@@ -263,6 +284,7 @@ const currentNodeLevels = computed(() => currentNodeDetail.value?.levels || [])
 const currentNodeName = computed(() => stageLabels[order.value?.current_stage_code] || (order.value?.current_node_id ? (nodeLabels[order.value.current_node_id] || '节点' + order.value.current_node_id) : '-'))
 const canEditFiles = computed(() => order.value?.can_edit_files ?? false)
 const canEditProject = computed(() => order.value?.current_stage_code === 'project_form_supplement' && canEditFiles.value)
+const isMaterialStage = computed(() => Boolean(order.value?.current_stage_code) && !['customer_order', 'erp_order', 'order_review', 'purchase_request', 'shipment_request', 'shipment_finance_review'].includes(order.value.current_stage_code))
 const historyTimeline = computed(() => buildHistoryTimeline(history.value))
 const rejectedHistoryCount = computed(() => history.value.filter(item => item.action === 'reject').length)
 const targetOptions = computed(() => targets.value.map(id => ({ label: nodeLabels[id] || '节点' + id, value: id })))
@@ -399,8 +421,10 @@ async function saveProjectNo() {
 }
 
 async function completeStage() {
+  const fromName = currentNodeName.value
   try {
-    await completeInquiryStage(props.id)
+    const response = await completeInquiryStage(props.id)
+    message.success(flowCompletionMessage(fromName, stageLabels[response.data.current_stage_code] || '下一节点'))
     message.success('资料已流转')
     await load()
   } catch (error) { message.error(error.response?.data?.detail || '资料流转失败') }
@@ -449,6 +473,7 @@ onMounted(load)
 
 <style scoped>
 .history-overview { margin-bottom: 12px; }
+.material-task-banner { margin-top: 16px; }
 .history-timeline { margin-top: 4px; }
 .history-steps { margin-top: 8px; }
 .history-step { padding: 8px 0; border-bottom: 1px solid #edf0f3; }

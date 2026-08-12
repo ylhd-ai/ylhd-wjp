@@ -124,12 +124,33 @@ class ApprovalHistoryResponse(BaseModel):
     page: int
     page_size: int
 
+
+class WorkflowTaskResponse(BaseModel):
+    """A task that needs either approval or material handling."""
+    id: str
+    task_type: str
+    order_id: int
+    order_no: str
+    inquiry_no: Optional[str] = None
+    customer_name: str
+    current_node_id: int
+    stage_code: Optional[str] = None
+    stage_name: str
+    arrived_at: Optional[datetime] = None
+    project_no_required: bool = False
+
+
+class WorkflowTaskListResponse(BaseModel):
+    items: list[WorkflowTaskResponse]
+
 class OrderHistoryResponse(BaseModel):
     """Order transition history record."""
     id: int
     order_id: int
     from_node: Optional[int]
     to_node: Optional[int]
+    from_stage_code: Optional[str] = None
+    to_stage_code: Optional[str] = None
     action: str
     operator_id: Optional[int]
     operator_name: Optional[str] = None

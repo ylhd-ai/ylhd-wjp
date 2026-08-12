@@ -90,6 +90,21 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             assignee = await db.get(User, assignee_id)
             self.assertTrue(await service.can_edit_inquiry_files(db, order, assignee))
 
+    async def test_current_stage_assignee_receives_a_material_task(self):
+        order_id, _, assignee_id, outsider_id, _ = await self._seed()
+        async with self.sessions() as db:
+            assignee = await db.get(User, assignee_id)
+            outsider = await db.get(User, outsider_id)
+
+            tasks = await service.get_my_tasks(db, assignee)
+            outsider_tasks = await service.get_my_tasks(db, outsider)
+
+            self.assertEqual(1, len(tasks))
+            self.assertEqual("material", tasks[0]["task_type"])
+            self.assertEqual(order_id, tasks[0]["order_id"])
+            self.assertEqual(PROJECT_FORM_SUPPLEMENT, tasks[0]["stage_code"])
+            self.assertEqual([], outsider_tasks)
+
     async def test_only_original_uploader_can_delete_an_attachment(self):
         _, uploader_id, assignee_id, _, attachment_id = await self._seed()
         async with self.sessions() as db:

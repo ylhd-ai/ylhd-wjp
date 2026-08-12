@@ -3,6 +3,9 @@ import api from './index'
 export function listOrders(params) {
   return api.get('/orders', { params })
 }
+export function myWorkflowTasks() {
+  return api.get('/orders/tasks/my')
+}
 export function entryHistory(params = {}) {
   return api.get('/orders/entry-history', { params })
 }
