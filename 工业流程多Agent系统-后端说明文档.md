@@ -67,6 +67,8 @@
 
 具备 `can_create_orders` 的普通用户可创建订单，并可查看自己录入历史；观察者可查看全部录入历史。录入人不能审批自己创建的订单。
 
+对于询案发起，创建服务会在落库前校验客户下单节点第一审批层：必须存在足够数量的有效非发起人审批人，人数不少于该层的 `required_count`。这项校验避免“发起人是唯一审批人，但又被禁止自审”导致订单进入大节点后无法继续审批。历史页 `GET /api/orders/entry-history` 始终返回 `EntryHistoryResponse` 分页对象；空数据是正常响应，不应返回空值。
+
 订单列表的范围过滤由 `orders/service.py` 的 `_apply_user_filter()` 和 `_get_user_approver_node_ids()` 实现。审批权限由 `can_approve()` 校验。
 
 ## 5. 订单流转
