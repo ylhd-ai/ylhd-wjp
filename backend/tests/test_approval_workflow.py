@@ -578,6 +578,40 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(2, all_total)
             self.assertEqual({"ENTRY-001", "ENTRY-002"}, {item["order_no"] for item in all_items})
 
+    async def test_entry_history_route_returns_paginated_response(self):
+        """The entry-history route must not fall through without a response."""
+        viewer = User(
+            wecom_userid="entry-history-viewer",
+            display_name="Entry History Viewer",
+            password_hash="",
+            role="viewer",
+        )
+        async with self.sessions() as db:
+            db.add(viewer)
+            await db.flush()
+            db.add(Order(
+                order_no="ENTRY-ROUTE-001",
+                customer_name="Route Customer",
+                created_by=viewer.id,
+                current_node_id=1,
+                status="pending",
+            ))
+            await db.commit()
+
+            response = await order_routes.entry_history(
+                page=1,
+                page_size=20,
+                search=None,
+                status=None,
+                start_date=None,
+                end_date=None,
+                db=db,
+                current_user=viewer,
+            )
+
+            self.assertEqual(1, response.total)
+            self.assertEqual(["ENTRY-ROUTE-001"], [item.order_no for item in response.items])
+
     async def test_admin_is_forbidden_from_entry_history(self):
         admin = User(
             wecom_userid="entry-admin",

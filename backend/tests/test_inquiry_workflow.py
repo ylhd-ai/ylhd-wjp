@@ -16,7 +16,7 @@ from app.db.session import Base
 from app.orders import service
 from app.orders.models import InquiryFile, Order
 from app.workflow.inquiry_stages import PROJECT_FORM_SUPPLEMENT
-from app.workflow.level_models import OrderStageAssignee
+from app.workflow.level_models import LevelApprover, NodeApprovalLevel, OrderStageAssignee
 
 
 class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
@@ -119,7 +119,23 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             creator = User(
                 wecom_userid="creator", display_name="发起人", password_hash="", role="approver", can_create_orders=True
             )
-            db.add(creator)
+            approver = User(
+                wecom_userid="inquiry-approver", display_name="Inquiry Approver", password_hash="", role="approver"
+            )
+            db.add_all([creator, approver])
+            await db.flush()
+            level = NodeApprovalLevel(
+                node_id=1,
+                level_order=1,
+                version=1,
+                name="Customer order review",
+                approval_mode="sequential",
+                required_count=1,
+                is_active=1,
+            )
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=approver.id, version=1))
             await db.flush()
             upload = UploadFile(filename="报价单.xlsx", file=BytesIO(b"xlsx-content"))
             with TemporaryDirectory() as temp_dir, patch(
@@ -134,3 +150,43 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
                 order = await service.create_inquiry(db, "XJ-NEW-001", "客户B", [upload], creator)
             self.assertEqual(order.inquiry_no, "XJ-NEW-001")
             self.assertEqual(order.current_stage_code, "bom_supplement")
+
+    async def test_inquiry_creation_rejects_a_customer_order_with_only_the_creator_as_approver(self):
+        async with self.sessions() as db:
+            creator = User(
+                wecom_userid="self-review-inquiry",
+                display_name="Self Review Inquiry",
+                password_hash="",
+                role="approver",
+                can_create_orders=True,
+            )
+            db.add(creator)
+            await db.flush()
+            level = NodeApprovalLevel(
+                node_id=1,
+                level_order=1,
+                version=1,
+                name="Customer order review",
+                approval_mode="sequential",
+                required_count=1,
+                is_active=1,
+            )
+            db.add(level)
+            await db.flush()
+            db.add(LevelApprover(level_id=level.id, user_id=creator.id, version=1))
+            await db.flush()
+
+            upload = UploadFile(filename="inquiry.xlsx", file=BytesIO(b"xlsx-content"))
+            with TemporaryDirectory() as temp_dir, patch(
+                "app.orders.files.get_settings",
+                return_value=SimpleNamespace(
+                    inquiry_staging_root=temp_dir,
+                    inquiry_archive_root=temp_dir,
+                    inquiry_max_file_bytes=20 * 1024 * 1024,
+                    inquiry_max_files=10,
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "其他审批人"):
+                    await service.create_inquiry(
+                        db, "XJ-SELF-001", "Self Review Customer", [upload], creator
+                    )

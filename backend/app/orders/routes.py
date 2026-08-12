@@ -127,6 +127,12 @@ async def entry_history(
         start_date=start_date,
         end_date=end_date,
     )
+    return schemas.EntryHistoryResponse(
+        items=[schemas.EntryHistoryItem.model_validate(item) for item in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/tasks/my", response_model=schemas.WorkflowTaskListResponse)
@@ -136,12 +142,6 @@ async def my_workflow_tasks(
 ):
     """Return the current user's approval and material tasks."""
     return schemas.WorkflowTaskListResponse(items=await service.get_my_tasks(db, current_user))
-    return schemas.EntryHistoryResponse(
-        items=[schemas.EntryHistoryItem.model_validate(item) for item in items],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
 
 @router.get("/{order_id}", response_model=schemas.OrderResponse)
 async def get_order(

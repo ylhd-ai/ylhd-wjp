@@ -117,6 +117,11 @@ async def create_inquiry(
         raise ValueError("至少上传一个附件")
     if await db.scalar(select(Order.id).where(Order.inquiry_no == inquiry_no).limit(1)):
         raise ValueError("询案号已存在")
+    first_level = await _get_first_level_of_node(db, 1)
+    if first_level is None:
+        raise ValueError("客户下单尚未配置审批人")
+    if await _eligible_level_approver_count(db, first_level, user.id) < first_level.required_count:
+        raise ValueError("客户下单节点缺少足够的其他审批人，不能由发起人自审")
     order = Order(
         order_no=_generate_order_no(),
         inquiry_no=inquiry_no,
