@@ -41,11 +41,33 @@ services:
       DEBUG: "false"
       # Set DEV=1 to enable uvicorn --reload with host source mounted
       DEV: "${DEV:-0}"
+      APP_BASE_URL: http://10.0.1.181
+      ONLYOFFICE_URL: http://10.0.1.181/onlyoffice
+      ONLYOFFICE_INTERNAL_URL: http://onlyoffice
+      ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-damo-onlyoffice-jwt-change-me}
+      INQUIRY_STAGING_ROOT: /data/inquiry-staging
+      INQUIRY_ARCHIVE_ROOT: /data/inquiry-archive
     depends_on:
       mysql:
         condition: service_healthy
       redis:
         condition: service_started
+    volumes:
+      - E:\数据文件\询案暂存:/data/inquiry-staging
+      - E:\最终的共享文件:/data/inquiry-archive
+
+  onlyoffice:
+    image: onlyoffice/documentserver:8.3.1
+    container_name: damo-onlyoffice
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-damo-onlyoffice-jwt-change-me}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost/healthcheck || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
 
   frontend:
     # Production mode: nginx serves the built static files and proxies
@@ -59,6 +81,7 @@ services:
       - "80:80"
     depends_on:
       - backend
+      - onlyoffice
 
   adminer:
     image: adminer:latest

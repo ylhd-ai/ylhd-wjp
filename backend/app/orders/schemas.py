@@ -12,15 +12,30 @@ class OrderCreate(BaseModel):
     delivery_date: Optional[datetime] = None
 
 
+class InquiryCreateResponse(BaseModel):
+    id: int
+    order_no: str
+    inquiry_no: str
+    customer_name: str
+    current_node_id: int
+    current_stage_code: str
+    status: str
+
+    model_config = {"from_attributes": True}
+
+
 class OrderResponse(BaseModel):
     """Order data returned to clients."""
     id: int
     order_no: str
+    inquiry_no: Optional[str] = None
     customer_name: str
+    project_no: Optional[str] = None
     product_desc: Optional[str] = None
     amount: float
     delivery_date: Optional[datetime] = None
     current_node_id: int
+    current_stage_code: Optional[str] = None
     status: str
     version: int
     created_by: Optional[int] = None
@@ -30,6 +45,7 @@ class OrderResponse(BaseModel):
     approval_action: Optional[str] = None
     approval_at: Optional[datetime] = None
     can_user_approve: bool = False
+    can_edit_files: bool = False
 
     model_config = {"from_attributes": True}
 

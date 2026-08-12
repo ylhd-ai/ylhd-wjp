@@ -113,6 +113,16 @@ class NodeTreeOut(BaseModel):
     nodes: list[NodeTreeNodeOut]
 
 
+class StageAssigneeOut(BaseModel):
+    stage_code: str
+    stage_name: str
+    user_ids: list[int]
+
+
+class StageAssigneeUpdate(BaseModel):
+    user_ids: list[int] = []
+
+
 class AdminUserOut(BaseModel):
     id: int
     wecom_userid: str

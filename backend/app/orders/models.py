@@ -9,11 +9,14 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     order_no = Column(String(32), unique=True, nullable=False, index=True)
+    inquiry_no = Column(String(64), unique=True, nullable=True, index=True)
     customer_name = Column(String(128), nullable=False)
+    project_no = Column(String(64), nullable=True)
     product_desc = Column(Text)
     amount = Column(Float, default=0.0)
     delivery_date = Column(DateTime)
     current_node_id = Column(Integer, nullable=False, default=1)
+    current_stage_code = Column(String(64), nullable=True, index=True)
     status = Column(String(20), default="pending")      # pending/approved/rejected/completed
     version = Column(Integer, default=1)                 # 乐观锁
     created_by = Column(Integer, ForeignKey("users.id"))
@@ -28,6 +31,8 @@ class OrderHistory(Base):
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False, index=True)
     from_node = Column(Integer)
     to_node = Column(Integer)
+    from_stage_code = Column(String(64), nullable=True)
+    to_stage_code = Column(String(64), nullable=True)
     action = Column(String(20), nullable=False)          # submit / approve / reject / skip
     operator_id = Column(Integer, ForeignKey("users.id"))
     comment = Column(Text)
@@ -56,4 +61,55 @@ class NotificationOutbox(Base):
     content = Column(Text)
     status = Column(String(16), default="pending")        # pending / sent / failed
     retry_count = Column(Integer, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class InquiryFile(Base):
+    __tablename__ = "inquiry_files"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    original_name = Column(String(255), nullable=False)
+    uploaded_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    current_version_id = Column(Integer, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class InquiryFileVersion(Base):
+    __tablename__ = "inquiry_file_versions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    file_id = Column(Integer, ForeignKey("inquiry_files.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_no = Column(Integer, nullable=False)
+    relative_path = Column(String(512), nullable=False)
+    content_type = Column(String(128), nullable=True)
+    size_bytes = Column(Integer, nullable=False, default=0)
+    stage_code = Column(String(64), nullable=False)
+    saved_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    save_source = Column(String(32), nullable=False, default="upload")
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class InquiryFileEvent(Base):
+    __tablename__ = "inquiry_file_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_id = Column(Integer, ForeignKey("inquiry_files.id", ondelete="SET NULL"), nullable=True, index=True)
+    event_type = Column(String(32), nullable=False)
+    operator_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    stage_code = Column(String(64), nullable=True)
+    detail = Column(Text, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class OrderArchive(Base):
+    __tablename__ = "order_archives"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    archive_version = Column(Integer, nullable=False)
+    relative_path = Column(String(512), nullable=False)
+    archived_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, server_default=func.now())

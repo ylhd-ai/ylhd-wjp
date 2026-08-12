@@ -4,12 +4,14 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text, update as sa_update
 from sqlalchemy.orm import selectinload
-from app.orders.models import Order, OrderHistory, Approval
+from app.orders.models import Order, OrderHistory, Approval, InquiryFile
 from app.orders.filters import week_cond, month_cond
 from app.auth.models import User, NodeTransition
 from app.workflow.level_models import (
-    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord,
+    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,
 )
+from app.workflow.inquiry_stages import BOM_SUPPLEMENT, PROJECT_FORM_SUPPLEMENT, ERP_ORDER, get_stage
+from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
 from app.dashboard import models as _dashboard_models  # noqa: F401 - registers history mirroring
 from app.workflow.graph import build_workflow, NODES
@@ -22,6 +24,141 @@ def _generate_order_no() -> str:
     """Generate unique order number: PO-YYYYMMDD-XXXX."""
     now = datetime.utcnow()
     return f"PO-{now.strftime('%Y%m%d')}-{now.microsecond:04d}"
+
+
+async def _is_stage_assignee(db: AsyncSession, user: User, stage_code: str) -> bool:
+    if user.role == "admin":
+        return True
+    result = await db.execute(
+        select(OrderStageAssignee.id).where(
+            OrderStageAssignee.stage_code == stage_code,
+            OrderStageAssignee.user_id == user.id,
+        ).limit(1)
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def update_project_no(db: AsyncSession, order: Order, user: User, project_no: str) -> Order:
+    if order.current_stage_code != PROJECT_FORM_SUPPLEMENT:
+        raise ValueError("仅可在补充立项单节点更新立项号")
+    if not await _is_stage_assignee(db, user, PROJECT_FORM_SUPPLEMENT):
+        raise PermissionError("您不是当前资料节点的处理人")
+    project_no = (project_no or "").strip()
+    if not project_no:
+        raise ValueError("立项号不能为空")
+    order.project_no = project_no
+    db.add(OrderHistory(
+        order_id=order.id,
+        from_node=order.current_node_id,
+        to_node=order.current_node_id,
+        from_stage_code=PROJECT_FORM_SUPPLEMENT,
+        to_stage_code=PROJECT_FORM_SUPPLEMENT,
+        action="project_update",
+        operator_id=user.id,
+        comment=f"更新立项号：{project_no}",
+    ))
+    await db.flush()
+    return order
+
+
+async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> Order:
+    stage = get_stage(order.current_stage_code)
+    if stage is None or stage.is_approval:
+        raise ValueError("当前不是可资料流转的节点")
+    if not await _is_stage_assignee(db, user, stage.code):
+        raise PermissionError("您不是当前资料节点的处理人")
+    if stage.project_no_required and not (order.project_no or "").strip():
+        raise ValueError("补充立项单流转前必须填写立项号")
+    next_stage = get_stage(stage.next_code)
+    if next_stage is None:
+        raise ValueError("资料节点未配置下一节点")
+    order.current_stage_code = next_stage.code
+    order.current_node_id = next_stage.parent_node_id
+    order.status = "pending"
+    order.version += 1
+    db.add(OrderHistory(
+        order_id=order.id,
+        from_node=stage.parent_node_id,
+        to_node=next_stage.parent_node_id,
+        from_stage_code=stage.code,
+        to_stage_code=next_stage.code,
+        action="stage_complete",
+        operator_id=user.id,
+        comment=f"{stage.label} -> {next_stage.label}",
+    ))
+    if next_stage.is_approval:
+        first_level = await _get_first_level_of_node(db, next_stage.parent_node_id)
+        if first_level is None:
+            raise ValueError(f"{next_stage.label}尚未配置审批人")
+        if next_stage.code == ERP_ORDER:
+            await inquiry_files.archive_inquiry_folder(db, order, user)
+        await _activate_order_level(db, order, first_level)
+    await db.flush()
+    return order
+
+
+def can_delete_inquiry_file(file: InquiryFile, user: User) -> bool:
+    return file.deleted_at is None and file.uploaded_by == user.id
+
+
+async def create_inquiry(
+    db: AsyncSession, inquiry_no: str, customer_name: str, uploads: list, user: User
+) -> Order:
+    """Create an inquiry and place it at the first material update stage."""
+    if not user.can_create_orders:
+        raise ValueError("没有询案发起权限")
+    inquiry_no = (inquiry_no or "").strip()
+    customer_name = (customer_name or "").strip()
+    if not inquiry_no:
+        raise ValueError("询案号不能为空")
+    if not customer_name:
+        raise ValueError("客户名称不能为空")
+    if not uploads:
+        raise ValueError("至少上传一个附件")
+    if await db.scalar(select(Order.id).where(Order.inquiry_no == inquiry_no).limit(1)):
+        raise ValueError("询案号已存在")
+    order = Order(
+        order_no=_generate_order_no(),
+        inquiry_no=inquiry_no,
+        customer_name=customer_name,
+        current_node_id=1,
+        current_stage_code=BOM_SUPPLEMENT,
+        status="pending",
+        created_by=user.id,
+    )
+    db.add(order)
+    await db.flush()
+    for upload in uploads:
+        await inquiry_files.store_uploaded_file(db, order, upload, user)
+    db.add(OrderHistory(
+        order_id=order.id,
+        from_node=0,
+        to_node=1,
+        from_stage_code="inquiry_start",
+        to_stage_code=BOM_SUPPLEMENT,
+        action="submit",
+        operator_id=user.id,
+        comment="询案发起",
+    ))
+    await db.flush()
+    return order
+
+
+async def can_edit_inquiry_files(db: AsyncSession, order: Order, user: User) -> bool:
+    stage = get_stage(order.current_stage_code)
+    if stage is None or order.status == "completed":
+        return False
+    if user.role == "admin":
+        return True
+    if stage.is_approval:
+        return await can_approve(db, user, order)
+    return await _is_stage_assignee(db, user, stage.code)
+
+
+async def can_handle_current_inquiry_stage(db: AsyncSession, order: Order, user: User) -> bool:
+    """Whether a user is the configured handler of the current material stage."""
+    stage = get_stage(order.current_stage_code)
+    return bool(stage and not stage.is_approval and await _is_stage_assignee(db, user, stage.code))
 
 
 # 鈹€鈹€ User isolation helpers 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
@@ -879,6 +1016,40 @@ async def _handle_level_approve(
         return order
 
     # All levels of this node complete -> move to next node
+    inquiry_stage = get_stage(order.current_stage_code)
+    if inquiry_stage is not None and inquiry_stage.is_approval:
+        next_stage = get_stage(inquiry_stage.next_code)
+        old_node = order.current_node_id
+        ocl.level_status = "approved"
+        order.version += 1
+        if next_stage is None:
+            order.status = "completed"
+            order.current_node_id = 0
+            order.current_stage_code = None
+            db.add(OrderHistory(
+                order_id=order.id, from_node=old_node, to_node=0,
+                from_stage_code=inquiry_stage.code, to_stage_code=None,
+                action="approve", operator_id=user.id, comment=comment or "询案流程完成",
+            ))
+            await db.delete(ocl)
+            return order
+        order.current_node_id = next_stage.parent_node_id
+        order.current_stage_code = next_stage.code
+        order.status = "pending"
+        db.add(OrderHistory(
+            order_id=order.id, from_node=old_node, to_node=next_stage.parent_node_id,
+            from_stage_code=inquiry_stage.code, to_stage_code=next_stage.code,
+            action="approve", operator_id=user.id,
+            comment=comment or f"{inquiry_stage.label} -> {next_stage.label}",
+        ))
+        await db.delete(ocl)
+        if next_stage.is_approval:
+            first_of_next = await _get_first_level_of_node(db, next_stage.parent_node_id)
+            if first_of_next is None:
+                raise ValueError(f"{next_stage.label}尚未配置审批人")
+            await _activate_order_level(db, order, first_of_next)
+        return order
+
     allowed = await _get_allowed_transitions(db, order.current_node_id)
     is_final = (len(allowed) == 0) or (order.current_node_id == max(NODES.keys()))
     if is_final:

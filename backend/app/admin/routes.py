@@ -7,13 +7,47 @@ from app.auth.middleware import require_admin
 from app.auth.models import User, NodeTransition
 from app.auth.routes import hash_password
 from app.workflow.level_models import (
-    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord,
+    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,
 )
+from app.workflow.inquiry_stages import STAGES
 from app.workflow.graph import NODES
 from app.admin import schemas
 from app.orders import service as order_service
 
 router = APIRouter(prefix="/api/admin", tags=["管理后台"])
+
+
+@router.get("/config/stage-assignees", response_model=list[schemas.StageAssigneeOut])
+async def list_stage_assignees(
+    db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin),
+):
+    material_stages = [stage for stage in STAGES if not stage.is_approval]
+    result = await db.execute(select(OrderStageAssignee))
+    assignments: dict[str, list[int]] = {}
+    for row in result.scalars():
+        assignments.setdefault(row.stage_code, []).append(row.user_id)
+    return [schemas.StageAssigneeOut(
+        stage_code=stage.code, stage_name=stage.label, user_ids=assignments.get(stage.code, [])
+    ) for stage in material_stages]
+
+
+@router.put("/config/stage-assignees/{stage_code}", response_model=schemas.StageAssigneeOut)
+async def update_stage_assignees(
+    stage_code: str, body: schemas.StageAssigneeUpdate,
+    db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin),
+):
+    stage = next((item for item in STAGES if item.code == stage_code and not item.is_approval), None)
+    if stage is None:
+        raise HTTPException(status_code=404, detail="资料节点不存在")
+    user_ids = sorted(set(body.user_ids))
+    if not user_ids:
+        raise HTTPException(status_code=409, detail="资料节点至少需要一名处理人")
+    count = await db.scalar(select(func.count(User.id)).where(User.id.in_(user_ids), User.is_active == True))
+    if count != len(user_ids):
+        raise HTTPException(status_code=409, detail="包含不存在或已禁用的用户")
+    await db.execute(delete(OrderStageAssignee).where(OrderStageAssignee.stage_code == stage_code))
+    db.add_all([OrderStageAssignee(stage_code=stage_code, user_id=user_id) for user_id in user_ids])
+    return schemas.StageAssigneeOut(stage_code=stage.code, stage_name=stage.label, user_ids=user_ids)
 
 
 # ── User Management ────────────────────────────────────────

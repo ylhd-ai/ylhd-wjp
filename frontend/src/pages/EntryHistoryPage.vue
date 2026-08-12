@@ -1,11 +1,11 @@
 <template>
-  <n-card title="录入历史" class="page-card">
+  <n-card title="询案发起历史" class="page-card">
     <n-space vertical size="large">
       <n-space align="center" wrap>
         <n-input
           v-model:value="search"
           clearable
-          placeholder="搜索订单号或客户名称"
+          placeholder="搜索询案号或客户名称"
           style="width: 240px"
           @keyup.enter="updateHistoryContext({ page: 1 })"
         />
@@ -74,7 +74,7 @@ const statusType = { pending: 'warning', approved: 'info', rejected: 'error', co
 
 const columns = [
   {
-    title: '订单号',
+    title: '询案号',
     key: 'order_no',
     width: 180,
     render(row) {
@@ -82,7 +82,6 @@ const columns = [
     },
   },
   { title: '客户名称', key: 'customer_name', minWidth: 140 },
-  { title: '金额', key: 'amount', width: 120, render: row => `¥${Number(row.amount || 0).toLocaleString()}` },
   { title: '录入人', key: 'creator_name', width: 110, render: row => row.creator_name || '-' },
   {
     title: '当前节点',
@@ -153,7 +152,7 @@ async function fetchData() {
     total.value = response.data.total || 0
     pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
   } catch (error) {
-    errorMessage.value = error.response?.data?.detail || '录入历史加载失败，请稍后重试'
+    errorMessage.value = error.response?.data?.detail || '询案发起历史加载失败，请稍后重试'
   } finally {
     loading.value = false
   }

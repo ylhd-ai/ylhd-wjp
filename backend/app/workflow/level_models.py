@@ -105,3 +105,17 @@ class LevelApprovalRecord(Base):
     action = Column(String(20), nullable=False)  # approve | reject
     comment = Column(Text)
     created_at = Column(DateTime, server_default=func.now(), index=True)
+
+
+class OrderStageAssignee(Base):
+    """Administrator-configured processors for a material update stage."""
+    __tablename__ = "order_stage_assignees"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    stage_code = Column(String(64), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("stage_code", "user_id", name="uq_stage_assignee"),
+    )

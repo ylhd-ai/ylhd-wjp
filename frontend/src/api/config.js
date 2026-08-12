@@ -12,6 +12,10 @@ export function resetAdminUserPassword(id, password) {
   return api.put('/admin/users/' + id + '/password', { password })
 }
 export function syncUsers() { return api.post('/admin/users/sync') }
+export function getStageAssignees() { return api.get('/admin/config/stage-assignees') }
+export function updateStageAssignees(stageCode, userIds) {
+  return api.put(`/admin/config/stage-assignees/${stageCode}`, { user_ids: userIds })
+}
 
 // Multi-level approval (Phase 3 + Phase 4.2 versioning)
 export function getNodeTree(includeHistory = false) {

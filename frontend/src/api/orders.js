@@ -25,6 +25,20 @@ export function getApprovalNodeDetail(id, nodeId) {
 export function createOrder(data) {
   return api.post('/orders', data)
 }
+export function createInquiry(data) {
+  return api.post('/orders/inquiries', data, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+export function listInquiryFiles(id) { return api.get(`/orders/${id}/files`) }
+export function uploadInquiryFiles(id, data) {
+  return api.post(`/orders/${id}/files`, data, { headers: { 'Content-Type': 'multipart/form-data' } })
+}
+export function deleteInquiryFile(id, fileId) { return api.delete(`/orders/${id}/files/${fileId}`) }
+export function downloadInquiryFile(id, fileId) { return api.get(`/orders/${id}/files/${fileId}/download`, { responseType: 'blob' }) }
+export function completeInquiryStage(id) { return api.post(`/orders/${id}/complete-stage`) }
+export function updateProjectNo(id, projectNo) { return api.put(`/orders/${id}/project-no`, { project_no: projectNo }) }
+export function getInquiryEditorConfig(id, fileId) { return api.get(`/orders/${id}/files/${fileId}/editor-config`) }
 export function approveOrder(id, data) {
   return api.post(`/orders/${id}/approve`, data)
 }

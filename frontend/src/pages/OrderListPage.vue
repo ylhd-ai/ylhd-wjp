@@ -5,7 +5,7 @@
         <n-tag type="info" closable @close="clearFilter">{{ activeFilter.label }}</n-tag>
       </n-space>
       <n-space>
-        <n-input v-model:value="search" placeholder="搜索订单号/客户..." clearable style="width:240px" @input="updateListContext({ search: search, page: 1 })" />
+        <n-input v-model:value="search" placeholder="搜索询案号/客户..." clearable style="width:240px" @input="updateListContext({ search: search, page: 1 })" />
         <n-select v-model:value="nodeFilter" :options="nodeOpts" placeholder="筛选节点" clearable style="width:180px" @update:value="updateListContext({ node: nodeFilter, page: 1 })" />
       </n-space>
       <OrderTable :columns="columns" :data="orders" :pagination="pagination" :loading="loading"
@@ -43,9 +43,8 @@ const activeFilter = computed(() => {
 })
 
 const columns = [
-  { title: '订单号', key: 'order_no', width: 180 },
+  { title: '询案号', key: 'inquiry_no', width: 180, render(r) { return r.inquiry_no || r.order_no } },
   { title: '客户', key: 'customer_name', width: 140 },
-  { title: '金额', key: 'amount', width: 120, render(r) { return (r.amount || 0).toLocaleString() } },
   { title: '当前节点', key: 'current_node_id', width: 120, render(r) { const label = r.current_node_id ? (nodeLabels[r.current_node_id] || r.current_node_id) : '-'; return h(NTag, { type: 'info', size: 'small' }, { default: () => label }) } },
   { title: '创建时间', key: 'created_at', width: 170, render(r) { return formatDateTime(r.created_at) } },
   { title: '操作', key: 'actions', width: 80, render(r) { return h(NButton, { size: 'small', onClick: () => openDetail(r.id) }, { default: () => '详情' }) } }

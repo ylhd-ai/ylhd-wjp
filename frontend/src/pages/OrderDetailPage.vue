@@ -1,17 +1,42 @@
 <template>
-  <n-card class="page-card" :title="'订单 #' + (order?.order_no || id)">
+  <n-card class="page-card" :title="'询案 #' + (order?.inquiry_no || order?.order_no || id)">
     <template #header-extra>
       <n-button quaternary size="small" @click="goBack">返回</n-button>
     </template>
     <n-spin :show="loading">
       <n-descriptions v-if="order" bordered :column="2">
-        <n-descriptions-item label="订单编号">{{ order.order_no }}</n-descriptions-item>
+        <n-descriptions-item label="询案号">{{ order.inquiry_no || order.order_no }}</n-descriptions-item>
         <n-descriptions-item label="客户">{{ order.customer_name }}</n-descriptions-item>
-        <n-descriptions-item label="产品">{{ order.product_desc || '-' }}</n-descriptions-item>
-        <n-descriptions-item label="金额">{{ (order.amount || 0).toLocaleString() }}</n-descriptions-item>
+        <n-descriptions-item label="立项号">
+          <n-space v-if="canEditProject" align="center">
+            <n-input v-model:value="projectNo" placeholder="请输入立项号" size="small" />
+            <n-button size="small" type="primary" @click="saveProjectNo">保存</n-button>
+          </n-space>
+          <span v-else>{{ order.project_no || '未填写' }}</span>
+        </n-descriptions-item>
         <n-descriptions-item label="当前节点">{{ currentNodeName }}</n-descriptions-item>
         <n-descriptions-item label="状态"><n-tag :type="statusType">{{ statusText }}</n-tag></n-descriptions-item>
       </n-descriptions>
+
+      <n-divider />
+      <n-h4>附件</n-h4>
+      <n-space vertical>
+        <input v-if="canEditFiles" type="file" multiple accept=".xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" />
+        <n-list bordered v-if="files.length">
+          <n-list-item v-for="file in files" :key="file.id">
+            <n-space justify="space-between" align="center">
+              <span>{{ file.original_name }} · v{{ file.current_version }}</span>
+              <n-space>
+                <n-button size="tiny" text @click="downloadFile(file)">下载</n-button>
+                <n-button v-if="file.is_excel && file.can_edit" size="tiny" type="primary" text @click="editExcel(file)">在线编辑</n-button>
+                <n-button v-if="file.can_delete" size="tiny" type="error" secondary @click="removeFile(file.id)">删除</n-button>
+              </n-space>
+            </n-space>
+          </n-list-item>
+        </n-list>
+        <n-empty v-else description="暂无附件" />
+        <n-button v-if="canEditFiles && !canApprove" type="primary" :loading="submitting" @click="completeStage">资料完成并流转</n-button>
+      </n-space>
 
       <template v-if="flow?.nodes?.length">
         <n-divider />
@@ -106,6 +131,11 @@
         </n-space>
       </n-card>
     </n-modal>
+    <n-modal v-model:show="showExcelEditor" :mask-closable="false" style="width:92vw">
+      <n-card :title="editingFile?.original_name || '在线编辑Excel'" closable @close="showExcelEditor = false">
+        <InquiryExcelEditor v-if="showExcelEditor && editingFile" :order-id="props.id" :file-id="editingFile.id" />
+      </n-card>
+    </n-modal>
   </n-card>
 </template>
 
@@ -180,11 +210,12 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NCollapse, NCollapseItem,
-  NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, NModal, NRadioGroup, NRadio, NText, useMessage,
+  NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, NModal, NRadioGroup, NRadio, NText, NList, NListItem, useMessage,
 } from 'naive-ui'
 import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
-import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets } from '../api/orders'
+import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
+import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets, listInquiryFiles, uploadInquiryFiles, deleteInquiryFile, downloadInquiryFile, completeInquiryStage, updateProjectNo } from '../api/orders'
 import { nodeLabels } from '../utils/constants'
 import { formatDateTime } from '../utils/time'
 import { useUserStore } from '../stores/user'
@@ -213,12 +244,25 @@ const selectedTarget = ref(null)
 const showRejectDialog = ref(false)
 const rejectTarget = ref('prev_node')
 const rejectComment = ref('')
+const files = ref([])
+const projectNo = ref('')
+const showExcelEditor = ref(false)
+const editingFile = ref(null)
+const stageLabels = {
+  inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
+  drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', customer_order: '客户下单',
+  project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
+  erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
+  shipment_request: '出货申请', shipment_finance_review: '出货财务复核',
+}
 
 const canApprove = computed(() => order.value?.can_user_approve ?? false)
 const isFinalNode = computed(() => order.value?.current_node_id === 6 || targets.value.length === 0)
 const selectedNode = computed(() => flow.value?.nodes?.find(node => node.node_id === selectedNodeId.value) || null)
 const currentNodeLevels = computed(() => currentNodeDetail.value?.levels || [])
-const currentNodeName = computed(() => order.value?.current_node_id ? (nodeLabels[order.value.current_node_id] || '节点' + order.value.current_node_id) : '-')
+const currentNodeName = computed(() => stageLabels[order.value?.current_stage_code] || (order.value?.current_node_id ? (nodeLabels[order.value.current_node_id] || '节点' + order.value.current_node_id) : '-'))
+const canEditFiles = computed(() => order.value?.can_edit_files ?? false)
+const canEditProject = computed(() => order.value?.current_stage_code === 'project_form_supplement' && canEditFiles.value)
 const historyTimeline = computed(() => buildHistoryTimeline(history.value))
 const rejectedHistoryCount = computed(() => history.value.filter(item => item.action === 'reject').length)
 const targetOptions = computed(() => targets.value.map(id => ({ label: nodeLabels[id] || '节点' + id, value: id })))
@@ -281,16 +325,19 @@ async function selectApprovalNode(node) {
 async function load() {
   loading.value = true
   try {
-    const [orderResponse, historyResponse, levelResponse, flowResponse] = await Promise.all([
+    const [orderResponse, historyResponse, levelResponse, flowResponse, filesResponse] = await Promise.all([
       getOrder(props.id),
       getOrderHistory(props.id),
       getOrderLevel(props.id).catch(() => ({ data: null })),
       getApprovalFlow(props.id),
+      listInquiryFiles(props.id).catch(() => ({ data: [] })),
     ])
     order.value = orderResponse.data
     history.value = historyResponse.data
     levelInfo.value = levelResponse.data
     flow.value = flowResponse.data
+    files.value = filesResponse.data
+    projectNo.value = order.value.project_no || ''
     selectedNodeDetail.value = null
     currentNodeDetail.value = null
     selectedNodeId.value = defaultApprovalDetailNode(flow.value?.nodes, userStore.role)
@@ -304,6 +351,59 @@ async function load() {
   } catch (error) {
     message.error(error.response?.data?.detail || '加载失败')
   } finally { loading.value = false }
+}
+
+async function downloadFile(file) {
+  try {
+    const response = await downloadInquiryFile(props.id, file.id)
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.original_name
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (error) { message.error(error.response?.data?.detail || '附件下载失败') }
+}
+
+function editExcel(file) {
+  editingFile.value = file
+  showExcelEditor.value = true
+}
+
+async function uploadFiles(event) {
+  const selected = [...(event.target.files || [])]
+  if (!selected.length) return
+  const data = new FormData()
+  selected.forEach(file => data.append('files', file))
+  try {
+    await uploadInquiryFiles(props.id, data)
+    message.success('附件已上传')
+    await load()
+  } catch (error) { message.error(error.response?.data?.detail || '附件上传失败') }
+}
+
+async function removeFile(fileId) {
+  try {
+    await deleteInquiryFile(props.id, fileId)
+    message.success('附件已删除')
+    await load()
+  } catch (error) { message.error(error.response?.data?.detail || '附件删除失败') }
+}
+
+async function saveProjectNo() {
+  try {
+    await updateProjectNo(props.id, projectNo.value)
+    message.success('立项号已保存')
+    await load()
+  } catch (error) { message.error(error.response?.data?.detail || '立项号保存失败') }
+}
+
+async function completeStage() {
+  try {
+    await completeInquiryStage(props.id)
+    message.success('资料已流转')
+    await load()
+  } catch (error) { message.error(error.response?.data?.detail || '资料流转失败') }
 }
 
 async function prepareApprove() {

@@ -1,5 +1,17 @@
 <template>
   <n-space vertical size="large">
+    <n-card title="资料流转节点处理人" class="page-card">
+      <n-alert type="info" :show-icon="false" style="margin-bottom:12px">
+        当前资料节点的处理人可上传、在线编辑并完成流转；原上传人可删除自己的附件。
+      </n-alert>
+      <n-space vertical>
+        <n-space v-for="stage in stageAssignees" :key="stage.stage_code" align="center" justify="space-between">
+          <n-text style="width:160px">{{ stage.stage_name }}</n-text>
+          <n-select v-model:value="stage.user_ids" :options="userOptions" multiple filterable style="width:440px" />
+          <n-button type="primary" size="small" @click="saveStageAssignees(stage)">保存</n-button>
+        </n-space>
+      </n-space>
+    </n-card>
     <NodeTransitionsEditor :nodes="nodes" :transitions="transitions" @save="saveTransitions" />
     <n-card title="当前规则总览（矩阵视图）" class="page-card">
       <n-data-table :columns="matrixCols" :data="matrixData" :bordered="true" size="small" :pagination="false" />
@@ -237,7 +249,7 @@ import {
 import NodeTransitionsEditor from '../components/NodeTransitionsEditor.vue'
 import {
   getTransitions, addTransition, deleteTransition,
-  getNodeTree, editNode, getLevelHistory, revertLevel, getNodeHistory, revertNode,
+  getNodeTree, editNode, getLevelHistory, revertLevel, getNodeHistory, revertNode, getStageAssignees, updateStageAssignees,
 } from '../api/config'
 import api from '../api/index'
 
@@ -245,6 +257,7 @@ const message = useMessage()
 const dialog = useDialog()
 const nodeLabels = { 1: '客户下单', 2: '下ERP订单', 3: '订单评审', 4: '采购订单申请', 5: '出货申请', 6: '出货财务复核' }
 const nodes = [1,2,3,4,5,6].map(i => ({ id: i, label: nodeLabels[i] }))
+const stageAssignees = ref([])
 
 // --- Transitions ---
 const transitions = ref([])
@@ -526,10 +539,20 @@ const userNameMap = computed(() => {
 async function loadUsers() {
   try { const r = await api.get('/admin/users'); userList.value = r.data } catch {}
 }
+async function loadStageAssignees() {
+  try { const r = await getStageAssignees(); stageAssignees.value = r.data } catch { message.error('资料节点处理人加载失败') }
+}
+async function saveStageAssignees(stage) {
+  try {
+    await updateStageAssignees(stage.stage_code, stage.user_ids)
+    message.success(`${stage.stage_name}处理人已保存`)
+  } catch (e) { message.error(e.response?.data?.detail || '保存失败') }
+}
 
 onMounted(() => {
   loadTransitions()
   loadUsers()
+  loadStageAssignees()
   loadNodeTree()
 })
 </script>

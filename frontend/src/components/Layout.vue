@@ -45,9 +45,9 @@ export function buildMenuOptions(store) {
     { label: '数据全览', key: '/dashboard' },
     { label: '订单管理', key: '/orders' },
   ]
-  if (canCreateOrders) items.push({ label: '订单录入', key: '/orders/create' })
+  if (canCreateOrders) items.push({ label: '询案发起', key: '/orders/create' })
   if (!isAdmin && (role === 'viewer' || canCreateOrders)) {
-    items.push({ label: '录入历史', key: '/orders/entry-history' })
+    items.push({ label: '询案发起历史', key: '/orders/entry-history' })
   }
   if (isAdmin) {
     items.push({ label: '用户管理', key: '/users' })
@@ -81,8 +81,8 @@ const roleLabel = computed(() => ({ admin: '管理员', approver: '审批人', v
 const pageTitle = computed(() => ({
   '/dashboard': '数据全览',
   '/orders': '订单管理',
-  '/orders/create': '订单录入',
-  '/orders/entry-history': '录入历史',
+  '/orders/create': '询案发起',
+  '/orders/entry-history': '询案发起历史',
   '/approval': '我的审批',
   '/approval-history': '审批历史',
   '/users': '用户管理',

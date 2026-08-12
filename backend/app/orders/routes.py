@@ -1,13 +1,16 @@
 """Order management API routes with role-based access control."""
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, desc
+from fastapi.responses import FileResponse
 from app.db.session import get_db
 from app.auth.models import User
 from app.auth.middleware import get_current_user, require_admin, require_approver
 from app.orders import schemas, service
-from app.orders.models import Order, Approval
+from app.orders.models import InquiryFile, InquiryFileVersion, Order, Approval
+from app.orders import files as inquiry_files
+from app.orders import onlyoffice
 
 router = APIRouter(prefix="/api/orders", tags=["订单管理"])
 
@@ -32,6 +35,7 @@ async def _get_order_detail_access(
             order.current_node_id in approver_nodes
             or order.created_by == current_user.id
             or has_approved
+            or await service.can_handle_current_inquiry_stage(db, order, current_user)
         )
         if not can_see:
             raise HTTPException(status_code=404, detail="订单不存在")
@@ -49,6 +53,23 @@ async def create_order(
         return await service.create_order(db, body.model_dump(), current_user)
     except ValueError as exc:
         status_code = 403 if "录入权限" in str(exc) else 409
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+
+@router.post("/inquiries", response_model=schemas.OrderResponse)
+async def create_inquiry(
+    customer_name: str = Form(...),
+    inquiry_no: str = Form(...),
+    files: list[UploadFile] = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        order = await service.create_inquiry(db, inquiry_no, customer_name, files, current_user)
+        await db.refresh(order)
+        return order
+    except ValueError as exc:
+        status_code = 403 if "权限" in str(exc) else 409
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
 
@@ -124,6 +145,7 @@ async def get_order(
 
     resp = schemas.OrderResponse.model_validate(order)
     resp.can_user_approve = await service.can_approve(db, current_user, order)
+    resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
     return resp
 
 
@@ -239,6 +261,167 @@ async def my_approval_records(
     records, total = await service.get_my_approval_history(
         db, current_user, page=page, page_size=page_size
     )
+
+
+async def _get_attachment(db: AsyncSession, order_id: int, file_id: int) -> InquiryFile:
+    attachment = await db.scalar(
+        select(InquiryFile).where(InquiryFile.id == file_id, InquiryFile.order_id == order_id)
+    )
+    if attachment is None or attachment.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="附件不存在")
+    return attachment
+
+
+@router.get("/{order_id}/files")
+async def list_inquiry_files(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_order_detail_access(db, order_id, current_user)
+    files = (await db.execute(
+        select(InquiryFile).where(InquiryFile.order_id == order_id, InquiryFile.deleted_at.is_(None)).order_by(InquiryFile.id)
+    )).scalars().all()
+    items = []
+    for attachment in files:
+        version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
+        items.append({
+            "id": attachment.id,
+            "original_name": attachment.original_name,
+            "uploaded_by": attachment.uploaded_by,
+            "current_version": version.version_no if version else 0,
+            "size_bytes": version.size_bytes if version else 0,
+            "can_delete": service.can_delete_inquiry_file(attachment, current_user),
+            "can_edit": await service.can_edit_inquiry_files(db, await service.get_order(db, order_id), current_user),
+            "is_excel": attachment.original_name.lower().endswith(".xlsx"),
+        })
+    return items
+
+
+@router.post("/{order_id}/files")
+async def upload_inquiry_files(
+    order_id: int,
+    files: list[UploadFile] = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if not await service.can_edit_inquiry_files(db, order, current_user):
+        raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
+    try:
+        attachments = [await inquiry_files.store_uploaded_file(db, order, upload, current_user) for upload in files]
+        return {"ids": [attachment.id for attachment in attachments]}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/{order_id}/files/{file_id}/download")
+async def download_inquiry_file(
+    order_id: int,
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    attachment = await _get_attachment(db, order_id, file_id)
+    version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="附件版本不存在")
+    path = inquiry_files.resolve_version_path(order, version)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="附件文件不存在")
+    return FileResponse(path, filename=attachment.original_name, media_type=version.content_type or "application/octet-stream")
+
+
+@router.get("/{order_id}/files/{file_id}/office-download")
+async def office_download(order_id: int, file_id: int, token: str, db: AsyncSession = Depends(get_db)):
+    claims = onlyoffice.verify_token(token)
+    if claims.get("kind") != "office_file" or claims.get("order_id") != order_id or claims.get("file_id") != file_id:
+        raise HTTPException(status_code=403, detail="在线文档访问被拒绝")
+    order = await service.get_order(db, order_id)
+    attachment = await _get_attachment(db, order_id, file_id)
+    version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    if order is None or version is None:
+        raise HTTPException(status_code=404, detail="在线文档不存在")
+    return FileResponse(inquiry_files.resolve_version_path(order, version), filename=attachment.original_name)
+
+
+@router.get("/{order_id}/files/{file_id}/editor-config")
+async def inquiry_editor_config(
+    order_id: int, file_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if not await service.can_edit_inquiry_files(db, order, current_user):
+        raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
+    attachment = await _get_attachment(db, order_id, file_id)
+    if not attachment.original_name.lower().endswith(".xlsx"):
+        raise HTTPException(status_code=409, detail="仅支持在线编辑xlsx文件")
+    version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    return onlyoffice.build_editor_config(order, attachment, version, current_user)
+
+
+@router.post("/files/{file_id}/onlyoffice/callback")
+async def onlyoffice_callback(file_id: int, payload: dict, token: str, db: AsyncSession = Depends(get_db)):
+    claims = onlyoffice.verify_token(token)
+    if claims.get("kind") != "office_callback" or claims.get("file_id") != file_id:
+        raise HTTPException(status_code=403, detail="在线文档回调被拒绝")
+    order = await service.get_order(db, claims["order_id"])
+    actor = await db.get(User, claims["user_id"])
+    if order is None or actor is None:
+        raise HTTPException(status_code=404, detail="在线文档上下文不存在")
+    attachment = await _get_attachment(db, order.id, file_id)
+    return await onlyoffice.save_callback(db, order, attachment, actor, payload)
+
+
+@router.delete("/{order_id}/files/{file_id}")
+async def delete_inquiry_file(
+    order_id: int,
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_order_detail_access(db, order_id, current_user)
+    attachment = await _get_attachment(db, order_id, file_id)
+    if not service.can_delete_inquiry_file(attachment, current_user):
+        raise HTTPException(status_code=403, detail="仅原上传人可删除附件")
+    from datetime import datetime
+    attachment.deleted_at = datetime.utcnow()
+    return {"message": "附件已删除"}
+
+
+@router.post("/{order_id}/complete-stage", response_model=schemas.OrderResponse)
+async def complete_inquiry_stage(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    try:
+        updated = await service.complete_inquiry_stage(db, order, current_user)
+        await db.refresh(updated)
+        return updated
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.put("/{order_id}/project-no", response_model=schemas.OrderResponse)
+async def update_project_no(
+    order_id: int,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    try:
+        updated = await service.update_project_no(db, order, current_user, str(body.get("project_no", "")))
+        await db.refresh(updated)
+        return updated
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return schemas.ApprovalHistoryResponse(
         items=[schemas.ApprovalRecord.model_validate(record) for record in records],
         total=total,

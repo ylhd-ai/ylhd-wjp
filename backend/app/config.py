@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     timeout_max_reminders: int = 5
     timeout_escalation_after: int = 3
 
+    # Inquiry file lifecycle
+    inquiry_staging_root: str = "E:/数据文件/询案暂存"
+    inquiry_archive_root: str = "E:/最终的共享文件"
+    inquiry_max_file_bytes: int = 20 * 1024 * 1024
+    inquiry_max_files: int = 10
+
+    # OnlyOffice Document Server
+    onlyoffice_url: str = "http://localhost/onlyoffice"
+    onlyoffice_internal_url: str = "http://onlyoffice"
+    onlyoffice_jwt_secret: str = "onlyoffice-change-me"
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
