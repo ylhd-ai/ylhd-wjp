@@ -15,13 +15,13 @@ def _node_label(node_id: int) -> str:
     return labels.get(node_id, f"节点 {node_id}")
 
 
-def approval_notice(order_no: str, node_id: int, customer: str,
+def approval_notice(inquiry_no: str | None, order_id: int, node_id: int, customer: str,
                      amount: float, wait_minutes: int = 0) -> dict:
     """Build the textcard fields for an initial approval notice."""
     settings = get_settings()
     node_label = _node_label(node_id)
     return {
-        "title": f"[待审批] 订单 #{order_no}",
+        "title": f"[待审批] 询案 {inquiry_no or '暂无询案号'}",
         "description": (
             f'<div class="normal">'
             f"节点: {node_id} {node_label}<br>"
@@ -30,18 +30,18 @@ def approval_notice(order_no: str, node_id: int, customer: str,
             f"已等待: {wait_minutes} 分钟"
             f"</div>"
         ),
-        "url": f"{settings.app_base_url}/orders/{order_no}",
+        "url": f"{settings.app_base_url}/orders/{order_id}",
         "btntxt": "立即审批",
     }
 
 
-def timeout_reminder(order_no: str, node_id: int,
+def timeout_reminder(inquiry_no: str | None, order_id: int, node_id: int,
                       wait_minutes: int, reminder_count: int) -> dict:
     """Build the textcard fields for a timeout reminder."""
     settings = get_settings()
     node_label = _node_label(node_id)
     return {
-        "title": f"[超时提醒] 订单 #{order_no}",
+        "title": f"[超时提醒] 询案 {inquiry_no or '暂无询案号'}",
         "description": (
             f'<div class="highlight">'
             f"节点: {node_id} {node_label}<br>"
@@ -49,6 +49,6 @@ def timeout_reminder(order_no: str, node_id: int,
             f"请尽快处理 (第 {reminder_count} 次提醒)"
             f"</div>"
         ),
-        "url": f"{settings.app_base_url}/orders/{order_no}",
+        "url": f"{settings.app_base_url}/orders/{order_id}",
         "btntxt": "立即审批",
     }

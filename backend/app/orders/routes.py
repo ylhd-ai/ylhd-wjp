@@ -155,6 +155,7 @@ async def get_order(
     resp = schemas.OrderResponse.model_validate(order)
     resp.can_user_approve = await service.can_approve(db, current_user, order)
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
+    resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)
     return resp
 
 
@@ -272,6 +273,25 @@ async def my_approval_records(
     )
     return schemas.ApprovalHistoryResponse(
         items=[schemas.ApprovalRecord.model_validate(record) for record in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/transitions/my", response_model=schemas.TransitionHistoryResponse)
+async def my_transition_records(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the current user's own material-stage transition records."""
+    records, total = await service.get_my_transition_history(
+        db, current_user, page=page, page_size=page_size
+    )
+    return schemas.TransitionHistoryResponse(
+        items=[schemas.TransitionRecord.model_validate(record) for record in records],
         total=total,
         page=page,
         page_size=page_size,
@@ -443,6 +463,24 @@ async def complete_inquiry_stage(
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
         updated = await service.complete_inquiry_stage(db, order, current_user)
+        await db.refresh(updated)
+        return updated
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/{order_id}/reject-stage", response_model=schemas.OrderResponse)
+async def reject_inquiry_stage(
+    order_id: int,
+    body: schemas.MaterialRejectRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    try:
+        updated = await service.reject_inquiry_stage(db, order, current_user, body.comment)
         await db.refresh(updated)
         return updated
     except PermissionError as exc:

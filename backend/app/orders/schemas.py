@@ -14,7 +14,6 @@ class OrderCreate(BaseModel):
 
 class InquiryCreateResponse(BaseModel):
     id: int
-    order_no: str
     inquiry_no: str
     customer_name: str
     current_node_id: int
@@ -27,7 +26,6 @@ class InquiryCreateResponse(BaseModel):
 class OrderResponse(BaseModel):
     """Order data returned to clients."""
     id: int
-    order_no: str
     inquiry_no: Optional[str] = None
     customer_name: str
     project_no: Optional[str] = None
@@ -46,6 +44,7 @@ class OrderResponse(BaseModel):
     approval_at: Optional[datetime] = None
     can_user_approve: bool = False
     can_edit_files: bool = False
+    can_reject_stage: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -81,6 +80,10 @@ class ApprovalRequest(BaseModel):
     )
 
 
+class MaterialRejectRequest(BaseModel):
+    comment: str = Field(..., min_length=1, max_length=2000)
+
+
 class OrderLevelInfo(BaseModel):
     """Current level info for an order (None for legacy orders)."""
     order_id: int
@@ -102,7 +105,8 @@ class ApprovalRecord(BaseModel):
     """Single approval record with order summary."""
     id: int
     order_id: int
-    order_no: str
+    project_no: Optional[str] = None
+    inquiry_no: Optional[str] = None
     customer_name: str
     amount: float
     node_id: int
@@ -125,12 +129,32 @@ class ApprovalHistoryResponse(BaseModel):
     page_size: int
 
 
+class TransitionRecord(BaseModel):
+    """A current user's material-stage completion or rejection."""
+    id: int
+    order_id: int
+    project_no: Optional[str] = None
+    inquiry_no: Optional[str] = None
+    customer_name: str
+    stage_name: str
+    operator_name: Optional[str] = None
+    action: str
+    comment: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class TransitionHistoryResponse(BaseModel):
+    items: list[TransitionRecord]
+    total: int
+    page: int
+    page_size: int
+
+
 class WorkflowTaskResponse(BaseModel):
     """A task that needs either approval or material handling."""
     id: str
     task_type: str
     order_id: int
-    order_no: str
     inquiry_no: Optional[str] = None
     customer_name: str
     current_node_id: int

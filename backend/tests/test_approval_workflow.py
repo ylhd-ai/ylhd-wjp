@@ -31,7 +31,7 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
     async def test_workflow_and_notifications_use_current_business_node_labels(self):
         self.assertEqual("客户下单", NODES[1]["label"])
         self.assertEqual("出货财务复核", NODES[6]["label"])
-        notice = approval_notice("TEST-001", 6, "客户", 1)
+        notice = approval_notice("XJ-TEST-001", 42, 6, "客户", 1)
         self.assertIn("出货财务复核", notice["description"])
 
     async def asyncSetUp(self):
@@ -107,6 +107,8 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
 
             order = Order(
                 order_no="TEST-001",
+                inquiry_no="XJ-TEST-001",
+                project_no="LX-TEST-001",
                 customer_name="Test customer",
                 current_node_id=1,
                 status="pending",
@@ -565,8 +567,8 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             db.add_all([owner, other, viewer])
             await db.flush()
             db.add_all([
-                Order(order_no="ENTRY-001", customer_name="Owner Customer", created_by=owner.id, current_node_id=1, status="pending"),
-                Order(order_no="ENTRY-002", customer_name="Other Customer", created_by=other.id, current_node_id=1, status="pending"),
+                Order(order_no="PO-INTERNAL-001", inquiry_no="XJ-ENTRY-001", customer_name="Owner Customer", created_by=owner.id, current_node_id=1, status="pending"),
+                Order(order_no="PO-INTERNAL-002", inquiry_no="XJ-ENTRY-002", customer_name="Other Customer", created_by=other.id, current_node_id=1, status="pending"),
             ])
             await db.commit()
 
@@ -574,9 +576,9 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             all_items, all_total = await service.get_entry_history(db, viewer, page=1, page_size=20)
 
             self.assertEqual(1, own_total)
-            self.assertEqual(["ENTRY-001"], [item["order_no"] for item in own_items])
+            self.assertEqual(["XJ-ENTRY-001"], [item["inquiry_no"] for item in own_items])
             self.assertEqual(2, all_total)
-            self.assertEqual({"ENTRY-001", "ENTRY-002"}, {item["order_no"] for item in all_items})
+            self.assertEqual({"XJ-ENTRY-001", "XJ-ENTRY-002"}, {item["inquiry_no"] for item in all_items})
 
     async def test_entry_history_route_returns_paginated_response(self):
         """The entry-history route must not fall through without a response."""
@@ -591,6 +593,7 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             db.add(Order(
                 order_no="ENTRY-ROUTE-001",
+                inquiry_no="XJ-ENTRY-ROUTE-001",
                 customer_name="Route Customer",
                 created_by=viewer.id,
                 current_node_id=1,
@@ -610,7 +613,8 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
             )
 
             self.assertEqual(1, response.total)
-            self.assertEqual(["ENTRY-ROUTE-001"], [item.order_no for item in response.items])
+            self.assertEqual(["XJ-ENTRY-ROUTE-001"], [item.inquiry_no for item in response.items])
+            self.assertFalse(hasattr(response.items[0], "order_no"))
 
     async def test_admin_is_forbidden_from_entry_history(self):
         admin = User(
@@ -646,12 +650,40 @@ class ApprovalWorkflowTest(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(1, total)
             self.assertEqual(1, len(records))
-            self.assertEqual("TEST-001", records[0]["order_no"])
+            self.assertEqual("LX-TEST-001", records[0]["project_no"])
+            self.assertEqual("XJ-TEST-001", records[0]["inquiry_no"])
+            self.assertNotIn("order_no", records[0])
             self.assertEqual("客户下单", records[0]["node_name"])
             self.assertEqual(1, records[0]["level_order"])
             self.assertEqual("Initial review", records[0]["level_name"])
             self.assertEqual("First", records[0]["approver_name"])
             self.assertEqual("approve", records[0]["action"])
+
+    async def test_transition_history_returns_only_the_current_users_material_actions(self):
+        ids = await self._seed_current_level()
+        async with self.sessions() as db:
+            order = await db.get(Order, ids["order_id"])
+            first = await db.get(User, ids["first_id"])
+            second = await db.get(User, ids["second_id"])
+            order.inquiry_no = "XJ-TRANSITION-001"
+            order.project_no = "LX-TRANSITION-001"
+            db.add_all([
+                OrderHistory(order_id=order.id, from_node=1, to_node=1, from_stage_code="project_form_supplement", to_stage_code="rd_material_confirm", action="stage_complete", operator_id=first.id, comment="补充立项单 -> 研发资料确认"),
+                OrderHistory(order_id=order.id, from_node=1, to_node=1, from_stage_code="rd_material_confirm", to_stage_code="project_form_supplement", action="stage_reject", operator_id=first.id, comment="资料不完整"),
+                OrderHistory(order_id=order.id, from_node=1, to_node=1, from_stage_code="bom_supplement", to_stage_code="final_price_confirm", action="stage_complete", operator_id=second.id, comment="其他人操作"),
+                OrderHistory(order_id=order.id, from_node=1, to_node=1, action="project_update", operator_id=first.id, comment="不应显示"),
+            ])
+            await db.commit()
+
+            records, total = await service.get_my_transition_history(db, first, page=1, page_size=20)
+
+            self.assertEqual(2, total)
+            self.assertEqual(["stage_reject", "stage_complete"], [record["action"] for record in records])
+            self.assertTrue(all(record["inquiry_no"] == "XJ-TRANSITION-001" for record in records))
+            self.assertTrue(all(record["project_no"] == "LX-TRANSITION-001" for record in records))
+            self.assertEqual(["研发资料确认", "补充立项单"], [record["stage_name"] for record in records])
+            self.assertTrue(all(record["operator_name"] == "First" for record in records))
+            self.assertTrue(all("order_no" not in record for record in records))
 
     async def test_approval_history_endpoint_returns_paginated_response(self):
         ids = await self._seed_current_level()

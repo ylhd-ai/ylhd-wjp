@@ -10,7 +10,7 @@ from app.auth.models import User, NodeTransition
 from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,
 )
-from app.workflow.inquiry_stages import BOM_SUPPLEMENT, PROJECT_FORM_SUPPLEMENT, ERP_ORDER, get_stage
+from app.workflow.inquiry_stages import BOM_SUPPLEMENT, PROJECT_FORM_SUPPLEMENT, ERP_ORDER, get_previous_material_stage, get_stage
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
 from app.dashboard import models as _dashboard_models  # noqa: F401 - registers history mirroring
@@ -102,6 +102,37 @@ async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> 
     return order
 
 
+async def reject_inquiry_stage(db: AsyncSession, order: Order, user: User, comment: str) -> Order:
+    """Return a material task to the prior material stage within its major node."""
+    stage = get_stage(order.current_stage_code)
+    if stage is None or stage.is_approval:
+        raise ValueError("当前不是可驳回的资料节点")
+    if not await _is_stage_assignee(db, user, stage.code):
+        raise PermissionError("您不是当前资料节点的处理人")
+    comment = (comment or "").strip()
+    if not comment:
+        raise ValueError("驳回原因不能为空")
+    previous_stage = get_previous_material_stage(stage.code)
+    if previous_stage is None:
+        raise ValueError("当前资料节点没有可退回的上一资料节点")
+    order.current_stage_code = previous_stage.code
+    order.current_node_id = previous_stage.parent_node_id
+    order.status = "pending"
+    order.version += 1
+    db.add(OrderHistory(
+        order_id=order.id,
+        from_node=stage.parent_node_id,
+        to_node=previous_stage.parent_node_id,
+        from_stage_code=stage.code,
+        to_stage_code=previous_stage.code,
+        action="stage_reject",
+        operator_id=user.id,
+        comment=comment,
+    ))
+    await db.flush()
+    return order
+
+
 def can_delete_inquiry_file(file: InquiryFile, user: User) -> bool:
     return file.deleted_at is None and file.uploaded_by == user.id
 
@@ -169,6 +200,16 @@ async def can_handle_current_inquiry_stage(db: AsyncSession, order: Order, user:
     """Whether a user is the configured handler of the current material stage."""
     stage = get_stage(order.current_stage_code)
     return bool(stage and not stage.is_approval and await _is_stage_assignee(db, user, stage.code))
+
+
+async def can_reject_current_inquiry_stage(db: AsyncSession, order: Order, user: User) -> bool:
+    stage = get_stage(order.current_stage_code)
+    return bool(
+        stage
+        and not stage.is_approval
+        and get_previous_material_stage(stage.code)
+        and await _is_stage_assignee(db, user, stage.code)
+    )
 
 
 def is_approval_stage(order: Order) -> bool:
@@ -611,7 +652,7 @@ async def get_entry_history(
     if search:
         stmt = stmt.where(
             or_(
-                Order.order_no.ilike(f"%{search}%"),
+                Order.inquiry_no.ilike(f"%{search}%"),
                 Order.customer_name.ilike(f"%{search}%"),
             )
         )
@@ -634,7 +675,7 @@ async def get_entry_history(
     for order, creator_name in result.all():
         item = {
             "id": order.id,
-            "order_no": order.order_no,
+            "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
             "product_desc": order.product_desc,
             "amount": order.amount or 0,
@@ -673,7 +714,8 @@ async def get_my_approval_history(
         records.append({
             "id": record.id,
             "order_id": order.id,
-            "order_no": order.order_no,
+            "project_no": order.project_no,
+            "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
             "amount": order.amount or 0,
             "node_id": level.node_id,
@@ -699,7 +741,8 @@ async def get_my_approval_history(
         records.append({
             "id": approval.id,
             "order_id": order.id,
-            "order_no": order.order_no,
+            "project_no": order.project_no,
+            "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
             "amount": order.amount or 0,
             "node_id": approval.node_id,
@@ -716,6 +759,43 @@ async def get_my_approval_history(
         key=lambda item: item["created_at"] or datetime.min,
         reverse=True,
     )
+    total = len(records)
+    start = (page - 1) * page_size
+    return records[start:start + page_size], total
+
+
+async def get_my_transition_history(
+    db: AsyncSession,
+    user: User,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """Return only this user's material-stage completion and rejection records."""
+    result = await db.execute(
+        select(OrderHistory, Order, User.display_name.label("operator_name"))
+        .join(Order, Order.id == OrderHistory.order_id)
+        .outerjoin(User, User.id == OrderHistory.operator_id)
+        .where(
+            OrderHistory.operator_id == user.id,
+            OrderHistory.action.in_(("stage_complete", "stage_reject")),
+        )
+        .order_by(OrderHistory.created_at.desc(), OrderHistory.id.desc())
+    )
+    records = []
+    for history, order, operator_name in result.all():
+        stage = get_stage(history.from_stage_code)
+        records.append({
+            "id": history.id,
+            "order_id": order.id,
+            "project_no": order.project_no,
+            "inquiry_no": order.inquiry_no,
+            "customer_name": order.customer_name,
+            "stage_name": stage.label if stage else (history.from_stage_code or "未知资料节点"),
+            "operator_name": operator_name,
+            "action": history.action,
+            "comment": history.comment,
+            "created_at": history.created_at,
+        })
     total = len(records)
     start = (page - 1) * page_size
     return records[start:start + page_size], total
@@ -753,7 +833,6 @@ async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
             "id": f"material-{order.id}-{stage.code}",
             "task_type": "material",
             "order_id": order.id,
-            "order_no": order.order_no,
             "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
             "current_node_id": order.current_node_id,
@@ -791,7 +870,6 @@ async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
             "id": f"approval-{order.id}-{level.id}",
             "task_type": "approval",
             "order_id": order.id,
-            "order_no": order.order_no,
             "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
             "current_node_id": order.current_node_id,
@@ -826,7 +904,7 @@ async def list_orders(
     if search:
         stmt = stmt.where(
             or_(
-                Order.order_no.ilike(f"%{search}%"),
+                Order.inquiry_no.ilike(f"%{search}%"),
                 Order.customer_name.ilike(f"%{search}%"),
             )
         )

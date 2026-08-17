@@ -136,7 +136,7 @@ const riskText = { overdue: '已超期', due_soon: '临近交付' }
 const riskType = { overdue: 'error', due_soon: 'warning' }
 
 const riskColumns = [
-  { title: '订单号', key: 'order_no', width: 130 },
+  { title: '询案号', key: 'inquiry_no', width: 130, render: row => row.inquiry_no || '暂无询案号' },
   { title: '客户', key: 'customer_name', ellipsis: { tooltip: true } },
   { title: '当前节点', key: 'node_label', width: 110 },
   { title: '交付日期', key: 'delivery_date', width: 120, render: row => formatDateTime(row.delivery_date) },
@@ -144,7 +144,7 @@ const riskColumns = [
 ]
 
 const activityColumns = [
-  { title: '订单号', key: 'order_no', width: 130 },
+  { title: '询案号', key: 'inquiry_no', width: 130, render: row => row.inquiry_no || '暂无询案号' },
   { title: '动态', key: 'event_label', ellipsis: { tooltip: true } },
   { title: '操作人', key: 'operator_name', width: 90, render: row => row.operator_name || '-' },
   { title: '时间', key: 'created_at', width: 120, render: row => formatDateTime(row.created_at) },

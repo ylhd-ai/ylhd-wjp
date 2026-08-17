@@ -56,6 +56,7 @@ export function buildMenuOptions(store) {
   if (canReview) {
     items.push({ label: '我的审批', key: '/approval' })
     items.push({ label: '审批历史', key: '/approval-history' })
+    items.push({ label: '流转历史', key: '/transition-history' })
   }
   return items
 }
@@ -85,6 +86,7 @@ const pageTitle = computed(() => ({
   '/orders/entry-history': '询案发起历史',
   '/approval': '我的审批',
   '/approval-history': '审批历史',
+  '/transition-history': '流转历史',
   '/users': '用户管理',
   '/workflow-config': '流程配置',
 }[route.path] || '订单详情'))

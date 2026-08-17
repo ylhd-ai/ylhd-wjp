@@ -16,12 +16,12 @@ async def export_orders_csv(db: AsyncSession) -> str:
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "order_no", "customer_name", "product_desc", "amount",
+        "inquiry_no", "customer_name", "product_desc", "amount",
         "current_node", "status", "created_at",
     ])
     for o in orders:
         writer.writerow([
-            o.order_no, o.customer_name, o.product_desc,
+            o.inquiry_no, o.customer_name, o.product_desc,
             o.amount, o.current_node_id, o.status,
             o.created_at.isoformat() if o.created_at else "",
         ])

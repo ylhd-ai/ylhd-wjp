@@ -3,6 +3,7 @@ const allowedReturnPaths = new Set([
   '/orders/entry-history',
   '/approval',
   '/approval-history',
+  '/transition-history',
 ])
 
 export function buildReturnPath(path, query = {}) {

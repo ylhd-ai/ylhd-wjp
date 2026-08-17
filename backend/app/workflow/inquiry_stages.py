@@ -51,3 +51,19 @@ STAGE_BY_CODE = {stage.code: stage for stage in STAGES}
 
 def get_stage(code: str | None) -> StageDefinition | None:
     return STAGE_BY_CODE.get(code or "")
+
+
+def get_previous_material_stage(code: str | None) -> StageDefinition | None:
+    """Return the immediately preceding material stage in the same major node."""
+    stage = get_stage(code)
+    if stage is None or stage.is_approval:
+        return None
+    for candidate in STAGES:
+        if (
+            candidate.next_code == stage.code
+            and candidate.code != INQUIRY_START
+            and not candidate.is_approval
+            and candidate.parent_node_id == stage.parent_node_id
+        ):
+            return candidate
+    return None

@@ -5,7 +5,7 @@ from typing import Optional, TypedDict
 class OrderState(TypedDict, total=False):
     """State object passed between workflow nodes."""
     order_id: int
-    order_no: str
+    inquiry_no: str
     current_node: int               # 当前节点编号 1-6
     status: str                     # pending / approved / rejected / completed
     customer_name: str

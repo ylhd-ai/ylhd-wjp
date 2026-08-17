@@ -42,7 +42,7 @@ class OrderTrendPoint(BaseModel):
 
 class RiskOrder(BaseModel):
     id: int
-    order_no: str
+    inquiry_no: str | None = None
     customer_name: str
     current_node_id: int
     node_label: str
@@ -54,7 +54,7 @@ class RiskOrder(BaseModel):
 class RecentActivity(BaseModel):
     id: int
     order_id: int
-    order_no: str
+    inquiry_no: str | None = None
     event_label: str
     node_id: int | None = None
     node_label: str

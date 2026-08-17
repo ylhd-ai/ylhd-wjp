@@ -192,7 +192,7 @@ async def get_risk_orders_page(db: AsyncSession, page: int = 1, page_size: int =
     items = [
         {
             "id": order.id,
-            "order_no": order.order_no,
+            "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
             "current_node_id": order.current_node_id,
             "node_label": NODES.get(order.current_node_id, {}).get("label", f"节点{order.current_node_id}"),
@@ -238,7 +238,7 @@ async def get_recent_activity_page(db: AsyncSession, page: int = 1, page_size: i
         activities.append({
             "id": history.id,
             "order_id": order.id,
-            "order_no": order.order_no,
+            "inquiry_no": order.inquiry_no,
             "event_label": event_label,
             "node_id": node_id,
             "node_label": NODES.get(node_id, {}).get("label", f"节点{node_id}"),

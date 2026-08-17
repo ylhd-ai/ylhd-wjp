@@ -9,13 +9,14 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 os.environ["DEBUG"] = "false"
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
 from app.auth.models import User
 from app.db.session import Base
 from app.orders import service
-from app.orders.models import InquiryEditorSession, InquiryFile, Order
-from app.workflow.inquiry_stages import PROJECT_FORM_SUPPLEMENT
+from app.orders.models import InquiryEditorSession, InquiryFile, Order, OrderHistory
+from app.workflow.inquiry_stages import BOM_SUPPLEMENT, PROJECT_FORM_SUPPLEMENT
 from app.workflow.level_models import LevelApprover, NodeApprovalLevel, OrderCurrentLevel, OrderStageAssignee
 
 
@@ -82,6 +83,39 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             outsider = await db.get(User, outsider_id)
             with self.assertRaisesRegex(PermissionError, "当前资料节点"):
                 await service.complete_inquiry_stage(db, order, outsider)
+
+    async def test_current_material_assignee_can_reject_to_the_previous_material_stage(self):
+        order_id, _, assignee_id, _, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            assignee = await db.get(User, assignee_id)
+            db.add(OrderStageAssignee(stage_code="project_form_submit", user_id=assignee.id))
+            await db.flush()
+
+            updated = await service.reject_inquiry_stage(db, order, assignee, "立项单资料不完整")
+
+            self.assertEqual("project_form_submit", updated.current_stage_code)
+            self.assertEqual(2, updated.current_node_id)
+            history = await db.scalar(select(OrderHistory).where(OrderHistory.order_id == order.id))
+            self.assertEqual("stage_reject", history.action)
+            self.assertEqual(PROJECT_FORM_SUPPLEMENT, history.from_stage_code)
+            self.assertEqual("project_form_submit", history.to_stage_code)
+            self.assertEqual("立项单资料不完整", history.comment)
+
+    async def test_material_stage_reject_requires_reason_and_previous_material_stage(self):
+        order_id, _, assignee_id, _, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            assignee = await db.get(User, assignee_id)
+            with self.assertRaisesRegex(ValueError, "驳回原因"):
+                await service.reject_inquiry_stage(db, order, assignee, "")
+
+            order.current_stage_code = BOM_SUPPLEMENT
+            order.current_node_id = 1
+            db.add(OrderStageAssignee(stage_code=BOM_SUPPLEMENT, user_id=assignee.id))
+            await db.flush()
+            with self.assertRaisesRegex(ValueError, "上一资料节点"):
+                await service.reject_inquiry_stage(db, order, assignee, "缺少初始资料")
 
     async def test_current_stage_assignee_can_edit_empty_inquiry_attachments(self):
         order_id, _, assignee_id, _, _ = await self._seed()

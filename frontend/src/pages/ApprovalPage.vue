@@ -7,7 +7,7 @@
             <n-space vertical size="small">
               <n-space align="center">
                 <n-tag :type="item.task_type === 'material' ? 'info' : 'warning'">{{ item.task_type === 'material' ? '资料待办' : '审批待办' }}</n-tag>
-                <n-text strong>{{ item.inquiry_no || item.order_no }} · {{ item.stage_name }}</n-text>
+                <n-text strong>{{ item.inquiry_no || '暂无询案号' }} · {{ item.stage_name }}</n-text>
               </n-space>
               <n-text depth="3">客户：{{ item.customer_name }} · 到达时间：{{ formatDateTime(item.arrived_at) }}</n-text>
               <n-text v-if="item.project_no_required" type="error">本节点必须填写立项号后才能流转</n-text>

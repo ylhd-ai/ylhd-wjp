@@ -19,7 +19,8 @@ async def enqueue_approval_notice(
     Called inside the same transaction as order state update.
     """
     notice = templates.approval_notice(
-        order_no=order.order_no,
+        inquiry_no=order.inquiry_no,
+        order_id=order.id,
         node_id=order.current_node_id,
         customer=order.customer_name,
         amount=order.amount,
@@ -44,7 +45,8 @@ async def enqueue_timeout_reminder(
 ) -> None:
     """Insert outbox records for a timeout reminder."""
     notice = templates.timeout_reminder(
-        order_no=order.order_no,
+        inquiry_no=order.inquiry_no,
+        order_id=order.id,
         node_id=order.current_node_id,
         wait_minutes=wait_minutes,
         reminder_count=reminder_count,

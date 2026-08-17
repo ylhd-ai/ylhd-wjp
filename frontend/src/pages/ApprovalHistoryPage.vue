@@ -36,36 +36,43 @@ const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: tr
 
 const columns = [
   {
-    title: '订单号',
-    key: 'order_no',
-    width: 170,
+    title: '立项号',
+    key: 'project_no',
+    width: 150,
+    align: 'left',
     render(row) {
-      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => openDetail(row.order_id) }, { default: () => row.order_no })
+      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => openDetail(row.order_id) }, { default: () => row.project_no || '暂无立项号' })
     },
   },
-  { title: '客户名称', key: 'customer_name', minWidth: 130 },
+  { title: '询案号', key: 'inquiry_no', width: 150, align: 'left', render: row => row.inquiry_no || '暂无询案号' },
+  { title: '客户名称', key: 'customer_name', width: 150, align: 'left', ellipsis: { tooltip: true } },
   {
     title: '审批节点',
     key: 'node_name',
     width: 150,
+    align: 'left',
+    ellipsis: { tooltip: true },
     render: row => row.node_name || nodeLabels[row.node_id] || `节点${row.node_id}`,
   },
   {
     title: '审批级别',
     key: 'level_name',
     width: 150,
+    align: 'left',
+    ellipsis: { tooltip: true },
     render: row => row.level_order ? `第 ${row.level_order} 级${row.level_name ? ` · ${row.level_name}` : ''}` : '历史记录 / 未分级',
   },
-  { title: '审批人', key: 'approver_name', width: 110, render: row => row.approver_name || '-' },
+  { title: '审批人', key: 'approver_name', width: 110, align: 'center', render: row => row.approver_name || '-' },
   {
     title: '结果',
     key: 'action',
     width: 90,
+    align: 'center',
     render: row => h(NTag, { type: row.action === 'approve' ? 'success' : 'error', size: 'small' }, { default: () => row.action === 'approve' ? '通过' : '驳回' }),
   },
-  { title: '审批意见', key: 'comment', minWidth: 180, ellipsis: { tooltip: true }, render: row => row.comment || '-' },
-  { title: '审批时间', key: 'created_at', width: 170, render: row => formatDateTime(row.created_at) },
-  { title: '操作', key: 'actions', width: 80, render: row => h(NButton, { size: 'small', onClick: () => openDetail(row.order_id) }, { default: () => '查看' }) },
+  { title: '审批意见', key: 'comment', width: 220, align: 'center', ellipsis: { tooltip: true }, render: row => row.comment || '-' },
+  { title: '审批时间', key: 'created_at', width: 175, align: 'center', render: row => formatDateTime(row.created_at) },
+  { title: '操作', key: 'actions', width: 80, align: 'center', render: row => h(NButton, { size: 'small', onClick: () => openDetail(row.order_id) }, { default: () => '查看' }) },
 ]
 
 function asPositiveInteger(value, fallback) {

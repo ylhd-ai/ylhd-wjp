@@ -15,6 +15,7 @@ const routes = [
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
       { path: 'workflow-config', name: 'WorkflowConfig', component: () => import('../pages/WorkflowConfigPage.vue'), meta: { role: 'admin' } },
       { path: 'approval-history', name: 'ApprovalHistory', component: () => import('../pages/ApprovalHistoryPage.vue') },
+      { path: 'transition-history', name: 'TransitionHistory', component: () => import('../pages/TransitionHistoryPage.vue') },
     ]
   }
 ]

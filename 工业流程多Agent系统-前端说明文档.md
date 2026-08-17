@@ -47,11 +47,11 @@ Nginx 同时设置 `client_max_body_size 20m`，与后端单附件限制保持�
 
 `OrderDetailPage.vue` 展示询案号、客户、立项号、当前节点和状态，并包含：
 
-- 当前资料待办提示与“资料完成并流转”按钮；
+- 当前资料待办提示、“资料完成并流转”按钮，以及符合条件时的“驳回资料”按钮；资料驳回弹窗要求填写原因，且仅能退回同一大节点的上一资料步骤；
 - 14 步连续流转条，区分资料节点与审批节点；
 - 附件上传、下载、删除和 Excel 在线编辑；
 - 六个大节点审批流、多轮审批明细和当前节点默认选中规则；
-- 简洁流转概览与可折叠的原始历史步骤；
+- 简洁流转概览与按大节点聚合的可折叠历史：主时间线仅显示“询案录入”和大节点，展开后分别显示资料步骤（完成/驳回）与审批记录；
 - 通过、驳回与最后一级的下一大节点确认弹窗；
 - 返回来源页面的按钮。
 
@@ -86,7 +86,7 @@ Nginx 同时设置 `client_max_body_size 20m`，与后端单附件限制保持�
 
 - 询案：`createInquiry`、`entryHistory`、`getOrder`、`getOrderHistory`；
 - 待办和审批：`myWorkflowTasks`、`approveOrder`、`getOrderLevel`、`getApprovalFlow`、`getApprovalNodeDetail`、`getAllowedTargets`；
-- 附件和资料流转：`listInquiryFiles`、`uploadInquiryFiles`、`downloadInquiryFile`、`deleteInquiryFile`、`getInquiryEditorConfig`、`getInquiryEditorSessions`、`completeInquiryStage`、`updateProjectNo`。
+- 附件和资料流转：`listInquiryFiles`、`uploadInquiryFiles`、`downloadInquiryFile`、`deleteInquiryFile`、`getInquiryEditorConfig`、`getInquiryEditorSessions`、`completeInquiryStage`、`rejectInquiryStage`、`updateProjectNo`。
 
 ## 5. 开发与验证
 

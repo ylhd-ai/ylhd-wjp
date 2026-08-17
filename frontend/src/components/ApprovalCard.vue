@@ -1,7 +1,7 @@
 <template>
   <n-card :class="{ 'timeout-card': isTimeout }" hoverable @click="$emit('click')">
     <n-space justify="space-between">
-      <n-text strong>{{ order.order_no }}</n-text>
+      <n-text strong>{{ order.inquiry_no || '暂无询案号' }}</n-text>
       <n-tag :type="isTimeout ? 'error' : 'warning'">{{ isTimeout ? '超时' : '待审批' }}</n-tag>
     </n-space>
     <n-text depth="3">{{ order.customer_name }} · {{ formatAmount(order.amount) }} · 节点 {{ order.current_node_id }} · 等待 {{ waitMinutes }} 分钟</n-text>

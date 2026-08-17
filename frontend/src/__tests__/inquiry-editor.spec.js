@@ -29,6 +29,16 @@ describe('InquiryExcelEditor', () => {
     expect(orderDetailSource).toContain('await waitForEditorSave()')
   })
 
+  it('does not render an inquiry number heading above the detail fields', () => {
+    expect(orderDetailSource).not.toContain(":title=\"'询案 #'")
+  })
+
+  it('places a prominent return button above the inquiry detail fields', () => {
+    expect(orderDetailSource).toContain('class="detail-return"')
+    expect(orderDetailSource).toContain('type="primary" @click="goBack">← 返回')
+    expect(orderDetailSource.indexOf('class="detail-return"')).toBeLessThan(orderDetailSource.indexOf('<n-descriptions v-if="order"'))
+  })
+
   it('gives the OnlyOffice iframe a non-zero height through the spinner container', () => {
     expect(editorSource).toContain('.editor-shell :deep(.n-spin-container) { height: 100%; }')
     expect(editorSource).toContain('.editor-shell :deep(.n-spin-content) { height: 100%; }')

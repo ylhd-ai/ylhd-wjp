@@ -22,7 +22,7 @@
 
 资料阶段定义在 `app/workflow/inquiry_stages.py`。非审批资料阶段为：报价 BOM 补充、确认最终价格、出图邮件上传、确认出图、立项单提交、补充立项单、研发资料确认。审批阶段为：客户下单、下 ERP 订单、订单评审、采购订单申请、出货申请、出货财务复核。
 
-资料阶段完成由当前阶段处理人调用 `POST /api/orders/{id}/complete-stage`。进入审批阶段时会创建/切换 `order_current_levels`；从研发资料确认进入下 ERP 订单前调用 `archive_inquiry_folder()` 归档附件目录。资料阶段不是审批阶段：`can_approve()`、审批待办查询和审批执行都会以 `current_stage_code` 判断阶段类型并拒绝资料节点；启动时还会清理资料节点上遗留的 `order_current_levels`，避免资料未走完便出现审批入口。
+资料阶段完成由当前阶段处理人调用 `POST /api/orders/{id}/complete-stage`。资料阶段驳回由当前阶段处理人调用 `POST /api/orders/{id}/reject-stage`，必须填写 `comment`；服务只会按阶段定义退回同一大节点内紧邻的上一资料阶段，不允许跨大节点、退至审批阶段或退至询案发起，并写入 `order_history.action=stage_reject`，保留附件与立项号。进入审批阶段时会创建/切换 `order_current_levels`；从研发资料确认进入下 ERP 订单前调用 `archive_inquiry_folder()` 归档附件目录。资料阶段不是审批阶段：`can_approve()`、审批待办查询和审批执行都会以 `current_stage_code` 判断阶段类型并拒绝资料节点；启动时还会清理资料节点上遗留的 `order_current_levels`，避免资料未走完便出现审批入口。
 
 “补充立项单”阶段由 `PUT /api/orders/{id}/project-no` 更新立项号；未填写立项号时资料流转返回 `409`。
 
@@ -62,7 +62,7 @@ OnlyOffice 配置由 `GET /api/orders/{id}/files/{file_id}/editor-config` 生成
 | 当前层/审批流/节点明细 | `GET /api/orders/{id}/level`、`/approval-flow`、`/approval-flow/nodes/{node_id}/detail` |
 | 流转/审批历史 | `GET /api/orders/{id}/history`、`GET /api/orders/approvals/my` |
 | 附件 | `GET/POST /api/orders/{id}/files`、下载、删除、`editor-config`、`GET /api/orders/{id}/editor-sessions`、OnlyOffice 回调 |
-| 资料流转/立项号 | `POST /api/orders/{id}/complete-stage`、`PUT /api/orders/{id}/project-no` |
+| 资料流转/驳回/立项号 | `POST /api/orders/{id}/complete-stage`、`POST /api/orders/{id}/reject-stage`、`PUT /api/orders/{id}/project-no` |
 | 管理配置 | `/api/admin/users`、`/api/admin/config/stage-assignees`、`/api/admin/config/transitions`、`/api/admin/config/node-tree` |
 | 看板 | `/api/dashboard/overview`、`/risk-orders`、`/recent-activity`、`/sse/stream` |
 

@@ -36,9 +36,9 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             now = datetime.utcnow()
             orders = [
-                Order(order_no="DASH-001", customer_name="Active", amount=100, current_node_id=2, status="pending", created_by=user.id, delivery_date=now + timedelta(days=1), created_at=now - timedelta(days=1)),
-                Order(order_no="DASH-002", customer_name="Done", amount=200, current_node_id=0, status="completed", created_by=user.id, created_at=now - timedelta(days=2), updated_at=now),
-                Order(order_no="DASH-003", customer_name="Rejected", amount=300, current_node_id=3, status="rejected", created_by=user.id, delivery_date=now - timedelta(days=1), created_at=now),
+                Order(order_no="DASH-001", inquiry_no="XJ-DASH-001", customer_name="Active", amount=100, current_node_id=2, status="pending", created_by=user.id, delivery_date=now + timedelta(days=1), created_at=now - timedelta(days=1)),
+                Order(order_no="DASH-002", inquiry_no="XJ-DASH-002", customer_name="Done", amount=200, current_node_id=0, status="completed", created_by=user.id, created_at=now - timedelta(days=2), updated_at=now),
+                Order(order_no="DASH-003", inquiry_no="XJ-DASH-003", customer_name="Rejected", amount=300, current_node_id=3, status="rejected", created_by=user.id, delivery_date=now - timedelta(days=1), created_at=now),
             ]
             db.add_all(orders)
             await db.flush()
@@ -53,8 +53,10 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(3, overview["summary"]["total_orders"])
             self.assertEqual(1, overview["summary"]["pending_approval"])
             self.assertEqual(3, sum(item["count"] for item in overview["status_distribution"]))
-            self.assertEqual(["DASH-003", "DASH-001"], [item["order_no"] for item in overview["risk_orders"]])
-            self.assertEqual("DASH-003", overview["recent_activity"][0]["order_no"])
+            self.assertEqual(["XJ-DASH-003", "XJ-DASH-001"], [item["inquiry_no"] for item in overview["risk_orders"]])
+            self.assertEqual("XJ-DASH-003", overview["recent_activity"][0]["inquiry_no"])
+            self.assertNotIn("order_no", overview["risk_orders"][0])
+            self.assertNotIn("order_no", overview["recent_activity"][0])
             self.assertEqual(2, overview["recent_activity_total"])
             self.assertEqual(30, len(overview["order_trend"]))
             self.assertEqual(6, len(overview["avg_node_time"]))
@@ -91,8 +93,8 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             db.add(user)
             await db.flush()
             now = datetime.utcnow()
-            old_order = Order(order_no="RETENTION-OLD", customer_name="Old", amount=1, current_node_id=1, status="pending", created_by=user.id, created_at=now - timedelta(days=8))
-            new_order = Order(order_no="RETENTION-NEW", customer_name="New", amount=2, current_node_id=1, status="pending", created_by=user.id, created_at=now)
+            old_order = Order(order_no="RETENTION-OLD", inquiry_no="XJ-RETENTION-OLD", customer_name="Old", amount=1, current_node_id=1, status="pending", created_by=user.id, created_at=now - timedelta(days=8))
+            new_order = Order(order_no="RETENTION-NEW", inquiry_no="XJ-RETENTION-NEW", customer_name="New", amount=2, current_node_id=1, status="pending", created_by=user.id, created_at=now)
             db.add_all([old_order, new_order])
             await db.flush()
             old_history = OrderHistory(order_id=old_order.id, from_node=0, to_node=1, action="submit", operator_id=user.id, created_at=now - timedelta(days=8))
@@ -102,7 +104,7 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
 
             page = await queries.get_recent_activity_page(db, page=1, page_size=10)
             self.assertEqual(1, page["total"])
-            self.assertEqual(["RETENTION-NEW"], [item["order_no"] for item in page["items"]])
+            self.assertEqual(["XJ-RETENTION-NEW"], [item["inquiry_no"] for item in page["items"]])
 
             deleted = await cleanup_recent_activity(db, now=now)
             await db.commit()

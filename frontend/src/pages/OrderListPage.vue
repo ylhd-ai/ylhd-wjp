@@ -43,7 +43,7 @@ const activeFilter = computed(() => {
 })
 
 const columns = [
-  { title: '询案号', key: 'inquiry_no', width: 180, render(r) { return r.inquiry_no || r.order_no } },
+  { title: '询案号', key: 'inquiry_no', width: 180, render(r) { return r.inquiry_no || '暂无询案号' } },
   { title: '客户', key: 'customer_name', width: 140 },
   { title: '当前节点', key: 'current_node_id', width: 120, render(r) { const label = r.current_node_id ? (nodeLabels[r.current_node_id] || r.current_node_id) : '-'; return h(NTag, { type: 'info', size: 'small' }, { default: () => label }) } },
   { title: '创建时间', key: 'created_at', width: 170, render(r) { return formatDateTime(r.created_at) } },

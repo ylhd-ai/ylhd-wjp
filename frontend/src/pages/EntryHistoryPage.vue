@@ -75,10 +75,10 @@ const statusType = { pending: 'warning', approved: 'info', rejected: 'error', co
 const columns = [
   {
     title: '询案号',
-    key: 'order_no',
+    key: 'inquiry_no',
     width: 180,
     render(row) {
-      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => openDetail(row.id) }, { default: () => row.order_no })
+      return h(NButton, { text: true, type: 'default', class: 'table-link', onClick: () => openDetail(row.id) }, { default: () => row.inquiry_no || '-' })
     },
   },
   { title: '客户名称', key: 'customer_name', minWidth: 140 },

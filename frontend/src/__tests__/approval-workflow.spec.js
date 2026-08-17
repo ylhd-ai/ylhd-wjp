@@ -5,7 +5,12 @@ import { canAccessRoute } from '../router/index.js'
 import ApprovalFlow from '../components/ApprovalFlow.vue'
 import ApprovalLevels from '../components/ApprovalLevels.vue'
 import { emptyApprovalDescription } from '../pages/ApprovalPage.vue'
-import { buildHistoryTimeline, defaultApprovalDetailNode, defaultTargetId, formatHistoryTitle } from '../pages/OrderDetailPage.vue'
+import { buildCompactHistoryTimeline, buildHistoryTimeline, defaultApprovalDetailNode, defaultTargetId, formatHistoryTitle } from '../pages/OrderDetailPage.vue'
+import approvalHistorySource from '../pages/ApprovalHistoryPage.vue?raw'
+import transitionHistorySource from '../pages/TransitionHistoryPage.vue?raw'
+import orderDetailSource from '../pages/OrderDetailPage.vue?raw'
+import layoutSource from '../components/Layout.vue?raw'
+import routerSource from '../router/index.js?raw'
 import { nodeLabels } from '../utils/constants.js'
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
@@ -163,5 +168,95 @@ describe('approval workflow frontend', () => {
     expect(timeline).toEqual([
       expect.objectContaining({ id: 'pending-6', details: [expect.objectContaining({ id: 10 })] }),
     ])
+  })
+
+  it('keeps approval records under the major node after entry material is grouped', () => {
+    const timeline = buildCompactHistoryTimeline([
+      { id: 1, action: 'submit', from_node: 0, to_node: 1 },
+      { id: 2, action: 'stage_complete', from_node: 1, to_node: 1, from_stage_code: 'bom_supplement', to_stage_code: 'final_price_confirm' },
+      { id: 3, action: 'stage_reject', from_node: 1, to_node: 1, from_stage_code: 'final_price_confirm', to_stage_code: 'bom_supplement' },
+      { id: 4, action: 'approve', from_node: 1, to_node: 2 },
+    ], 2)
+
+    expect(timeline).toHaveLength(3)
+    expect(timeline[0].materialRecords.map(item => item.id)).toEqual([2, 3])
+    expect(timeline[1]).toMatchObject({ nodeId: 1, materialRecords: [], approvalRecords: [expect.objectContaining({ id: 4 })] })
+  })
+
+  it('groups material steps before customer order under inquiry entry', () => {
+    const timeline = buildCompactHistoryTimeline([
+      { id: 1, action: 'submit', from_node: 0, to_node: 1 },
+      { id: 2, action: 'stage_complete', from_node: 1, to_node: 1, from_stage_code: 'bom_supplement', to_stage_code: 'final_price_confirm' },
+      { id: 3, action: 'stage_complete', from_node: 1, to_node: 1, from_stage_code: 'drawing_email_upload', to_stage_code: 'drawing_confirm' },
+    ], 1)
+
+    expect(timeline[0].materialRecords.map(item => item.id)).toEqual([2, 3])
+    expect(timeline[1].materialRecords).toEqual([])
+  })
+
+  it('groups every inter-node material step under the preceding major node', () => {
+    const timeline = buildCompactHistoryTimeline([
+      { id: 1, action: 'submit', from_node: 0, to_node: 1 },
+      { id: 2, action: 'approve', from_node: 1, to_node: 2 },
+      { id: 3, action: 'stage_complete', from_node: 2, to_node: 2, from_stage_code: 'project_form_submit', to_stage_code: 'project_form_supplement' },
+      { id: 4, action: 'project_update', from_node: 2, to_node: 2, from_stage_code: 'project_form_supplement', to_stage_code: 'project_form_supplement' },
+      { id: 5, action: 'stage_complete', from_node: 2, to_node: 2, from_stage_code: 'rd_material_confirm', to_stage_code: 'erp_order' },
+      { id: 6, action: 'approve', from_node: 2, to_node: 3 },
+      { id: 7, action: 'stage_complete', from_node: 3, to_node: 3, from_stage_code: 'future_material', to_stage_code: 'order_review' },
+    ], 4)
+
+    expect(timeline.find(item => item.nodeId === 1)?.materialRecords.map(item => item.id)).toEqual([3, 4, 5])
+    expect(timeline.find(item => item.nodeId === 2)?.materialRecords.map(item => item.id)).toEqual([7])
+    expect(timeline.some(item => item.nodeId === 3)).toBe(false)
+  })
+
+  it('does not treat inquiry submission as an approval record', () => {
+    const timeline = buildCompactHistoryTimeline([
+      { id: 1, action: 'submit', from_node: 0, to_node: 1, created_at: '2026-08-13T09:00:00' },
+    ], 1)
+
+    expect(timeline[0]).toMatchObject({
+      title: '询案录入',
+      details: [],
+      materialRecords: [],
+      approvalRecords: [],
+      created_at: '2026-08-13T09:00:00',
+    })
+  })
+
+  it('shows project number first in approval history without exposing order number', () => {
+    expect(approvalHistorySource).toContain("title: '立项号'")
+    expect(approvalHistorySource).toContain("key: 'project_no'")
+    expect(approvalHistorySource).toContain("row.project_no || '暂无立项号'")
+    expect(approvalHistorySource).not.toContain("key: 'order_no'")
+  })
+
+  it('adds inquiry number after project number in approval history', () => {
+    expect(approvalHistorySource).toContain("title: '询案号'")
+    expect(approvalHistorySource.indexOf("key: 'project_no'")).toBeLessThan(approvalHistorySource.indexOf("key: 'inquiry_no'"))
+  })
+
+  it('adds a transition history page alongside approval history', () => {
+    expect(layoutSource).toContain("key: '/transition-history'")
+    expect(routerSource).toContain("path: 'transition-history'")
+  })
+
+  it('uses the approved fields and material-only results in transition history', () => {
+    for (const field of ['立项号', '询案号', '客户名称', '流转节点', '操作人', '结果', '操作意见', '操作时间']) {
+      expect(transitionHistorySource).toContain(`title: '${field}'`)
+    }
+    expect(transitionHistorySource).toContain("row.action === 'stage_complete' ? '资料完成' : '资料驳回'")
+    expect(transitionHistorySource).toContain('myTransitionHistory')
+  })
+
+  it('shows opinions only for rejected transitions and aligns both history tables', () => {
+    expect(transitionHistorySource).toContain("row.action === 'stage_reject' ? (row.comment || '-') : '-'")
+    expect(transitionHistorySource).toContain("key: 'comment', width: 220, align: 'center'")
+    expect(approvalHistorySource).toContain("key: 'comment', width: 220, align: 'center'")
+  })
+
+  it('returns to transition history with a business message when detail access is lost', () => {
+    expect(orderDetailSource).toContain("resolveOrderDetailReturnTo(route.query.return_to).startsWith('/transition-history')")
+    expect(orderDetailSource).toContain('您暂无后续详情查看权限，可在流转历史查看本人操作记录')
   })
 })
