@@ -43,5 +43,8 @@ docker-compose.override.yml
 *.tar
 *.tar.gz
 
+# Local C-drive monitor runtime state
+/logs/
+
 # Clipboard images
 clipboard-images/

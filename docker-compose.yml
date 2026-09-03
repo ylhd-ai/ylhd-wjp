@@ -69,6 +69,9 @@ services:
     environment:
       JWT_ENABLED: "true"
       JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-damo-onlyoffice-jwt-change-me}
+      # The DocumentServer 8.3.1 plugin manager crashes under Docker Desktop WSL
+      # and WSL writes an unbounded crash dump on C:. Plugins are not used here.
+      PLUGINS_ENABLED: "false"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost/healthcheck || exit 1"]
       interval: 30s
