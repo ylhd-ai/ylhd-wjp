@@ -40,9 +40,9 @@ class OnlyOfficeConfigTest(unittest.TestCase):
         attachment = InquiryFile(id=7, order_id=43, original_name="合同.xls", current_path="合同.xls")
         user = User(id=2, display_name="业助")
         settings = SimpleNamespace(
-            app_base_url="http://10.0.1.181",
+            app_base_url="http://10.0.0.176",
             app_internal_url="http://backend:8001",
-            onlyoffice_url="http://10.0.1.181/onlyoffice",
+            onlyoffice_url="http://10.0.0.176/onlyoffice",
             onlyoffice_jwt_secret="test-secret",
         )
         with patch("app.orders.onlyoffice.get_settings", return_value=settings):

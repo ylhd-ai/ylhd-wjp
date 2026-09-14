@@ -2,7 +2,7 @@
 
 ## 1. 技术与入口
 
-前端使用 Vue 3、Vite、Pinia、Vue Router、Axios、Naive UI 和 ECharts。生产构建由 Nginx 提供，用户从 `http://10.0.1.181/dashboard` 访问；所有业务请求使用同源 `/api`。
+前端使用 Vue 3、Vite、Pinia、Vue Router、Axios、Naive UI 和 ECharts。生产构建由 Nginx 提供，用户从 `http://10.0.0.176/dashboard` 访问；所有业务请求使用同源 `/api`。
 
 `frontend/nginx.conf` 代理三个路径：
 
@@ -100,4 +100,4 @@ cd ..
 docker compose up -d --build frontend
 ```
 
-浏览器仍显示旧页面时，先确认访问的是 `http://10.0.1.181`，再强制刷新；不要将 OnlyOffice 的 `/cache/` 请求误判为前端静态资源。
+浏览器仍显示旧页面时，先确认访问的是 `http://10.0.0.176`，再强制刷新；不要将 OnlyOffice 的 `/cache/` 请求误判为前端静态资源。
