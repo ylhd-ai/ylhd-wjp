@@ -41,9 +41,9 @@ services:
       DEBUG: "false"
       # Set DEV=1 to enable uvicorn --reload with host source mounted
       DEV: "${DEV:-0}"
-      APP_BASE_URL: http://10.0.1.181
+      APP_BASE_URL: http://10.0.0.176
       APP_INTERNAL_URL: http://backend:8001
-      ONLYOFFICE_URL: http://10.0.1.181/onlyoffice
+      ONLYOFFICE_URL: http://10.0.0.176/onlyoffice
       ONLYOFFICE_INTERNAL_URL: http://onlyoffice
       ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-damo-onlyoffice-jwt-change-me}
       INQUIRY_STAGING_ROOT: /data/inquiry-staging
