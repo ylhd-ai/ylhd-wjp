@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 INQUIRY_START = "inquiry_start"
 BOM_SUPPLEMENT = "bom_supplement"
+FINANCE_REFERENCE_PRICE = "finance_reference_price"
 FINAL_PRICE_CONFIRM = "final_price_confirm"
 DRAWING_EMAIL_UPLOAD = "drawing_email_upload"
 DRAWING_CONFIRM = "drawing_confirm"
@@ -31,8 +32,9 @@ class StageDefinition:
 
 STAGES = (
     StageDefinition(INQUIRY_START, "询案发起", 1, BOM_SUPPLEMENT),
-    StageDefinition(BOM_SUPPLEMENT, "报价BOM补充", 1, FINAL_PRICE_CONFIRM),
-    StageDefinition(FINAL_PRICE_CONFIRM, "确认最终价格", 1, DRAWING_EMAIL_UPLOAD),
+    StageDefinition(BOM_SUPPLEMENT, "报价BOM补充", 1, FINANCE_REFERENCE_PRICE),
+    StageDefinition(FINANCE_REFERENCE_PRICE, "财务已给出参考价", 1, FINAL_PRICE_CONFIRM),
+    StageDefinition(FINAL_PRICE_CONFIRM, "客户已确认价格", 1, DRAWING_EMAIL_UPLOAD),
     StageDefinition(DRAWING_EMAIL_UPLOAD, "出图邮件上传", 1, DRAWING_CONFIRM),
     StageDefinition(DRAWING_CONFIRM, "确认出图", 1, CONTRACT_UPLOAD),
     StageDefinition(CONTRACT_UPLOAD, "合同上传", 1, CUSTOMER_ORDER),

@@ -16,7 +16,14 @@ from app.auth.models import User
 from app.db.session import Base
 from app.orders import service
 from app.orders.models import InquiryEditorSession, InquiryFile, Order, OrderHistory
-from app.workflow.inquiry_stages import BOM_SUPPLEMENT, PROJECT_FORM_SUPPLEMENT
+from app.workflow.inquiry_stages import (
+    BOM_SUPPLEMENT,
+    FINAL_PRICE_CONFIRM,
+    FINANCE_REFERENCE_PRICE,
+    PROJECT_FORM_SUPPLEMENT,
+    STAGES,
+    get_previous_material_stage,
+)
 from app.workflow.level_models import LevelApprover, NodeApprovalLevel, OrderCurrentLevel, OrderStageAssignee
 
 
@@ -30,6 +37,36 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.engine.dispose()
 
+    def test_finance_reference_price_stage_is_inserted_before_customer_price(self):
+        codes = [stage.code for stage in STAGES]
+        finance_stage = next(stage for stage in STAGES if stage.code == FINANCE_REFERENCE_PRICE)
+        customer_price_stage = next(stage for stage in STAGES if stage.code == FINAL_PRICE_CONFIRM)
+
+        self.assertEqual(FINANCE_REFERENCE_PRICE, codes[codes.index(BOM_SUPPLEMENT) + 1])
+        self.assertEqual(FINAL_PRICE_CONFIRM, codes[codes.index(FINANCE_REFERENCE_PRICE) + 1])
+        self.assertEqual("财务已给出参考价", finance_stage.label)
+        self.assertEqual("客户已确认价格", customer_price_stage.label)
+        self.assertEqual(FINANCE_REFERENCE_PRICE, get_previous_material_stage(FINAL_PRICE_CONFIRM).code)
+
+    async def test_bom_supplement_flows_through_finance_reference_price_before_customer_price(self):
+        async with self.sessions() as db:
+            creator = User(wecom_userid="price-creator", display_name="Creator", password_hash="", role="approver")
+            bom_user = User(wecom_userid="price-bom", display_name="BOM", password_hash="", role="approver")
+            finance_user = User(wecom_userid="price-finance", display_name="Finance", password_hash="", role="approver")
+            db.add_all([creator, bom_user, finance_user])
+            await db.flush()
+            order = Order(order_no="PRICE-STAGE-001", inquiry_no="XJ-PRICE-001", customer_name="Price Customer", current_node_id=1, current_stage_code=BOM_SUPPLEMENT, status="pending", created_by=creator.id)
+            db.add(order)
+            db.add_all([
+                OrderStageAssignee(stage_code=BOM_SUPPLEMENT, user_id=bom_user.id),
+                OrderStageAssignee(stage_code=FINANCE_REFERENCE_PRICE, user_id=finance_user.id),
+            ])
+            await db.flush()
+
+            updated = await service.complete_inquiry_stage(db, order, bom_user)
+            self.assertEqual(FINANCE_REFERENCE_PRICE, updated.current_stage_code)
+            updated = await service.complete_inquiry_stage(db, order, finance_user)
+            self.assertEqual(FINAL_PRICE_CONFIRM, updated.current_stage_code)
     async def _seed(self):
         async with self.sessions() as db:
             uploader = User(wecom_userid="uploader", display_name="上传人", password_hash="", role="approver")

@@ -12,7 +12,7 @@ from app.dashboard.models import DashboardActivity
 from app.db.session import async_session
 from app.orders.models import Approval, InquiryFileEvent, InquiryFileVersion, InquiryFile, NotificationOutbox, OrderArchive, OrderHistory, Order
 from app.workflow.inquiry_stages import (
-    BOM_SUPPLEMENT, DRAWING_CONFIRM, DRAWING_EMAIL_UPLOAD, FINAL_PRICE_CONFIRM,
+    BOM_SUPPLEMENT, DRAWING_CONFIRM, DRAWING_EMAIL_UPLOAD, FINANCE_REFERENCE_PRICE, FINAL_PRICE_CONFIRM,
     PROJECT_FORM_SUBMIT, PROJECT_FORM_SUPPLEMENT, RD_MATERIAL_CONFIRM,
 )
 from app.workflow.level_models import LevelApprovalRecord, OrderCurrentLevel, OrderStageAssignee
@@ -25,6 +25,7 @@ BUSINESS_USERS = [
 ]
 STAGE_USERNAMES = {
     BOM_SUPPLEMENT: ["yz"],
+    FINANCE_REFERENCE_PRICE: ["cw"],
     FINAL_PRICE_CONFIRM: ["ywzg"],
     DRAWING_EMAIL_UPLOAD: ["gczg"],
     DRAWING_CONFIRM: ["gyzg"],

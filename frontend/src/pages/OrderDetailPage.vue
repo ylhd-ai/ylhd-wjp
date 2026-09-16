@@ -198,7 +198,7 @@ export function defaultApprovalDetailNode(nodes, role) {
 
 export function historyStageName(stageCode, nodeId) {
   const stages = {
-    inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
+    inquiry_start: '询案发起', bom_supplement: '报价BOM补充', finance_reference_price: '财务已给出参考价', final_price_confirm: '客户已确认价格',
     drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
     project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
     erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
@@ -299,7 +299,7 @@ export function buildCompactHistoryTimeline(history, currentNodeId = null) {
   if (entry) result.push(inquiryEntry)
   for (const item of history || []) {
     if (item.action === 'submit') continue
-    const isEntryMaterial = ['bom_supplement', 'final_price_confirm', 'drawing_email_upload', 'drawing_confirm', 'contract_upload']
+    const isEntryMaterial = ['bom_supplement', 'finance_reference_price', 'final_price_confirm', 'drawing_email_upload', 'drawing_confirm', 'contract_upload']
       .includes(item.from_stage_code)
     if (isEntryMaterial) {
       if (!result.length) result.push(inquiryEntry)
@@ -373,7 +373,7 @@ const showExcelEditor = ref(false)
 const editingFile = ref(null)
 const editorSaving = ref(false)
 const stageLabels = {
-  inquiry_start: '询案发起', bom_supplement: '报价BOM补充', final_price_confirm: '确认最终价格',
+  inquiry_start: '询案发起', bom_supplement: '报价BOM补充', finance_reference_price: '财务已给出参考价', final_price_confirm: '客户已确认价格',
   drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
   project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
   erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',

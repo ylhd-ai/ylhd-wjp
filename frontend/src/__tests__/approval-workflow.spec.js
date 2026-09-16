@@ -12,6 +12,7 @@ import orderDetailSource from '../pages/OrderDetailPage.vue?raw'
 import layoutSource from '../components/Layout.vue?raw'
 import routerSource from '../router/index.js?raw'
 import { nodeLabels } from '../utils/constants.js'
+import { buildContinuousStages } from '../components/ContinuousFlow.vue'
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 vi.mock('axios', () => ({
@@ -25,6 +26,20 @@ vi.mock('axios', () => ({
 }))
 
 describe('approval workflow frontend', () => {
+  it('numbers finance reference price as stage three before customer price confirmation', () => {
+    const stages = buildContinuousStages('finance_reference_price')
+
+    expect(stages[2]).toMatchObject({
+      code: 'finance_reference_price',
+      label: '财务已给出参考价',
+      status: 'current',
+    })
+    expect(stages[3]).toMatchObject({
+      code: 'final_price_confirm',
+      label: '客户已确认价格',
+      status: 'pending',
+    })
+  })
   it('uses the current six business node labels', () => {
     expect(nodeLabels).toEqual({
       1: '客户下单',
