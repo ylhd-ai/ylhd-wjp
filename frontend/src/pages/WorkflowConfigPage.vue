@@ -1,24 +1,91 @@
 <template>
-  <n-space vertical size="large">
-    <n-card title="资料流转节点处理人" class="page-card">
-      <n-alert type="info" :show-icon="false" style="margin-bottom:12px">
-        当前资料节点的处理人可上传、在线编辑并完成流转；原上传人可删除自己的附件。
-      </n-alert>
-      <n-space vertical>
-        <n-space v-for="stage in stageAssignees" :key="stage.stage_code" align="center" justify="space-between">
-          <n-text style="width:160px">{{ stage.stage_name }}</n-text>
-          <n-select v-model:value="stage.user_ids" :options="userOptions" multiple filterable style="width:440px" />
-          <n-button type="primary" size="small" @click="saveStageAssignees(stage)">保存</n-button>
-        </n-space>
-      </n-space>
-    </n-card>
-    <NodeTransitionsEditor :nodes="nodes" :transitions="transitions" @save="saveTransitions" />
-    <n-card title="当前规则总览（矩阵视图）" class="page-card">
-      <n-data-table :columns="matrixCols" :data="matrixData" :bordered="true" size="small" :pagination="false" />
-    </n-card>
+  <section class="workflow-config-page">
+    <header class="page-heading">
+      <div>
+        <h1>流程配置</h1>
+        <p>配置人工节点处理人、完成规则、受控跳转范围和 ERP 定时同步。</p>
+      </div>
+      <n-button type="primary" @click="showSaveGuidance">保存配置</n-button>
+    </header>
+
+    <section class="top-config-grid">
+      <n-card class="pmc-config-card" :bordered="false">
+        <template #header>
+          <div class="card-title-row">
+            <span>PMC 阶段节点配置</span>
+            <n-tag type="tertiary" size="small">人工节点</n-tag>
+          </div>
+        </template>
+        <div class="pmc-stage-list">
+          <div v-for="stage in pmcStageAssignees" :key="stage.stage_code" class="pmc-stage-row">
+            <strong>{{ stage.stage_name }}</strong>
+            <n-select v-model:value="stage.user_ids" :options="userOptions" multiple filterable size="small" placeholder="选择处理人" />
+            <n-select :value="pmcCompletionRule(stage.stage_code)" :options="completionRuleOptions" size="small" disabled />
+            <n-button size="small" @click="savePmcStage(stage)">保存</n-button>
+          </div>
+        </div>
+        <div class="skip-warning">
+          <strong>特殊跳转：</strong>“此订单无需运算”允许跳转至“审批下推计划订单完成”或“物料齐套确认”，操作时必须填写原因。
+        </div>
+      </n-card>
+
+      <div class="sync-column">
+        <n-card class="erp-sync-card" :bordered="false">
+          <template #header>
+            <div class="card-title-row">
+              <span>ERP 定时同步</span>
+              <n-tag type="success" size="small">已启用</n-tag>
+            </div>
+          </template>
+          <div class="sync-status"><span></span>同步正常</div>
+          <p class="sync-time">上次成功：{{ erpSyncState.lastSuccess }}<br />下次执行：{{ erpSyncState.nextRun }}</p>
+          <div class="sync-setting-row">
+            <strong>同步间隔</strong>
+            <n-select v-model:value="erpSyncState.interval" :options="syncIntervalOptions" size="small" @update:value="notifyPlaceholder" />
+          </div>
+          <div class="sync-setting-row">
+            <strong>执行时间段</strong>
+            <n-input v-model:value="erpSyncState.window" size="small" @update:value="notifyPlaceholder" />
+          </div>
+          <n-button type="primary" size="small" @click="requestPlaceholderSync">立即同步</n-button>
+        </n-card>
+
+        <n-card class="sync-results-card" :bordered="false">
+          <template #header>
+            <div class="card-title-row">
+              <span>最近同步结果</span>
+              <a href="#sync-results" @click.prevent="showSyncLogPlaceholder">查看日志</a>
+            </div>
+          </template>
+          <div v-for="result in syncResults" :key="result.time + result.title" class="sync-result-row">
+            <span :class="['result-dot', result.tone]"></span>
+            <div><strong>{{ result.title }}</strong><small>{{ result.time }} · {{ result.status }}</small></div>
+          </div>
+        </n-card>
+      </div>
+    </section>
+
+    <section class="lower-config-grid">
+      <n-card title="全部资料节点处理人" class="config-section-card" :bordered="false">
+        <n-alert type="info" :show-icon="false" style="margin-bottom:12px">
+          当前资料节点的处理人可上传、在线编辑并完成流转；原上传人可删除自己的附件。
+        </n-alert>
+        <div class="stage-assignee-list">
+          <div v-for="stage in stageAssignees" :key="stage.stage_code" class="stage-assignee-row">
+            <n-text>{{ stage.stage_name }}</n-text>
+            <n-select v-model:value="stage.user_ids" :options="userOptions" multiple filterable />
+            <n-button type="primary" size="small" @click="saveStageAssignees(stage)">保存</n-button>
+          </div>
+        </div>
+      </n-card>
+      <NodeTransitionsEditor :nodes="nodes" :transitions="transitions" @save="saveTransitions" />
+      <n-card title="当前规则总览（矩阵视图）" class="config-section-card" :bordered="false">
+        <n-data-table :columns="matrixCols" :data="matrixData" :bordered="true" size="small" :pagination="false" />
+      </n-card>
+    </section>
 
     <!-- 节点内多级审批配置 -->
-    <n-card title="节点内多级审批（多级系统）">
+    <n-card title="节点内多级审批（多级系统）" class="config-section-card node-version-card" :bordered="false">
       <template #header-extra>
         <n-tag type="info" size="small">编辑节点可一次性配置所有级别（事务化提交）</n-tag>
       </template>
@@ -238,7 +305,7 @@
         </n-space>
       </n-card>
     </n-modal>
-  </n-space>
+  </section>
 </template>
 
 <script setup>
@@ -258,6 +325,51 @@ const dialog = useDialog()
 const nodeLabels = { 1: '客户下单', 2: '下ERP订单', 3: '订单评审', 4: '采购订单申请', 5: '出货申请', 6: '出货财务复核' }
 const nodes = [1,2,3,4,5,6].map(i => ({ id: i, label: nodeLabels[i] }))
 const stageAssignees = ref([])
+
+// PMC 配置与 ERP 同步区是管理页的可视化配置入口。ERP 尚未接入时，
+// 这里保留本地占位状态，避免误调用真实 ERP 接口。
+const pmcStageCodes = ['pmc_plan_order', 'pmc_material_kit', 'pmc_production_plan']
+const pmcCompletionRules = {
+  pmc_plan_order: '人工确认完成',
+  pmc_material_kit: '人工确认完成',
+  pmc_production_plan: '人工确认完成',
+}
+const completionRuleOptions = [
+  { label: '人工确认完成', value: 'manual' },
+]
+const pmcStageAssignees = computed(() => {
+  const selected = stageAssignees.value.filter(stage => {
+    const code = String(stage.stage_code || '').toLowerCase()
+    const name = String(stage.stage_name || '')
+    return code.includes('pmc') || name.includes('PMC') || name.includes('物料齐套') || name.includes('生产计划') || name.includes('下推')
+  })
+  if (selected.length) return selected.slice(0, 3)
+  return [
+    { stage_code: 'pmc_plan_order', stage_name: '审批下推计划订单完成', user_ids: [] },
+    { stage_code: 'pmc_material_kit', stage_name: '物料齐套确认', user_ids: [] },
+    { stage_code: 'pmc_production_plan', stage_name: 'PMC 生产计划已下发', user_ids: [] },
+  ]
+})
+function pmcCompletionRule(stageCode) {
+  return pmcCompletionRules[stageCode] || '人工确认完成'
+}
+
+const erpSyncState = reactive({
+  lastSuccess: '今天 10:28:04',
+  nextRun: '10:33:00',
+  interval: '5',
+  window: '08:00–20:00',
+})
+const syncIntervalOptions = [
+  { label: '5 分钟', value: '5' },
+  { label: '15 分钟', value: '15' },
+  { label: '30 分钟', value: '30' },
+]
+const syncResults = ref([
+  { title: '本次同步 128 单，状态变更 9 单', time: '10:28:04', status: '成功', tone: 'success' },
+  { title: '发现 3 个 ERP 订单未匹配', time: '10:23:02', status: '异常', tone: 'warning' },
+  { title: '生成采购/委外/自制分支 12 条', time: '10:18:03', status: '成功', tone: 'neutral' },
+])
 
 // --- Transitions ---
 const transitions = ref([])
@@ -542,6 +654,34 @@ async function loadUsers() {
 async function loadStageAssignees() {
   try { const r = await getStageAssignees(); stageAssignees.value = r.data } catch { message.error('资料节点处理人加载失败') }
 }
+async function savePmcStage(stage) {
+  await saveStageAssignees(stage)
+}
+
+function showSaveGuidance() {
+  dialog.info({
+    title: '保存配置说明',
+    content: '处理人配置请在对应节点行单独保存；流程跳转范围和多级审批配置仍使用下方原有编辑入口。ERP 定时同步目前为占位展示，待后续接入真实接口。',
+    positiveText: '知道了',
+  })
+}
+
+function notifyPlaceholder() {
+  message.info('ERP 同步尚未接入，当前仅保存页面占位设置')
+}
+
+function requestPlaceholderSync() {
+  const now = new Date()
+  const pad = n => String(n).padStart(2, '0')
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+  erpSyncState.lastSuccess = `今天 ${time}`
+  message.info('ERP 同步接口尚未接入，本次仅更新占位反馈')
+}
+
+function showSyncLogPlaceholder() {
+  message.info('同步日志将在 ERP 接口接入后开放')
+}
+
 async function saveStageAssignees(stage) {
   try {
     await updateStageAssignees(stage.stage_code, stage.user_ids)
@@ -556,3 +696,41 @@ onMounted(() => {
   loadNodeTree()
 })
 </script>
+
+<style scoped>
+.workflow-config-page { min-height: 100%; padding: 4px 0 32px; color: #182334; }
+.page-heading, .card-title-row, .sync-setting-row, .stage-assignee-row { display: flex; align-items: center; }
+.page-heading { justify-content: space-between; gap: 24px; margin-bottom: 20px; }
+.page-heading h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; }
+.page-heading p { margin: 8px 0 0; color: #6b7c95; font-size: 14px; }
+.top-config-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(340px, .95fr); gap: 18px; align-items: start; }
+.sync-column { display: grid; gap: 18px; }
+:deep(.pmc-config-card), :deep(.erp-sync-card), :deep(.sync-results-card), :deep(.config-section-card) { border: 1px solid #e4eaf2; border-radius: 12px; box-shadow: 0 8px 24px rgba(38, 61, 89, .06); background: #fff; }
+:deep(.erp-sync-card) { border-color: #b8ead4; background: linear-gradient(180deg, #f5fffa 0%, #fff 100%); }
+.card-title-row { justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 700; }
+.card-title-row a { color: #2563eb; font-size: 13px; font-weight: 500; text-decoration: none; }
+.pmc-stage-list { display: grid; }
+.pmc-stage-row { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(180px, 1.35fr) minmax(130px, 1fr) auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid #edf1f5; }
+.pmc-stage-row:last-child { border-bottom: 0; }
+.pmc-stage-row strong { align-self: center; font-size: 13px; line-height: 1.45; }
+.skip-warning { margin-top: 14px; padding: 10px 12px; border: 1px solid #f3c98a; border-radius: 8px; color: #a45b0a; background: #fff8eb; font-size: 13px; line-height: 1.6; }
+.sync-status { display: flex; align-items: center; gap: 8px; color: #118653; font-weight: 700; }
+.sync-status > span, .result-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #18a058; }
+.sync-time { margin: 14px 0 18px; color: #6b7c95; font-size: 13px; line-height: 1.7; }
+.sync-setting-row { justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid #e7f1ec; }
+.sync-setting-row strong { font-size: 13px; }
+.sync-setting-row :deep(.n-select), .sync-setting-row :deep(.n-input) { width: 120px; }
+.sync-results-card :deep(.n-card__content) { padding-top: 4px; }
+.sync-result-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; }
+.sync-result-row > div { display: grid; gap: 4px; }
+.sync-result-row strong { font-size: 13px; font-weight: 500; }
+.sync-result-row small { color: #6b7c95; font-size: 12px; }
+.result-dot.warning { background: #f0a020; }
+.result-dot.neutral { background: #b9c5d3; }
+.lower-config-grid { display: grid; gap: 18px; margin-top: 18px; }
+.stage-assignee-list { display: grid; gap: 10px; }
+.stage-assignee-row { gap: 12px; }
+.stage-assignee-row :deep(.n-select) { flex: 1; }
+@media (max-width: 900px) { .top-config-grid { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; } .pmc-stage-row { grid-template-columns: 1fr; } .stage-assignee-row { align-items: stretch; flex-direction: column; } }
+</style>
