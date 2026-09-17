@@ -21,7 +21,7 @@ describe('订单管理与流程配置页面结构', () => {
     expect(source).toContain('router.push')
   })
 
-  it('流程配置页突出 PMC、ERP 同步和同步结果，同时保留历史与编辑能力', () => {
+  it('流程配置页突出 PMC、ERP 同步和流转配置，不再包含审批配置', () => {
     const source = readPage('WorkflowConfigPage.vue')
 
     expect(source).toContain('pmc-config-card')
@@ -31,8 +31,10 @@ describe('订单管理与流程配置页面结构', () => {
     expect(source).toContain('material_kitting_confirmed')
     expect(source).toContain('pmc_production_plan_released')
     expect(source).toContain("value: 'manual'")
-    expect(source).toContain('showHistory')
-    expect(source).toContain('doRevertNode')
-    expect(source).toContain('confirmEditNode')
+    expect(source).toContain('NodeTransitionsEditor')
+    expect(source).not.toContain('node-version-card')
+    expect(source).not.toContain('showHistory')
+    expect(source).not.toContain('doRevertNode')
+    expect(source).not.toContain('confirmEditNode')
   })
 })

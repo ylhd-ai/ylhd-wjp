@@ -10,7 +10,6 @@ export const useUserStore = defineStore('user', () => {
   const role = computed(() => user.value?.role || '')
   const isAdmin = computed(() => role.value === 'admin')
   const isViewer = computed(() => role.value === 'viewer')
-  const isApprover = computed(() => role.value === 'approver' || role.value === 'viewer')
   const canCreateOrders = computed(() => user.value?.can_create_orders === true)
 
   function setAuth(t) {
@@ -33,5 +32,5 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
-  return { user, token, isLoggedIn, role, isAdmin, isViewer, isApprover, canCreateOrders, setAuth, clearAuth, fetchUser }
+  return { user, token, isLoggedIn, role, isAdmin, isViewer, canCreateOrders, setAuth, clearAuth, fetchUser }
 })

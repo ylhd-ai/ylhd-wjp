@@ -11,13 +11,12 @@ const routes = [
       { path: 'orders/create', name: 'OrderCreate', component: () => import('../pages/OrderCreatePage.vue'), meta: { canCreateOrders: true } },
       { path: 'orders/entry-history', name: 'EntryHistory', component: () => import('../pages/EntryHistoryPage.vue'), meta: { entryHistory: true } },
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true },
-      { path: 'approval', name: 'Approval', component: () => import('../pages/ApprovalPage.vue') },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
       { path: 'workflow-config', name: 'WorkflowConfig', component: () => import('../pages/WorkflowConfigPage.vue'), meta: { role: 'admin' } },
-      { path: 'approval-history', name: 'ApprovalHistory', component: () => import('../pages/ApprovalHistoryPage.vue') },
       { path: 'transition-history', name: 'TransitionHistory', component: () => import('../pages/TransitionHistoryPage.vue') },
     ]
-  }
+  },
+  { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
 ]
 
 const router = createRouter({

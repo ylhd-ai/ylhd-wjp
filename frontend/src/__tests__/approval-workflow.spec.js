@@ -1,14 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import { buildMenuOptions } from '../components/Layout.vue'
+import router from '../router/index.js'
 import orderDetailSource from '../pages/OrderDetailPage.vue?raw'
 import layoutSource from '../components/Layout.vue?raw'
+import workflowConfigSource from '../pages/WorkflowConfigPage.vue?raw'
+import userManagementSource from '../pages/UserManagementPage.vue?raw'
 
 describe('continuous-flow order detail', () => {
-  it('does not expose legacy approval navigation', () => {
+  it('does not expose approval navigation or routes', () => {
     const keys = buildMenuOptions({ role: 'approver', canCreateOrders: false }).map(item => item.key)
     expect(keys).not.toContain('/approval')
     expect(keys).not.toContain('/approval-history')
     expect(keys).toContain('/transition-history')
+    expect(router.getRoutes().map(route => route.path)).not.toContain('/approval')
+    expect(router.getRoutes().map(route => route.path)).not.toContain('/approval-history')
+    expect(router.getRoutes().some(route => route.redirect === '/dashboard')).toBe(true)
+  })
+
+  it('removes approval configuration and role wording from user-facing admin pages', () => {
+    expect(workflowConfigSource).not.toContain('node-version-card')
+    expect(workflowConfigSource).not.toContain('showHistory')
+    expect(workflowConfigSource).not.toContain('doRevertNode')
+    expect(workflowConfigSource).not.toContain('confirmEditNode')
+    expect(userManagementSource).not.toContain('审批人')
+    expect(userManagementSource).toContain('业务处理人')
   })
 
   it('uses the approved dark shell for the production application', () => {

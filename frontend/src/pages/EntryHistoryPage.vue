@@ -64,13 +64,15 @@ const total = ref(0)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
 
 const statusOptions = [
-  { label: '待审批', value: 'pending' },
-  { label: '审批中', value: 'approved' },
+  { label: '进行中', value: 'in_progress' },
+  { label: '待处理', value: 'pending' },
+  { label: '已暂停', value: 'paused' },
+  { label: '已终止', value: 'terminated' },
   { label: '已驳回', value: 'rejected' },
   { label: '已完成', value: 'completed' },
 ]
-const statusText = { pending: '待审批', approved: '审批中', rejected: '已驳回', completed: '已完成' }
-const statusType = { pending: 'warning', approved: 'info', rejected: 'error', completed: 'success' }
+const statusText = { in_progress: '进行中', pending: '待处理', paused: '已暂停', terminated: '已终止', rejected: '已驳回', completed: '已完成' }
+const statusType = { in_progress: 'info', pending: 'warning', paused: 'warning', terminated: 'error', rejected: 'error', completed: 'success' }
 
 const columns = [
   {

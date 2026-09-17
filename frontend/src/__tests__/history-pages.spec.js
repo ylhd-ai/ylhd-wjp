@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { buildMenuOptions } from '../components/Layout.vue'
-import { entryHistory, myApprovalHistory } from '../api/orders.js'
+import { entryHistory } from '../api/orders.js'
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 vi.mock('axios', () => ({
@@ -19,10 +19,8 @@ describe('history page contracts', () => {
     expect(buildMenuOptions({ role: 'admin', canCreateOrders: true }).map(item => item.key)).not.toContain('/orders/entry-history')
   })
 
-  it('exposes paginated entry and approval history API contracts', async () => {
+  it('exposes paginated entry history API contract', async () => {
     await entryHistory({ page: 1, page_size: 20 })
     expect(mockGet).toHaveBeenCalledWith('/orders/entry-history', { params: { page: 1, page_size: 20 } })
-    await myApprovalHistory({ page: 1, page_size: 20 })
-    expect(mockGet).toHaveBeenCalledWith('/orders/approvals/my', { params: { page: 1, page_size: 20 } })
   })
 })

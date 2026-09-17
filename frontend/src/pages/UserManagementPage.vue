@@ -4,7 +4,7 @@
       <n-space>
         <n-button @click="syncUsers" :loading="syncing">同步企微用户</n-button>
         <n-text depth="3" style="font-size:12px">
-          提示：节点的审批人分配请到「流程配置」中编辑节点级别时设置。
+          提示：资料节点处理人请到「流程配置」中统一设置。
         </n-text>
       </n-space>
       <OrderTable :columns="columns" :data="users" :pagination="false" :loading="loading" />
@@ -17,12 +17,12 @@
           <n-form-item label="角色">
             <n-select v-model:value="editUser.role" :options="roleOpts" />
           </n-form-item>
-          <n-form-item label="负责节点">
+          <n-form-item label="负责资料节点">
             <n-text depth="3" style="font-size:12px">
               {{ editNodeSummary || '（无）' }}
             </n-text>
             <n-text depth="3" style="font-size:11px;display:block;margin-top:4px;color:#999">
-              在「流程配置 → 编辑节点」中调整各节点的审批人
+              在「流程配置」中调整资料节点处理人
             </n-text>
           </n-form-item>
           <n-form-item label="订单录入权限">
@@ -57,7 +57,7 @@ import { getAdminUsers, updateAdminUser, resetAdminUserPassword, syncUsers as sy
 const message = useMessage()
 const users = ref([]); const loading = ref(false); const syncing = ref(false)
 const showEdit = ref(false); const editUser = ref(null); const newPassword = ref(''); const resettingPassword = ref(false)
-const roleOpts = [{ label: '管理员', value: 'admin' }, { label: '审批人', value: 'approver' }, { label: '观察者', value: 'viewer' }]
+const roleOpts = [{ label: '管理员', value: 'admin' }, { label: '业务处理人', value: 'approver' }, { label: '观察者', value: 'viewer' }]
 const nodeLabels = { 1: '客户下单', 2: '下ERP订单', 3: '订单评审', 4: '采购订单申请', 5: '出货申请', 6: '出货财务复核' }
 const wecomStatusMap = { 1: '启用', 0: '已禁用' }
 
@@ -69,7 +69,7 @@ const editNodeSummary = computed(() => {
 const columns = [
   { title: '企微UserID', key: 'wecom_userid', width: 130 },
   { title: '姓名', key: 'display_name', width: 100 },
-  { title: '角色', key: 'role', width: 90, render(r) { const m = { admin: '管理员', approver: '审批人', viewer: '观察者' }; return m[r.role] || r.role } },
+  { title: '角色', key: 'role', width: 100, render(r) { const m = { admin: '管理员', approver: '业务处理人', viewer: '观察者' }; return m[r.role] || r.role } },
   { title: '企微状态', key: 'wecom_status', width: 90, render(r) { return h(NTag, { type: r.wecom_status === 1 ? 'success' : 'error', size: 'small' }, { default: () => wecomStatusMap[r.wecom_status] || r.wecom_status }) } },
   { title: '录入权限', key: 'can_create_orders', width: 90, render(r) { return r.can_create_orders ? '允许' : '禁止' } },
   { title: '负责节点', key: 'approver_node_ids', width: 200, render(r) {

@@ -50,7 +50,7 @@ export const stageLabels = {
 }
 
 export const filterTypeMap = {
-  pending_approval: { label: '待审批' },
+  pending_approval: { label: '当前待处理' },
   today_new:       { label: '今日新增' },
   in_progress:     { label: '进行中' },
   paused:          { label: '已暂停' },

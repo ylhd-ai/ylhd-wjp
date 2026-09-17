@@ -40,9 +40,4 @@ describe('orders API', () => {
     expect(mockPost).toHaveBeenCalledWith('/orders', data)
   })
 
-  it('approveOrder → POST /orders/:id/approve', async () => {
-    const body = { action: 'approve', target_node_id: 2 }
-    await api.approveOrder(1, body)
-    expect(mockPost).toHaveBeenCalledWith('/orders/1/approve', body)
-  })
 })

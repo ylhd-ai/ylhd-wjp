@@ -40,7 +40,6 @@
 export function buildMenuOptions(store) {
   const role = store.role
   const isAdmin = role === 'admin'
-  const canReview = role === 'approver' || role === 'viewer'
   const canCreateOrders = store.canCreateOrders === true || store.canCreateOrders?.value === true
   const items = [
     { label: '首页看板', key: '/dashboard' },
@@ -54,9 +53,7 @@ export function buildMenuOptions(store) {
     items.push({ label: '用户管理', key: '/users' })
     items.push({ label: '流程配置', key: '/workflow-config' })
   }
-  if (canReview) {
-    items.push({ label: '流转历史', key: '/transition-history' })
-  }
+  items.push({ label: '流转历史', key: '/transition-history' })
   return items
 }
 </script>
@@ -77,14 +74,12 @@ const store = useUserStore()
 const { doLogout } = useAuth()
 
 const activeKey = computed(() => route.path)
-const roleLabel = computed(() => ({ admin: '管理员', approver: '审批人', viewer: '观察者' }[store.role] || store.role))
+const roleLabel = computed(() => ({ admin: '管理员', approver: '业务处理人', viewer: '观察者' }[store.role] || store.role))
 const pageTitle = computed(() => ({
   '/dashboard': '数据全览',
   '/orders': '订单管理',
   '/orders/create': '询案发起',
   '/orders/entry-history': '询案发起历史',
-  '/approval': '我的审批',
-  '/approval-history': '审批历史',
   '/transition-history': '流转历史',
   '/users': '用户管理',
   '/workflow-config': '流程配置',
