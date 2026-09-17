@@ -74,6 +74,14 @@ const statusOptions = [
 const statusText = { in_progress: '进行中', pending: '待处理', paused: '已暂停', terminated: '已终止', rejected: '已驳回', completed: '已完成' }
 const statusType = { in_progress: 'info', pending: 'warning', paused: 'warning', terminated: 'error', rejected: 'error', completed: 'success' }
 
+function normalizeLifecycleStatus(value) {
+  return String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+function entryStatusLabel(value) {
+  return statusText[value] || '待处理'
+}
+
 const columns = [
   {
     title: '询案号',
@@ -95,7 +103,10 @@ const columns = [
     title: '状态',
     key: 'status',
     width: 100,
-    render: row => h(NTag, { type: statusType[row.status] || 'default', size: 'small' }, { default: () => statusText[row.status] || row.status }),
+    render: row => {
+      const status = normalizeLifecycleStatus(row.status)
+      return h(NTag, { type: statusType[status] || 'default', size: 'small' }, { default: () => entryStatusLabel(normalizeLifecycleStatus(row.status)) })
+    },
   },
   { title: '录入时间', key: 'created_at', width: 170, render: row => formatDateTime(row.created_at) },
   { title: '操作', key: 'actions', width: 80, render: row => h(NButton, { size: 'small', onClick: () => openDetail(row.id) }, { default: () => '查看' }) },
