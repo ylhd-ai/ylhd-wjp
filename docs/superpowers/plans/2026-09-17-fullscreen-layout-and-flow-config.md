@@ -108,7 +108,7 @@ def test_rejects_unsupported_erp_sync_interval(self):
 
 - [ ] **Step 2: 确认失败** — Run `python -m unittest backend.tests.test_order_flow_configuration -v`; expected FAIL because validation is absent.
 
-- [ ] **Step 3: 最小实现** — 创建仅含 `interval_minutes`、`execution_window`、`updated_at` 的 `ErpSyncSettings` 表和模型；用 `get_stage()` 校验规则目标，目标必须是来源之后的连续节点。间隔只接受 5、15、30、60，时间段符合 `HH:MM-HH:MM`。保存规则时将节点编码逗号序列化到现有 `OrderStageConfig` 字段；首次读取调度设置返回默认单行配置。
+- [ ] **Step 3: 最小实现** — 创建仅含 `interval_minutes`、`execution_window`、`updated_at` 的 `ErpSyncSettings` 表和模型；用 `get_stage()` 校验规则目标：驳回目标必须位于来源之前，跳过目标必须位于来源之后。间隔只接受 5、15、30、60，时间段符合 `HH:MM-HH:MM`。保存规则时将节点编码逗号序列化到现有 `OrderStageConfig` 字段；首次读取调度设置返回默认单行配置。
 
 - [ ] **Step 4: 确认通过** — Run `python -m unittest backend.tests.test_order_flow_configuration -v`; expected PASS.
 
