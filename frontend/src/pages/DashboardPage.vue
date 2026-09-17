@@ -127,11 +127,17 @@ const phaseRows = computed(() => {
 
 const activityRows = computed(() => recentActivity.value.slice(0, 4).map(item => ({
   ...item,
-  title: `${item.inquiry_no || '订单'} ${item.event_label || '状态更新'}`,
+  title: `${item.inquiry_no || '订单'} ${normalizeActivityLabel(item.event_label)}`,
   description: item.operator_name ? `${item.operator_name} 已完成节点处理` : '订单状态已更新',
   relativeTime: relativeTime(item.created_at),
   tone: activityTone(item),
 })))
+
+function normalizeActivityLabel(label) {
+  return String(label || '状态更新')
+    .replaceAll('审批通过', '节点完成')
+    .replaceAll('审批', '处理')
+}
 
 function countForNode(nodeId) {
   const item = nodeData.value.find(entry => Number(entry.node_id) === nodeId)

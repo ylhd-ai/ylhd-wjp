@@ -5,6 +5,7 @@ import orderDetailSource from '../pages/OrderDetailPage.vue?raw'
 import layoutSource from '../components/Layout.vue?raw'
 import workflowConfigSource from '../pages/WorkflowConfigPage.vue?raw'
 import userManagementSource from '../pages/UserManagementPage.vue?raw'
+import dashboardSource from '../pages/DashboardPage.vue?raw'
 
 describe('continuous-flow order detail', () => {
   it('does not expose approval navigation or routes', () => {
@@ -24,6 +25,8 @@ describe('continuous-flow order detail', () => {
     expect(workflowConfigSource).not.toContain('confirmEditNode')
     expect(userManagementSource).not.toContain('审批人')
     expect(userManagementSource).toContain('业务处理人')
+    expect(dashboardSource).toContain('normalizeActivityLabel')
+    expect(dashboardSource).not.toContain("${item.inquiry_no || '订单'} ${item.event_label || '状态更新'}")
   })
 
   it('uses the approved dark shell for the production application', () => {
