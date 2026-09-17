@@ -1,27 +1,66 @@
 <template>
-  <n-card title="订单管理" class="page-card">
-    <n-space vertical size="large">
-      <n-space v-if="activeFilter" align="center">
-        <n-tag type="info" closable @close="clearFilter">{{ activeFilter.label }}</n-tag>
-      </n-space>
-      <n-space>
-        <n-input v-model:value="search" placeholder="搜索询案号/客户..." clearable style="width:240px" @input="updateListContext({ search: search, page: 1 })" />
-        <n-select v-model:value="nodeFilter" :options="nodeOpts" placeholder="筛选节点" clearable style="width:180px" @update:value="updateListContext({ node: nodeFilter, page: 1 })" />
-      </n-space>
-      <OrderTable :columns="columns" :data="orders" :pagination="pagination" :loading="loading"
-        @page-change="(p) => updateListContext({ page: p })" @page-size-change="(s) => updateListContext({ pageSize: s, page: 1 })" />
-    </n-space>
-  </n-card>
+  <main class="order-list-page">
+    <header class="page-heading">
+      <div>
+        <h1>订单列表</h1>
+        <p>当前阶段、节点、ERP 分支进度和处理人一屏可见。</p>
+      </div>
+      <n-button type="primary" @click="router.push('/orders/create')">新建询案</n-button>
+    </header>
+
+    <div v-if="activeFilter" class="active-filter">
+      <span>当前汇总筛选：</span>
+      <n-tag type="info" closable @close="clearFilter">{{ activeFilter.label }}</n-tag>
+    </div>
+
+    <section class="filter-bar" aria-label="订单筛选">
+      <n-select
+        v-model:value="nodeFilter"
+        :options="nodeOpts"
+        placeholder="全部阶段"
+        clearable
+        @update:value="(value) => updateListContext({ nodeFilter: value, page: 1 })"
+      />
+      <n-select class="visual-filter" placeholder="全部节点" disabled />
+      <n-select class="visual-filter" placeholder="全部处理人" disabled />
+      <n-select
+        v-model:value="filterType"
+        :options="lifecycleOpts"
+        placeholder="生命周期：全部"
+        clearable
+        @update:value="(value) => updateListContext({ filterType: value, page: 1 })"
+      />
+      <n-select class="visual-filter" placeholder="ERP 状态：全部" disabled />
+      <n-input
+        v-model:value="search"
+        class="search-filter"
+        placeholder="搜索询案号、立项号或客户"
+        clearable
+        @update:value="(value) => updateListContext({ search: value, page: 1 })"
+      />
+    </section>
+
+    <n-card class="order-list-card" :bordered="false">
+      <OrderTable
+        :columns="columns"
+        :data="orders"
+        :pagination="pagination"
+        :loading="loading"
+        @page-change="(p) => updateListContext({ page: p })"
+        @page-size-change="(s) => updateListContext({ pageSize: s, page: 1 })"
+      />
+    </n-card>
+  </main>
 </template>
 
 <script setup>
-import { ref, h, computed, watch } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { NCard, NSpace, NInput, NSelect, NButton, NTag } from 'naive-ui'
+import { computed, h, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NButton, NCard, NInput, NSelect, NTag } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
 import { listOrders } from '../api/orders'
 import { formatDateTime } from '../utils/time'
-import { nodeLabels, filterTypeMap } from '../utils/constants'
+import { filterTypeMap, nodeLabels, phaseLabels, stageLabels } from '../utils/constants'
 import { orderDetailLocation, orderListReturnPath } from '../utils/order-navigation'
 
 const router = useRouter()
@@ -35,7 +74,9 @@ const pageSize = ref(20)
 const total = ref(0)
 const filterType = ref(null)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
-const nodeOpts = [1, 2, 3, 4, 5, 6].map(i => ({ label: nodeLabels[i], value: i }))
+const nodeOpts = [1, 2, 3, 4, 5, 6].map((id) => ({ label: phaseLabels[id] || nodeLabels[id], value: id }))
+const lifecycleOpts = Object.entries(filterTypeMap).map(([value, item]) => ({ label: item.label, value }))
+const erpStageCodes = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'supply_orders_released'])
 
 const activeFilter = computed(() => {
   if (!filterType.value) return null
@@ -43,12 +84,96 @@ const activeFilter = computed(() => {
 })
 
 const columns = [
-  { title: '询案号', key: 'inquiry_no', width: 180, render(r) { return r.inquiry_no || '暂无询案号' } },
-  { title: '客户', key: 'customer_name', width: 140 },
-  { title: '当前节点', key: 'current_node_id', width: 120, render(r) { const label = r.current_node_id ? (nodeLabels[r.current_node_id] || r.current_node_id) : '-'; return h(NTag, { type: 'info', size: 'small' }, { default: () => label }) } },
-  { title: '创建时间', key: 'created_at', width: 170, render(r) { return formatDateTime(r.created_at) } },
-  { title: '操作', key: 'actions', width: 80, render(r) { return h(NButton, { size: 'small', onClick: () => openDetail(r.id) }, { default: () => '详情' }) } }
+  {
+    title: '询案号 / 立项号',
+    key: 'order_meta',
+    width: 210,
+    render(row) {
+      return h('div', { class: 'order-meta' }, [
+        h('strong', `询案：${row.inquiry_no || '待填写'}`),
+        h('span', `立项：${row.project_no || '待补充'}`),
+      ])
+    },
+  },
+  { title: '客户', key: 'customer_name', width: 150, ellipsis: { tooltip: true } },
+  {
+    title: '当前阶段',
+    key: 'current_node_id',
+    width: 125,
+    render(row) {
+      return h(NTag, { class: ['phase-tag', phaseClass(row.current_node_id)], size: 'small', bordered: false }, { default: () => phaseLabels[row.current_node_id] || nodeLabels[row.current_node_id] || '未分配阶段' })
+    },
+  },
+  {
+    title: '当前节点',
+    key: 'current_stage_code',
+    minWidth: 190,
+    render(row) {
+      const isErp = erpStageCodes.has(row.current_stage_code)
+      return h('div', { class: 'stage-cell' }, [
+        h('strong', stageLabels[row.current_stage_code] || nodeLabels[row.current_node_id] || '待处理'),
+        h('span', { class: isErp ? 'erp-note' : 'manual-note' }, isErp ? 'ERP 数据待同步' : '人工节点'),
+      ])
+    },
+  },
+  {
+    title: '分支进度',
+    key: 'branch_progress',
+    width: 125,
+    render(row) {
+      const isErp = erpStageCodes.has(row.current_stage_code)
+      return h('span', { class: ['branch-progress', isErp ? 'erp' : 'manual'] }, isErp ? 'ERP 待同步' : '—')
+    },
+  },
+  {
+    title: '当前处理人',
+    key: 'handler',
+    width: 130,
+    render(row) {
+      return row.current_handler_name || row.handler_name || '待配置'
+    },
+  },
+  {
+    title: '状态',
+    key: 'status',
+    width: 104,
+    render(row) {
+      return h(NTag, { class: 'lifecycle', type: lifecycleType(row.status), size: 'small', bordered: false }, { default: () => lifecycleLabel(row.status) })
+    },
+  },
+  {
+    title: '更新时间',
+    key: 'updated_at',
+    width: 155,
+    render(row) {
+      return formatDateTime(row.updated_at || row.created_at)
+    },
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 80,
+    fixed: 'right',
+    render(row) {
+      return h(NButton, { size: 'small', type: 'primary', secondary: true, onClick: () => openDetail(row.id) }, { default: () => '详情' })
+    },
+  },
 ]
+
+function phaseClass(nodeId) {
+  return `phase-${nodeId || 1}`
+}
+
+function lifecycleLabel(status) {
+  return ({ pending: '进行中', approved: '进行中', in_progress: '进行中', paused: '已暂停', terminated: '已终止', completed: '结案完成', rejected: '已驳回' })[status] || status || '进行中'
+}
+
+function lifecycleType(status) {
+  if (status === 'completed') return 'success'
+  if (status === 'paused') return 'warning'
+  if (status === 'terminated' || status === 'rejected') return 'error'
+  return 'success'
+}
 
 function asPositiveInteger(value, fallback) {
   const parsed = Number(value)
@@ -91,15 +216,15 @@ function openDetail(id) {
 async function fetchData() {
   loading.value = true
   try {
-    const res = await listOrders({
+    const response = await listOrders({
       page: page.value,
       page_size: pageSize.value,
       node: nodeFilter.value,
       search: search.value || undefined,
       filter_type: filterType.value || undefined,
     })
-    orders.value = res.data.items
-    total.value = res.data.total
+    orders.value = response.data.items
+    total.value = response.data.total
     pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
   } finally {
     loading.value = false
@@ -119,3 +244,33 @@ watch(() => route.fullPath, () => {
   fetchData()
 }, { immediate: true })
 </script>
+
+<style scoped>
+.order-list-page { width: 100%; max-width: 1180px; margin: 0 auto; }
+.page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 4px 0 20px; }
+.page-heading h1 { margin: 0; color: #17253a; font-size: 26px; font-weight: 780; }
+.page-heading p { margin: 7px 0 0; color: #71819a; font-size: 13px; }
+.active-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: #71819a; font-size: 13px; }
+.filter-bar { display: grid; grid-template-columns: repeat(5, minmax(112px, 1fr)) minmax(190px, 1.45fr); gap: 10px; margin-bottom: 16px; }
+.filter-bar :deep(.n-base-selection) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
+.filter-bar :deep(.n-base-selection--disabled) { opacity: 1; background: #f8fafc; }
+.filter-bar :deep(.n-base-selection--disabled .n-base-selection-placeholder) { color: #8794a8; }
+.search-filter :deep(.n-input) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
+.order-list-card { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(30, 52, 82, .06); }
+.order-list-card :deep(.n-card__content) { padding: 20px; }
+.order-list-card :deep(.n-data-table-wrapper) { overflow-x: auto; }
+.order-list-card :deep(.n-data-table-th) { height: 43px; color: #677991; font-size: 12px; font-weight: 600; background: #f7f9fc; }
+.order-list-card :deep(.n-data-table-td) { padding-top: 13px; padding-bottom: 13px; color: #223047; font-size: 13px; border-bottom-color: #e7edf4; }
+.order-list-card :deep(.n-data-table-tr:hover .n-data-table-td) { background: #f7fbff; }
+.order-list-card :deep(.n-data-table-pagination) { margin-top: 18px; }
+.order-meta strong, .order-meta span, .stage-cell strong, .stage-cell span { display: block; }
+.order-meta strong, .stage-cell strong { color: #1d2d44; font-size: 13px; font-weight: 700; }
+.order-meta span, .stage-cell span { margin-top: 4px; color: #71819a; font-size: 12px; }
+.manual-note { color: #71819a; }.erp-note { color: #2563eb; }
+.phase-tag { font-weight: 600; }.phase-tag.phase-1 { color: #158260; background: #e7f7f0; }.phase-tag.phase-2 { color: #2563eb; background: #e9f1ff; }.phase-tag.phase-3 { color: #7c3aed; background: #f1e9ff; }.phase-tag.phase-4 { color: #c46a08; background: #fff2df; }.phase-tag.phase-5 { color: #cf3e45; background: #ffebed; }.phase-tag.phase-6 { color: #167c61; background: #e7f7f0; }
+.branch-progress { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 15px; font-size: 12px; }.branch-progress.erp { color: #176e55; background: #e4f7ee; }.branch-progress.manual { color: #71819a; background: #f3f5f8; }
+.lifecycle { font-weight: 600; }
+@media (max-width: 1050px) { .filter-bar { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
+@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; }.filter-bar { grid-template-columns: 1fr 1fr; }.search-filter { grid-column: 1 / -1; }.order-list-card :deep(.n-card__content) { padding: 12px; } }
+@media (max-width: 440px) { .filter-bar { grid-template-columns: 1fr; }.search-filter { grid-column: auto; } }
+</style>
