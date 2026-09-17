@@ -1,205 +1,186 @@
 <template>
-  <n-space vertical size="large" class="dashboard-page">
-    <div class="dashboard-heading">
-      <div>
-        <h1>运营总览</h1>
-        <n-text depth="3">订单、审批和生产流程的综合监控</n-text>
-      </div>
-      <n-button type="primary" :loading="loading" @click="loadAll">刷新数据</n-button>
+  <main class="dashboard-page">
+    <div class="prototype-notice">
+      HTML 静态原型：用于确认信息层级、状态颜色和页面布局，不连接真实 ERP 或业务数据。
     </div>
 
-    <n-alert v-if="errorMessage" type="error" :show-icon="true">
+    <header class="dashboard-heading">
+      <div>
+        <h1>订单流转总览</h1>
+        <p>聚焦订单所在阶段、当前待办、ERP 同步与异常分支。</p>
+      </div>
+      <n-button type="primary" :loading="loading" @click="goOrders()">查看订单列表
+      </n-button>
+    </header>
+
+    <n-alert v-if="errorMessage" class="dashboard-alert" type="error" :show-icon="true">
       {{ errorMessage }}
     </n-alert>
 
-    <StatsCards :data="summary" :trend="trend" @card-click="handleCardClick" />
+    <section class="summary-grid" aria-label="订单数据汇总">
+      <button
+        v-for="card in summaryCards"
+        :key="card.key"
+        type="button"
+        class="summary-card"
+        @click="handleCardClick(card.filterKey)"
+      >
+        <span class="summary-label">{{ card.label }}</span>
+        <strong class="summary-value">{{ card.value }}</strong>
+        <small :class="['summary-helper', card.tone]">{{ card.helper }}</small>
+      </button>
+    </section>
 
-    <n-grid cols="1 s:2 m:3" responsive="screen" item-responsive x-gap="14" y-gap="14">
-      <n-grid-item span="1">
-        <n-card title="订单状态分布" class="dashboard-panel">
-          <div ref="statusRef" class="chart-box chart-box--compact"></div>
-        </n-card>
-      </n-grid-item>
-      <n-grid-item span="1">
-        <n-card title="节点积压排行" class="dashboard-panel">
-          <div ref="backlogRef" class="chart-box chart-box--compact"></div>
-        </n-card>
-      </n-grid-item>
-      <n-grid-item span="1">
-        <n-card title="近 30 天订单趋势" class="dashboard-panel">
-          <div ref="trendRef" class="chart-box chart-box--compact"></div>
-        </n-card>
-      </n-grid-item>
-    </n-grid>
-
-    <n-grid cols="1 s:2" responsive="screen" item-responsive x-gap="14" y-gap="14">
-      <n-grid-item span="1">
-        <n-card title="交付风险订单" class="dashboard-panel">
-          <n-data-table
-            remote
-            :columns="riskColumns"
-            :data="riskOrders"
-            :pagination="riskPagination"
-            :bordered="false"
-            :single-line="false"
-            :loading="riskLoading"
-            @update:page="handleRiskPage"
-          />
-        </n-card>
-      </n-grid-item>
-      <n-grid-item span="1">
-        <n-card title="最近订单动态" class="dashboard-panel">
-          <n-data-table
-            remote
-            :columns="activityColumns"
-            :data="recentActivity"
-            :pagination="activityPagination"
-            :bordered="false"
-            :single-line="false"
-            :loading="activityLoading"
-            @update:page="handleActivityPage"
-          />
-          <n-text depth="3" class="activity-retention">最近7天，共 {{ activityTotal }} 条动态</n-text>
-        </n-card>
-      </n-grid-item>
-    </n-grid>
-
-    <n-card title="各节点平均耗时" class="dashboard-panel">
-      <div class="avg-time-grid">
-        <div v-for="item in avgTimeData" :key="item.node_id" class="avg-time-row">
-          <span class="avg-time-label">{{ item.node_label }}</span>
-          <div class="avg-time-track">
-            <span class="avg-time-fill" :class="{ warning: item.avg_hours > 24 }" :style="{ width: avgWidth(item.avg_hours) }"></span>
-          </div>
-          <strong>{{ Number(item.avg_hours || 0).toFixed(1) }} 小时</strong>
+    <section class="dashboard-grid">
+      <section class="dashboard-card phase-card">
+        <div class="card-heading">
+          <h2>各阶段订单分布</h2>
+          <button type="button" class="text-link" @click="goOrders()">查看明细</button>
         </div>
-        <n-empty v-if="!avgTimeData.length" description="暂无节点耗时数据" />
-      </div>
-    </n-card>
-  </n-space>
+        <button
+          v-for="phase in phaseRows"
+          :key="phase.node"
+          type="button"
+          class="phase-row"
+          @click="goOrders({ node: phase.node })"
+        >
+          <span class="phase-label">{{ phase.label }}</span>
+          <span class="phase-track"><i :class="phase.tone" :style="{ width: phase.width }"></i></span>
+          <strong class="phase-count">{{ phase.count }} 单</strong>
+        </button>
+        <n-empty v-if="!phaseRows.length" description="暂无阶段数据" />
+      </section>
+
+      <section class="dashboard-card activity-card">
+        <div class="card-heading">
+          <h2>最近动态</h2>
+          <button type="button" class="text-link" @click="goOrders()">查看订单</button>
+        </div>
+        <button
+          v-for="item in activityRows"
+          :key="item.id"
+          type="button"
+          class="activity-row"
+          @click="goOrder(item.order_id)"
+        >
+          <span :class="['activity-dot', item.tone]"></span>
+          <span class="activity-copy">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.description }}</small>
+          </span>
+          <time>{{ item.relativeTime }}</time>
+        </button>
+        <n-empty v-if="!activityRows.length" description="暂无最近动态" />
+      </section>
+    </section>
+  </main>
 </template>
 
 <script setup>
-import { ref, h, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  NAlert, NButton, NCard, NDataTable, NEmpty, NGrid, NGridItem, NSpace, NText, NTag,
-} from 'naive-ui'
-import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
-import StatsCards from '../components/StatsCards.vue'
-import { getOverview, getSummary, getNodeDistribution, getAvgTime, getRiskOrders, getRecentActivity, ssePath } from '../api/dashboard'
+import { NAlert, NButton, NEmpty } from 'naive-ui'
+import { getOverview, getNodeDistribution, getSummary, ssePath } from '../api/dashboard'
 import { useSSE } from '../hooks/useSSE'
-import { formatDateTime } from '../utils/time'
-
-echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
+import { orderDetailLocation } from '../utils/order-navigation'
 
 const router = useRouter()
 const loading = ref(false)
 const errorMessage = ref('')
 const summary = ref({
-  today_new: 0,
   in_progress: 0,
   pending_approval: 0,
-  abnormal: 0,
-  month_amount: 0,
+  paused_orders: 0,
+  erp_sync_abnormal: 0,
+  today_completed: 0,
 })
-const trend = ref(null)
-const statusData = ref([])
 const nodeData = ref([])
-const trendData = ref([])
-const riskOrders = ref([])
 const recentActivity = ref([])
-const avgTimeData = ref([])
-const riskPage = ref(1)
-const activityPage = ref(1)
-const riskTotal = ref(0)
-const activityTotal = ref(0)
-const riskLoading = ref(false)
-const activityLoading = ref(false)
-const tablePageSize = 10
-const riskPagination = computed(() => ({ page: riskPage.value, pageSize: tablePageSize, itemCount: riskTotal.value, showSizePicker: false }))
-const activityPagination = computed(() => ({ page: activityPage.value, pageSize: tablePageSize, itemCount: activityTotal.value, showSizePicker: false }))
-
-const statusRef = ref(null)
-const backlogRef = ref(null)
-const trendRef = ref(null)
-let statusChart = null
-let backlogChart = null
-let trendChart = null
 let pollTimer = null
 
-const statusText = { pending: '待审批', approved: '审批中', rejected: '已驳回', completed: '已完成' }
-const riskText = { overdue: '已超期', due_soon: '临近交付' }
-const riskType = { overdue: 'error', due_soon: 'warning' }
-
-const riskColumns = [
-  { title: '询案号', key: 'inquiry_no', width: 130, render: row => row.inquiry_no || '暂无询案号' },
-  { title: '客户', key: 'customer_name', ellipsis: { tooltip: true } },
-  { title: '当前节点', key: 'node_label', width: 110 },
-  { title: '交付日期', key: 'delivery_date', width: 120, render: row => formatDateTime(row.delivery_date) },
-  { title: '风险', key: 'risk_type', width: 90, render: row => h(NTag, { size: 'small', type: riskType[row.risk_type] || 'warning' }, { default: () => riskText[row.risk_type] || row.risk_type }) },
+const phaseDefinitions = [
+  { node: 1, label: '寻案阶段', tone: 'green' },
+  { node: 2, label: '立项开发阶段', tone: 'blue' },
+  { node: 3, label: 'PMC 阶段', tone: 'purple' },
+  { node: 4, label: '生产阶段', tone: 'orange' },
+  { node: 5, label: '出货阶段', tone: 'red' },
 ]
 
-const activityColumns = [
-  { title: '询案号', key: 'inquiry_no', width: 130, render: row => row.inquiry_no || '暂无询案号' },
-  { title: '动态', key: 'event_label', ellipsis: { tooltip: true } },
-  { title: '操作人', key: 'operator_name', width: 90, render: row => row.operator_name || '-' },
-  { title: '时间', key: 'created_at', width: 120, render: row => formatDateTime(row.created_at) },
-]
+const summaryCards = computed(() => [
+  { key: 'in_progress', label: '进行中订单', value: summary.value.in_progress || 0, helper: '当前运行中', tone: 'green', filterKey: 'in_progress' },
+  { key: 'pending_approval', label: '当前待处理', value: summary.value.pending_approval || 0, helper: '等待节点处理', tone: 'blue', filterKey: 'pending_approval' },
+  { key: 'pmc', label: 'PMC 阶段', value: countForNode(3), helper: '按阶段汇总', tone: 'purple', filterKey: 'node:3' },
+  { key: 'paused_orders', label: '已暂停订单', value: summary.value.paused_orders || 0, helper: '等待恢复处理', tone: 'orange', filterKey: 'paused' },
+  { key: 'erp_sync_abnormal', label: 'ERP 同步异常', value: summary.value.erp_sync_abnormal || 0, helper: '当前未接入真实 ERP', tone: 'red', filterKey: 'abnormal' },
+  { key: 'today_completed', label: '今日已结案', value: summary.value.today_completed || 0, helper: '结案完成后自动归档', tone: 'green', filterKey: 'today_completed' },
+])
+
+const phaseRows = computed(() => {
+  const counts = phaseDefinitions.map(phase => countForNode(phase.node))
+  const max = Math.max(...counts, 1)
+  return phaseDefinitions.map((phase, index) => ({
+    ...phase,
+    count: counts[index],
+    width: counts[index] ? `${Math.max(8, counts[index] / max * 100)}%` : '0%',
+  }))
+})
+
+const activityRows = computed(() => recentActivity.value.slice(0, 4).map(item => ({
+  ...item,
+  title: `${item.inquiry_no || '订单'} ${item.event_label || '状态更新'}`,
+  description: item.operator_name ? `${item.operator_name} 已完成节点处理` : '订单状态已更新',
+  relativeTime: relativeTime(item.created_at),
+  tone: activityTone(item),
+})))
+
+function countForNode(nodeId) {
+  const item = nodeData.value.find(entry => Number(entry.node_id) === nodeId)
+  return Number(item?.count || 0)
+}
+
+function activityTone(item) {
+  const text = `${item.event_label || ''} ${item.node_label || ''}`
+  if (text.includes('驳回') || text.includes('异常')) return 'red'
+  if (text.includes('暂停') || text.includes('风险')) return 'orange'
+  if (text.includes('完成') || text.includes('结案')) return 'green'
+  return 'blue'
+}
+
+function relativeTime(value) {
+  if (!value) return '刚刚'
+  const time = new Date(value).getTime()
+  if (!Number.isFinite(time)) return '刚刚'
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000))
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
+}
+
+function goOrders(query = {}) {
+  const normalized = { ...query }
+  if (typeof normalized.node === 'number') normalized.node = String(normalized.node)
+  if (typeof normalized.filter_type === 'string') router.push({ path: '/orders', query: normalized })
+  else router.push({ path: '/orders', query: normalized })
+}
 
 function handleCardClick(filterKey) {
-  router.push({ path: '/orders', query: { filter_type: filterKey } })
+  if (filterKey.startsWith('node:')) {
+    goOrders({ node: filterKey.slice(5) })
+    return
+  }
+  goOrders({ filter_type: filterKey })
+}
+
+function goOrder(orderId) {
+  if (orderId) router.push(orderDetailLocation(orderId, '/orders'))
 }
 
 function setOverview(data) {
   summary.value = { ...summary.value, ...(data.summary || {}) }
-  statusData.value = data.status_distribution || []
   nodeData.value = data.node_backlog || []
-  trendData.value = data.order_trend || []
-  riskOrders.value = data.risk_orders || []
   recentActivity.value = data.recent_activity || []
-  riskTotal.value = riskOrders.value.length
-  activityTotal.value = data.recent_activity_total ?? recentActivity.value.length
-  avgTimeData.value = data.avg_node_time || []
-}
-
-async function loadRiskPage() {
-  riskLoading.value = true
-  try {
-    const response = await getRiskOrders({ page: riskPage.value, page_size: tablePageSize })
-    riskOrders.value = response.data.items || []
-    riskTotal.value = response.data.total || 0
-  } catch {
-    // Older backend responses remain usable through the overview fallback.
-  } finally {
-    riskLoading.value = false
-  }
-}
-
-async function loadActivityPage() {
-  activityLoading.value = true
-  try {
-    const response = await getRecentActivity({ page: activityPage.value, page_size: tablePageSize })
-    recentActivity.value = response.data.items || []
-    activityTotal.value = response.data.total || 0
-  } catch {
-    // Older backend responses remain usable through the overview fallback.
-  } finally {
-    activityLoading.value = false
-  }
-}
-
-async function handleRiskPage(page) {
-  riskPage.value = page
-  await loadRiskPage()
-}
-
-async function handleActivityPage(page) {
-  activityPage.value = page
-  await loadActivityPage()
 }
 
 async function loadAll() {
@@ -208,127 +189,59 @@ async function loadAll() {
   try {
     const response = await getOverview()
     setOverview(response.data)
-    await Promise.all([loadRiskPage(), loadActivityPage()])
   } catch {
     try {
-      const [summaryResponse, nodeResponse, avgResponse] = await Promise.all([
-        getSummary(), getNodeDistribution(), getAvgTime(),
-      ])
+      const [summaryResponse, nodeResponse] = await Promise.all([getSummary(), getNodeDistribution()])
       summary.value = { ...summary.value, ...summaryResponse.data }
-      nodeData.value = nodeResponse.data
-      avgTimeData.value = avgResponse.data
-      await Promise.all([loadRiskPage(), loadActivityPage()])
+      nodeData.value = nodeResponse.data || []
     } catch (error) {
       errorMessage.value = error.response?.data?.detail || '数据全览加载失败，请稍后重试'
     }
   } finally {
     loading.value = false
-    updateCharts()
   }
-}
-
-function updateCharts() {
-  if (statusChart) {
-    statusChart.setOption({
-      color: ['#2563eb', '#159a68', '#d97706', '#dc4b4b'],
-      tooltip: { trigger: 'item' },
-      legend: { bottom: 0, left: 'center', textStyle: { color: '#6b7280' } },
-      series: [{
-        type: 'pie',
-        radius: ['46%', '70%'],
-        center: ['50%', '43%'],
-        label: { formatter: '{b} {c}', color: '#374151' },
-        data: statusData.value.map(item => ({ name: item.label || statusText[item.status], value: item.count })),
-      }],
-    }, { notMerge: true })
-  }
-  if (backlogChart) {
-    const data = [...nodeData.value].sort((a, b) => b.count - a.count)
-    backlogChart.setOption({
-      tooltip: { trigger: 'axis' },
-      grid: { top: 8, right: 18, bottom: 8, left: 82 },
-      xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#eef1f4' } } },
-      yAxis: { type: 'category', inverse: true, data: data.map(item => item.node_label) },
-      series: [{
-        type: 'bar',
-        data: data.map(item => item.count),
-        barWidth: 14,
-        itemStyle: { color: '#2563eb', borderRadius: [0, 4, 4, 0] },
-      }],
-    }, { notMerge: true })
-  }
-  if (trendChart) {
-    trendChart.setOption({
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0, right: 0, textStyle: { color: '#6b7280' } },
-      grid: { top: 34, right: 12, bottom: 26, left: 34 },
-      xAxis: { type: 'category', data: trendData.value.map(item => item.date.slice(5)), axisLabel: { color: '#9ca3af', interval: 6 } },
-      yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#eef1f4' } } },
-      series: [
-        { name: '新增', type: 'line', smooth: true, showSymbol: false, data: trendData.value.map(item => item.new_count), lineStyle: { color: '#2563eb', width: 2 } },
-        { name: '完成', type: 'line', smooth: true, showSymbol: false, data: trendData.value.map(item => item.completed_count), lineStyle: { color: '#159a68', width: 2 } },
-      ],
-    }, { notMerge: true })
-  }
-}
-
-function avgWidth(value) {
-  const max = Math.max(...avgTimeData.value.map(item => Number(item.avg_hours || 0)), 24)
-  return Math.min(100, Math.max(4, Number(value || 0) / max * 100)) + '%'
 }
 
 useSSE(ssePath(), {
   onMessage(data) {
-    if (data && data.today_new !== undefined) {
-      summary.value = { ...summary.value, ...data }
-    }
+    if (data && data.in_progress !== undefined) summary.value = { ...summary.value, ...data }
   },
 })
 
 onMounted(async () => {
-  await nextTick()
-  if (statusRef.value) statusChart = echarts.init(statusRef.value)
-  if (backlogRef.value) backlogChart = echarts.init(backlogRef.value)
-  if (trendRef.value) trendChart = echarts.init(trendRef.value)
   await loadAll()
   pollTimer = setInterval(loadAll, 30000)
-  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
-  window.removeEventListener('resize', handleResize)
-  statusChart?.dispose()
-  backlogChart?.dispose()
-  trendChart?.dispose()
 })
-
-function handleResize() {
-  statusChart?.resize()
-  backlogChart?.resize()
-  trendChart?.resize()
-}
 </script>
 
 <style scoped>
-.dashboard-page { width: 100%; }
-.dashboard-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
-.dashboard-heading h1 { margin: 0 0 5px; font-size: 22px; font-weight: 750; letter-spacing: 0; }
-.dashboard-heading .n-text { font-size: 13px; }
-.dashboard-panel { border-radius: 6px; }
-.activity-retention { display: block; margin-top: 8px; font-size: 12px; }
-.chart-box { width: 100%; height: 250px; }
-.chart-box--compact { height: 250px; }
-.avg-time-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; }
-.avg-time-row { display: grid; grid-template-columns: 76px 1fr 72px; gap: 9px; align-items: center; font-size: 12px; }
-.avg-time-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #4b5563; }
-.avg-time-track { height: 9px; overflow: hidden; border-radius: 3px; background: #eef2f7; }
-.avg-time-fill { display: block; height: 100%; border-radius: 3px; background: #2563eb; }
-.avg-time-fill.warning { background: #d97706; }
-.avg-time-row strong { text-align: right; font-size: 11px; color: #4b5563; }
-@media (max-width: 900px) { .avg-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) {
-  .dashboard-heading { align-items: flex-start; flex-direction: column; }
-  .avg-time-grid { grid-template-columns: 1fr; }
-}
+.dashboard-page { width: 100%; max-width: 1200px; margin: 0 auto; }
+.prototype-notice { padding: 10px 13px; border: 1px solid #f2d48a; border-radius: 8px; background: #fff8df; color: #8a5a08; font-size: 12px; }
+.dashboard-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 16px 0 20px; }
+.dashboard-heading h1 { margin: 0; color: #18263a; font-size: 25px; font-weight: 780; }
+.dashboard-heading p { margin: 6px 0 0; color: #71819a; font-size: 13px; }
+.dashboard-alert { margin-bottom: 16px; }
+.summary-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+.summary-card { min-height: 128px; padding: 19px 16px 15px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; color: #1e2b3d; text-align: left; cursor: pointer; box-shadow: 0 8px 22px rgba(21, 42, 70, .045); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.summary-card:hover { border-color: #a7c9ef; box-shadow: 0 12px 24px rgba(21, 42, 70, .1); transform: translateY(-2px); }
+.summary-label { display: block; color: #71819a; font-size: 12px; }
+.summary-value { display: block; margin: 13px 0 10px; font-size: 30px; line-height: 1; }
+.summary-helper { font-size: 12px; }
+.summary-helper.green { color: #159a68; }.summary-helper.blue { color: #2563eb; }.summary-helper.purple { color: #7c3aed; }.summary-helper.orange { color: #d97706; }.summary-helper.red { color: #dc4b4b; }
+.dashboard-grid { display: grid; grid-template-columns: 1.35fr .95fr; gap: 16px; margin-top: 16px; }
+.dashboard-card { min-width: 0; padding: 20px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; box-shadow: 0 8px 22px rgba(21, 42, 70, .045); }
+.card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.card-heading h2 { margin: 0; color: #1b2b42; font-size: 17px; }
+.text-link { padding: 0; border: 0; background: transparent; color: #2563eb; font-size: 13px; cursor: pointer; }
+.text-link:hover { color: #174bb3; text-decoration: underline; }
+.phase-row { display: grid; grid-template-columns: 112px minmax(80px, 1fr) 48px; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 0; border: 0; background: transparent; color: #26374d; text-align: left; cursor: pointer; }
+.phase-row:hover .phase-label { color: #176bd0; }.phase-label { font-size: 13px; }.phase-track { height: 9px; overflow: hidden; border-radius: 9px; background: #edf1f5; }.phase-track i { display: block; height: 100%; border-radius: inherit; }.phase-track i.green { background: #159a68; }.phase-track i.blue { background: #2563eb; }.phase-track i.purple { background: #7c3aed; }.phase-track i.orange { background: #d97706; }.phase-track i.red { background: #dc4b4b; }.phase-count { color: #71819a; font-size: 12px; font-weight: 500; text-align: right; }
+.activity-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: start; gap: 10px; width: 100%; min-height: 52px; padding: 2px 0; border: 0; background: transparent; color: #20334d; text-align: left; cursor: pointer; }.activity-row:hover .activity-copy strong { color: #176bd0; }.activity-dot { width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; }.activity-dot.green { background: #159a68; }.activity-dot.blue { background: #2563eb; }.activity-dot.orange { background: #d97706; }.activity-dot.red { background: #dc4b4b; }.activity-copy { min-width: 0; }.activity-copy strong,.activity-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.activity-copy strong { font-size: 13px; }.activity-copy small { margin-top: 4px; color: #71819a; font-size: 12px; }.activity-row time { color: #71819a; font-size: 12px; white-space: nowrap; }
+@media (max-width: 1050px) { .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .dashboard-grid { grid-template-columns: 1fr; }.dashboard-heading { align-items: flex-start; flex-direction: column; }.summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .summary-grid { grid-template-columns: 1fr; }.phase-row { grid-template-columns: 105px minmax(50px, 1fr) 42px; gap: 7px; } }
 </style>

@@ -44,8 +44,8 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(FINANCE_REFERENCE_PRICE, codes[codes.index(BOM_SUPPLEMENT) + 1])
         self.assertEqual(FINAL_PRICE_CONFIRM, codes[codes.index(FINANCE_REFERENCE_PRICE) + 1])
-        self.assertEqual("财务已给出参考价", finance_stage.label)
-        self.assertEqual("客户已确认价格", customer_price_stage.label)
+        self.assertEqual("财务提供参考报价", finance_stage.label)
+        self.assertEqual("客户确认报价", customer_price_stage.label)
         self.assertEqual(FINANCE_REFERENCE_PRICE, get_previous_material_stage(FINAL_PRICE_CONFIRM).code)
 
     async def test_bom_supplement_flows_through_finance_reference_price_before_customer_price(self):
@@ -111,7 +111,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             await service.update_project_no(db, order, assignee, "LX-202608-001")
             updated = await service.complete_inquiry_stage(db, order, assignee)
             self.assertEqual(updated.project_no, "LX-202608-001")
-            self.assertEqual(updated.current_stage_code, "rd_material_confirm")
+        self.assertEqual(updated.current_stage_code, "product_bom_created")
 
     async def test_only_current_stage_assignee_can_complete_the_stage(self):
         order_id, _, _, outsider_id, _ = await self._seed()
@@ -139,6 +139,23 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("project_form_submit", history.to_stage_code)
             self.assertEqual("立项单资料不完整", history.comment)
 
+    async def test_first_material_assignee_can_reject_with_reason_and_remain_at_first_stage(self):
+        order_id, _, assignee_id, _, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            order.current_stage_code = "inquiry_start"
+            order.current_node_id = 1
+            assignee = await db.get(User, assignee_id)
+            db.add(OrderStageAssignee(stage_code="inquiry_start", user_id=assignee.id))
+            await db.flush()
+
+            updated = await service.reject_inquiry_stage(db, order, assignee, "询案资料需要补充")
+
+            self.assertEqual("inquiry_start", updated.current_stage_code)
+            history = await db.scalar(select(OrderHistory).where(OrderHistory.order_id == order.id).order_by(OrderHistory.id.desc()))
+            self.assertEqual("stage_reject", history.action)
+            self.assertEqual("询案资料需要补充", history.comment)
+
     async def test_material_stage_reject_requires_reason_and_previous_material_stage(self):
         order_id, _, assignee_id, _, _ = await self._seed()
         async with self.sessions() as db:
@@ -151,8 +168,8 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             order.current_node_id = 1
             db.add(OrderStageAssignee(stage_code=BOM_SUPPLEMENT, user_id=assignee.id))
             await db.flush()
-            with self.assertRaisesRegex(ValueError, "上一资料节点"):
-                await service.reject_inquiry_stage(db, order, assignee, "缺少初始资料")
+            await service.reject_inquiry_stage(db, order, assignee, "缺少初始资料")
+            self.assertEqual(BOM_SUPPLEMENT, order.current_stage_code)
 
     async def test_current_stage_assignee_can_edit_empty_inquiry_attachments(self):
         order_id, _, assignee_id, _, _ = await self._seed()
@@ -303,9 +320,9 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             ):
                 order = await service.create_inquiry(db, "XJ-NEW-001", "客户B", [upload], creator)
             self.assertEqual(order.inquiry_no, "XJ-NEW-001")
-            self.assertEqual(order.current_stage_code, "bom_supplement")
+            self.assertEqual(order.current_stage_code, "inquiry_start")
 
-    async def test_inquiry_creation_rejects_a_customer_order_with_only_the_creator_as_approver(self):
+    async def test_inquiry_creation_does_not_require_a_legacy_approval_level(self):
         async with self.sessions() as db:
             creator = User(
                 wecom_userid="self-review-inquiry",
@@ -316,20 +333,6 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             )
             db.add(creator)
             await db.flush()
-            level = NodeApprovalLevel(
-                node_id=1,
-                level_order=1,
-                version=1,
-                name="Customer order review",
-                approval_mode="sequential",
-                required_count=1,
-                is_active=1,
-            )
-            db.add(level)
-            await db.flush()
-            db.add(LevelApprover(level_id=level.id, user_id=creator.id, version=1))
-            await db.flush()
-
             upload = UploadFile(filename="inquiry.xlsx", file=BytesIO(b"xlsx-content"))
             with TemporaryDirectory() as temp_dir, patch(
                 "app.orders.files.get_settings",
@@ -340,7 +343,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
                     inquiry_max_files=10,
                 ),
             ):
-                with self.assertRaisesRegex(ValueError, "其他审批人"):
-                    await service.create_inquiry(
-                        db, "XJ-SELF-001", "Self Review Customer", [upload], creator
-                    )
+                order = await service.create_inquiry(
+                    db, "XJ-SELF-001", "Self Review Customer", [upload], creator
+                )
+            self.assertEqual("inquiry_start", order.current_stage_code)

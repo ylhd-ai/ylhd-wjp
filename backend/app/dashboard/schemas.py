@@ -11,6 +11,9 @@ class SummaryResponse(BaseModel):
     week_completed: int
     month_completed: int
     pending_approval: int = 0
+    paused_orders: int = 0
+    today_completed: int = 0
+    erp_sync_abnormal: int = 0
     total_orders: int = 0
     month_amount: float = 0.0
 

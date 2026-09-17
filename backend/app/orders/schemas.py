@@ -44,6 +44,7 @@ class OrderResponse(BaseModel):
     approval_at: Optional[datetime] = None
     can_user_approve: bool = False
     can_edit_files: bool = False
+    can_complete_stage: bool = False
     can_reject_stage: bool = False
 
     model_config = {"from_attributes": True}
@@ -82,6 +83,11 @@ class ApprovalRequest(BaseModel):
 
 class MaterialRejectRequest(BaseModel):
     comment: str = Field(..., min_length=1, max_length=2000)
+
+
+class OrderLifecycleRequest(BaseModel):
+    action: str = Field(..., pattern="^(pause|resume|terminate|restore)$")
+    comment: Optional[str] = Field(default=None, max_length=2000)
 
 
 class OrderLevelInfo(BaseModel):

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>订单流转与状态展示 · 页面原型</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --panel: #fff;
+      --line: #e7ebf0;
+      --ink: #182230;
+      --muted: #738094;
+      --brand: #159a68;
+      --brand-soft: #e8f7f0;
+      --blue: #2563eb;
+      --blue-soft: #eaf1ff;
+      --orange: #d97706;
+      --orange-soft: #fff5e7;
+      --red: #d34545;
+      --red-soft: #fff0f0;
+      --purple: #7c3aed;
+      --shadow: 0 8px 30px rgba(24, 34, 48, .06);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 Inter, "Microsoft YaHei", Arial, sans-serif; }
+    button { font: inherit; cursor: pointer; }
+    .shell { min-height: 100vh; display: grid; grid-template-columns: 232px 1fr; }
+    .sidebar { background: #122032; color: #d7e2ef; padding: 22px 14px; display: flex; flex-direction: column; gap: 18px; }
+    .brand { padding: 4px 10px 20px; border-bottom: 1px solid rgba(255,255,255,.11); }
+    .brand-name { color: #fff; font-size: 18px; font-weight: 800; letter-spacing: .4px; }
+    .brand-sub { color: #93a6ba; margin-top: 5px; font-size: 12px; }
+    .nav { display: grid; gap: 5px; }
+    .nav button { text-align: left; border: 0; color: #c8d4e1; background: transparent; border-radius: 8px; padding: 11px 12px; }
+    .nav button:hover, .nav button.active { background: rgba(21,154,104,.17); color: #fff; }
+    .nav .icon { display: inline-block; width: 22px; color: #74d4ad; }
+    .side-note { margin-top: auto; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; padding: 12px; color: #b8c8d8; font-size: 12px; }
+    .side-note strong { display: block; color: #fff; font-size: 14px; margin-bottom: 4px; }
+    .main { min-width: 0; }
+    .topbar { height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; background: #fff; border-bottom: 1px solid var(--line); }
+    .crumb { font-size: 13px; color: var(--muted); }
+    .crumb strong { color: var(--ink); font-size: 18px; margin-right: 9px; }
+    .user { display: flex; align-items: center; gap: 10px; color: #526174; }
+    .avatar { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #d8f2e6; color: #087049; font-weight: 700; }
+    .page { display: none; padding: 28px 32px 44px; max-width: 1600px; }
+    .page.active { display: block; }
+    .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 22px; line-height: 1.3; }
+    .subtitle { color: var(--muted); margin: 5px 0 0; }
+    .button { border: 1px solid transparent; padding: 8px 13px; border-radius: 7px; background: #fff; color: #3a4757; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    .button.primary { background: var(--brand); color: #fff; }
+    .button.warn { background: #fff; color: var(--orange); border-color: #f4cf9b; }
+    .button.danger { background: #fff; color: var(--red); border-color: #edb5b5; }
+    .button:active { transform: translateY(1px); }.button:disabled { cursor: not-allowed; opacity: .52; }
+    .cards { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 14px; }
+    .card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+    .metric { padding: 17px; min-height: 108px; }
+    .metric small { display: block; color: var(--muted); font-size: 12px; }
+    .metric strong { display: block; margin-top: 8px; font-size: 28px; }
+    .metric .trend { margin-top: 7px; color: var(--brand); font-size: 12px; }
+    .metric.orange .trend { color: var(--orange); }
+    .metric.red .trend { color: var(--red); }
+    .dashboard-grid { display: grid; grid-template-columns: 1.32fr .96fr; gap: 16px; margin-top: 16px; }
+    .panel { padding: 20px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+    .panel h2 { margin: 0; font-size: 16px; }
+    .link { color: var(--blue); background: transparent; border: 0; padding: 0; }
+    .phase-bars { display: grid; gap: 16px; padding: 10px 2px 4px; }
+    .phase-line { display: grid; grid-template-columns: 110px 1fr 55px; align-items: center; gap: 10px; }
+    .phase-line label { font-size: 13px; }
+    .bar { height: 9px; border-radius: 99px; background: #edf1f5; overflow: hidden; }
+    .bar span { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+    .phase-line em { font-style: normal; color: var(--muted); text-align: right; font-size: 12px; }
+    .activity { display: grid; gap: 14px; }
+    .activity-item { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: start; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--brand); margin-top: 6px; }
+    .dot.orange { background: var(--orange); }.dot.red { background: var(--red); }.dot.blue { background: var(--blue); }
+    .activity-item strong { font-size: 13px; display: block; }.activity-item span { color: var(--muted); font-size: 12px; }
+    .activity-item time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .orders { overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; background: #f8fafc; color: var(--muted); font-weight: 600; font-size: 12px; }
+    th, td { padding: 12px 13px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    tr.clickable:hover td { background: #fbfefd; cursor: pointer; }
+    .tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; padding: 3px 8px; border-radius: 99px; background: #eff2f6; color: #526174; }
+    .tag.green { color: #08704a; background: var(--brand-soft); }.tag.blue { color: #1d4db8; background: var(--blue-soft); }.tag.orange { color: #a35405; background: var(--orange-soft); }.tag.red { color: #aa3030; background: var(--red-soft); }.tag.purple { color: #6d28d9; background: #f3edff; }
+    .muted { color: var(--muted); }
+    .filters { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 16px; }
+    .filter { padding: 7px 10px; min-width: 112px; background: #fff; border: 1px solid var(--line); border-radius: 6px; color: #667386; }
+    .detail-top { display: flex; justify-content: space-between; gap: 18px; padding: 20px; }
+    .order-code { font-size: 22px; font-weight: 800; }.order-meta { margin-top: 7px; color: var(--muted); }
+    .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; justify-content: flex-end; }
+    .status-banner { margin-top: 14px; padding: 13px 16px; border: 1px solid #b9e9d3; background: #f1fbf6; border-radius: 8px; color: #126a49; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .status-banner small { color: #528e75; }
+    .stage-rail { padding: 22px 20px 20px; overflow-x: auto; }
+    .stage-label { display: flex; justify-content: space-between; margin-bottom: 16px; }.stage-label h2 { margin: 0; font-size: 16px; }
+    .rail { min-width: 930px; display: grid; grid-template-columns: repeat(6, 1fr); position: relative; }
+    .rail::before { content: ""; position: absolute; top: 18px; left: 8%; right: 8%; height: 3px; background: #dfe6ec; }
+    .rail-step { position: relative; z-index: 1; text-align: center; color: var(--muted); }
+    .rail-step i { margin: auto; display: grid; place-items: center; width: 38px; height: 38px; border: 3px solid #dfe6ec; border-radius: 50%; background: #fff; font-style: normal; font-size: 12px; }
+    .rail-step strong { display: block; margin-top: 8px; font-size: 13px; color: inherit; }.rail-step span { font-size: 12px; }
+    .rail-step.done { color: #08704a; }.rail-step.done i { border-color: var(--brand); background: var(--brand); color: #fff; }.rail-step.current { color: #1d4db8; }.rail-step.current i { border-color: var(--blue); background: var(--blue); color: #fff; box-shadow: 0 0 0 5px var(--blue-soft); }
+    .detail-grid { display: grid; grid-template-columns: 1.42fr .96fr; gap: 16px; margin-top: 16px; }
+    .node-stack { display: grid; gap: 8px; }
+    .node { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 10px; padding: 11px; border-radius: 7px; background: #fff; border: 1px solid var(--line); }
+    .node-num { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: #f0f4f7; color: #68778a; font-size: 11px; font-weight: 700; }
+    .node.done .node-num { background: var(--brand); color: #fff; }.node.current { border-color: #8ab4ff; background: #f7faff; }.node.current .node-num { background: var(--blue); color: #fff; }.node-title { font-weight: 650; }.node-note { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .branch-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 14px; }
+    .branch-metric { padding: 11px; border-radius: 7px; background: #f8fafc; border: 1px solid #edf0f3; }.branch-metric strong { display: block; font-size: 18px; margin-top: 4px; }.branch-metric small { color: var(--muted); }
+    .branch-row { padding: 12px 0; border-bottom: 1px solid var(--line); }.branch-row:last-child { border-bottom: 0; }.branch-row > div { display: flex; justify-content: space-between; gap: 8px; }.branch-row p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }.tiny-progress { height: 5px; background: #edf1f5; overflow: hidden; border-radius: 8px; margin-top: 8px; }.tiny-progress span { display: block; height: 100%; background: var(--brand); }
+    .history { display: grid; gap: 11px; }.history-row { position: relative; padding-left: 19px; color: #425163; }.history-row::before { content:""; position: absolute; left: 2px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: #c4cfda; }.history-row:first-child::before { background: var(--brand); }.history-row time { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .file-workspace { margin-top: 16px; }.file-grid { display: grid; grid-template-columns: 1fr; align-items: center; gap: 14px; }.file-grid small { color: var(--muted); display: block; font-size: 12px; }.file-grid strong { display: block; margin-top: 3px; }.file-grid p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }.attachment-board { margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--line); }.attachment-label { font-weight: 700; margin-bottom: 9px; }.upload-line { display:flex; gap:9px; align-items:center; color:var(--muted); font-size:12px; }.file-row { display:grid; grid-template-columns:1fr auto; gap:12px; align-items:center; padding:12px 14px; margin-top:11px; border:1px solid var(--line); border-radius:7px; background:#fbfcfe; }.file-name { color:#1d4db8; font-weight:650; }.file-actions { display:flex; flex-wrap:wrap; gap:7px; }.button.tiny { padding:5px 9px; font-size:12px; }.file-confirm { margin-top:11px; }.hidden { display:none !important; }.mode-switch { display:flex; align-items:center; gap:7px; margin:0 0 15px; color:var(--muted); font-size:12px; }.mode-switch .button.selected { background:var(--blue-soft); border-color:#b9d0ff; color:#1d4db8; }.data-summary { padding:13px 15px; border-radius:7px; background:#f8fafc; border:1px solid #edf0f3; display:flex; align-items:center; justify-content:space-between; gap:15px; }.data-summary strong { font-size:14px; }.data-summary span { color:var(--muted); font-size:12px; }.flow-only { padding:16px; border:1px solid #c9ecd9; border-radius:8px; background:#f5fcf8; display:flex; align-items:center; justify-content:space-between; gap:15px; }.flow-only strong { display:block; }.flow-only p { margin:3px 0 0; color:#528e75; font-size:12px; }.reject-box { margin-top:13px; padding:14px; border:1px solid #edb5b5; background:#fff7f7; border-radius:8px; }.reject-box label { display:block; font-weight:700; color:#a52e2e; margin-bottom:7px; }.reject-box textarea { width:100%; min-height:72px; border:1px solid #e8c8c8; border-radius:6px; padding:8px; resize:vertical; font:inherit; }.reject-box .file-actions { margin-top:10px; }
+    .config-layout { display: grid; grid-template-columns: 1fr .8fr; gap: 16px; }.config-row { display: grid; grid-template-columns: 1.1fr 1fr 120px 100px; gap: 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }.config-row:last-child { border-bottom: 0; }.select-like { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; color: #566477; background: #fff; font-size: 13px; }
+    .sync-card { background: linear-gradient(135deg, #f2fbf6, #fff); border: 1px solid #c9ecd9; }.sync-state { display: flex; align-items: center; gap: 8px; color: #08704a; font-weight: 650; }.pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 4px #d8f5e5; }
+    .notice { padding: 11px 12px; border-radius: 7px; margin-top: 12px; font-size: 13px; background: #fff6e9; color: #a05a13; border: 1px solid #f1d3a7; }
+    .prototype { margin: 0 0 15px; font-size: 12px; color: #7a4b07; background: #fff7df; border: 1px solid #f2dd9e; padding: 9px 12px; border-radius: 7px; }
+    @media (max-width: 1080px) { .cards { grid-template-columns: repeat(3, 1fr); }.dashboard-grid, .detail-grid, .config-layout { grid-template-columns: 1fr; }.shell { grid-template-columns: 72px 1fr; }.brand-name,.brand-sub,.nav button span:not(.icon),.side-note { display:none; }.sidebar { padding: 20px 10px; }.nav button { text-align:center; }.nav .icon { width:auto; }.topbar,.page { padding-left:20px; padding-right:20px; } }
+    @media (max-width: 650px) { .shell { display:block; }.sidebar { display:none; }.cards { grid-template-columns: repeat(2, 1fr); }.topbar { padding:0 16px; }.page { padding:20px 16px; }.title-row,.detail-top { flex-direction:column; }.detail-actions { justify-content:flex-start; }.config-row { grid-template-columns:1fr; }.branch-summary { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-name">订单协同中心</div><div class="brand-sub">流转 · ERP 同步 · 企微提醒</div></div>
+      <nav class="nav">
+        <button class="active" data-view="dashboard"><span class="icon">▦</span><span>首页看板</span></button>
+        <button data-view="orders"><span class="icon">▤</span><span>订单列表</span></button>
+        <button data-view="detail"><span class="icon">◎</span><span>订单详情</span></button>
+        <button data-view="config"><span class="icon">⚙</span><span>流程配置</span></button>
+      </nav>
+      <div class="side-note"><strong>ERP 自动同步</strong>每 5 分钟刷新<br>上次成功：10:28:04</div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div class="crumb"><strong id="page-title">首页看板</strong>订单流转与状态展示</div><div class="user"><span>管理员</span><div class="avatar">管</div></div></header>
+
+      <section id="dashboard" class="page active">
+        <p class="prototype">HTML 静态原型：用于确认信息层级、状态颜色和页面布局，不连接真实 ERP 或业务数据。</p>
+        <div class="title-row"><div><h1>订单流转总览</h1><p class="subtitle">聚焦订单所在阶段、当前待办、ERP 同步与异常分支。</p></div><button class="button primary" data-view="orders">查看订单列表</button></div>
+        <div class="cards">
+          <div class="card metric"><small>进行中订单</small><strong>128</strong><div class="trend">较昨日 +8</div></div>
+          <div class="card metric"><small>当前待处理</small><strong>23</strong><div class="trend">涉及 18 位处理人</div></div>
+          <div class="card metric"><small>PMC 阶段</small><strong>36</strong><div class="trend">分支完成率 74%</div></div>
+          <div class="card metric orange"><small>已暂停订单</small><strong>7</strong><div class="trend">等待恢复处理</div></div>
+          <div class="card metric red"><small>ERP 同步异常</small><strong>3</strong><div class="trend">需管理员关注</div></div>
+          <div class="card metric"><small>今日已结案</small><strong>12</strong><div class="trend">成品发货后自动结案</div></div>
+        </div>
+        <div class="dashboard-grid">
+          <section class="panel"><div class="panel-head"><h2>各阶段订单分布</h2><button class="link" data-view="orders">查看明细</button></div><div class="phase-bars">
+            <div class="phase-line"><label>寻案阶段</label><div class="bar"><span style="width:36%"></span></div><em>46 单</em></div>
+            <div class="phase-line"><label>立项开发阶段</label><div class="bar"><span style="width:28%;background:#2563eb"></span></div><em>36 单</em></div>
+            <div class="phase-line"><label>PMC 阶段</label><div class="bar"><span style="width:42%;background:#7c3aed"></span></div><em>54 单</em></div>
+            <div class="phase-line"><label>生产阶段</label><div class="bar"><span style="width:55%;background:#d97706"></span></div><em>70 单</em></div>
+            <div class="phase-line"><label>出货阶段</label><div class="bar"><span style="width:19%;background:#d34545"></span></div><em>24 单</em></div>
+          </div></section>
+          <section class="panel"><div class="panel-head"><h2>最近动态</h2><button class="link" data-view="detail">查看订单</button></div><div class="activity">
+            <div class="activity-item"><i class="dot"></i><div><strong>XJ-2026-0098 进入物料齐套确认</strong><span>ERP 分支已全部满足完成条件，等待 PMC 确认</span></div><time>2 分钟前</time></div>
+            <div class="activity-item"><i class="dot blue"></i><div><strong>XJ-2026-0087 跳过 PMC 运算</strong><span>已记录原因并流转至审批下推计划订单</span></div><time>18 分钟前</time></div>
+            <div class="activity-item"><i class="dot orange"></i><div><strong>XJ-2026-0074 已暂停</strong><span>发起人操作，暂停期间不再产生提醒</span></div><time>42 分钟前</time></div>
+            <div class="activity-item"><i class="dot red"></i><div><strong>ERP 同步异常：3 个订单未匹配</strong><span>可在流程配置中查看同步日志</span></div><time>1 小时前</time></div>
+          </div></section>
+        </div>
+      </section>
+
+      <section id="orders" class="page">
+        <div class="title-row"><div><h1>订单列表</h1><p class="subtitle">当前阶段、节点、ERP 分支进度和处理人一屏可见。</p></div><button class="button primary">新建询案</button></div>
+        <div class="filters"><button class="filter">全部阶段 ▾</button><button class="filter">全部节点 ▾</button><button class="filter">全部处理人 ▾</button><button class="filter">生命周期：全部 ▾</button><button class="filter">ERP 状态：全部 ▾</button></div>
+        <section class="panel orders"><table><thead><tr><th>询案号 / 立项号</th><th>客户</th><th>当前阶段</th><th>当前节点</th><th>分支进度</th><th>当前处理人</th><th>状态</th><th>更新时间</th></tr></thead><tbody>
+          <tr class="clickable" data-view="detail"><td><strong>询案：XJ-2026-0098</strong><br><span class="muted">立项：LX-2026-0427</span></td><td>华东精密制造</td><td><span class="tag purple">PMC 阶段</span></td><td><strong>采购/委外/自制单下发</strong><br><span class="muted">ERP 同步 · 正常</span></td><td><span class="tag green">4 / 6 已完成</span></td><td>PMC：王建国</td><td><span class="tag green">进行中</span></td><td>2 分钟前</td></tr>
+          <tr class="clickable" data-view="detail"><td><strong>询案：XJ-2026-0094</strong><br><span class="muted">立项：LX-2026-0419</span></td><td>江苏兴源设备</td><td><span class="tag blue">立项开发阶段</span></td><td><strong>产品 BOM 建立</strong><br><span class="muted">人工节点</span></td><td>—</td><td>研发：陈工</td><td><span class="tag green">进行中</span></td><td>14 分钟前</td></tr>
+          <tr class="clickable" data-view="detail"><td><strong>询案：XJ-2026-0087</strong><br><span class="muted">立项：LX-2026-0406</span></td><td>南方智造科技</td><td><span class="tag purple">PMC 阶段</span></td><td><strong>审批下推计划订单完成</strong><br><span class="muted">无需运算已跳过</span></td><td>—</td><td>PMC：刘敏</td><td><span class="tag green">进行中</span></td><td>18 分钟前</td></tr>
+          <tr><td><strong>询案：XJ-2026-0074</strong><br><span class="muted">立项：LX-2026-0388</span></td><td>远航能源系统</td><td><span class="tag orange">生产阶段</span></td><td><strong>产品制造</strong><br><span class="muted">人工节点</span></td><td>—</td><td>生产：赵强</td><td><span class="tag orange">已暂停</span></td><td>42 分钟前</td></tr>
+          <tr><td><strong>询案：XJ-2026-0063</strong><br><span class="muted">立项：LX-2026-0361</span></td><td>上海致远机电</td><td><span class="tag red">出货阶段</span></td><td><strong>出货申请财务复核</strong><br><span class="muted">人工节点</span></td><td>—</td><td>财务：孙会计</td><td><span class="tag green">进行中</span></td><td>1 小时前</td></tr>
+        </tbody></table></section>
+      </section>
+
+      <section id="detail" class="page">
+        <div class="title-row"><div><button class="link" data-view="orders">← 返回订单列表</button><h1 style="margin-top:7px">订单详情</h1></div></div>
+        <section class="panel"><div class="detail-top"><div><div class="order-code">立项号 LX-2026-0427 <span class="tag green">进行中</span></div><div class="order-meta">询案号：XJ-2026-0098　·　客户：华东精密制造　·　发起人：李明　·　创建于 2026-09-15</div></div><div class="detail-actions"><button class="button">查看资料</button><button class="button warn" onclick="notice('订单已模拟暂停：将停止待办与提醒。')">暂停</button><button class="button danger" onclick="notice('订单已模拟终止：仅管理员可恢复。')">终止</button></div></div>
+          <div class="status-banner"><div><strong>当前待办：等待 ERP 分支完成</strong><br><small>当前节点“采购/委外/自制单下发”由 ERP 自动更新；全部适用分支完成后通知 PMC 进行物料齐套确认。</small></div><span class="tag green">ERP 正常 · 2 分钟前</span></div>
+        </section>
+        <section class="panel file-workspace"><div class="panel-head"><h2 id="action-panel-title">询案资料协同与在线编辑</h2><span class="tag blue">原型状态切换</span></div><div class="mode-switch"><span>预览状态：</span><button id="material-mode-button" class="button tiny" onclick="setDetailMode('material')">资料流转阶段</button><button id="post-erp-mode-button" class="button tiny selected" onclick="setDetailMode('post-erp')">到达下 ERP 订单后</button></div>
+          <div id="material-mode" class="hidden"><div class="data-summary"><div><strong>资料汇总</strong><span>　3 个附件 · Excel 2 个 · PDF 1 个 · 最近保存：今天 09:42</span></div><span class="tag green">共享资料夹正常</span></div><div class="attachment-board"><div class="attachment-label">附件</div><div class="upload-line"><button class="button tiny">选择文件</button><span>未选择任何文件</span></div><div class="file-row"><span class="file-name">整机立项表A3.xlsx</span><div class="file-actions"><button class="button tiny">下载</button><button class="button tiny primary" onclick="notice('原型提示：打开 OnlyOffice 在线编辑器。')">在线编辑</button><button class="button tiny danger">删除</button></div></div><div class="file-confirm"><div class="file-actions"><button class="button primary" onclick="completeFlow('资料已保存，已完成并流转到下一节点。')">完成并流转</button><button class="button danger" onclick="toggleRejectBox()">驳回</button></div></div></div></div>
+          <div id="post-erp-mode"><div class="flow-only"><div><strong>流转操作</strong><p>到达“下 ERP 订单”后，不再显示资料汇总与附件操作；仅显示当前人工节点的流转操作。</p></div><div class="file-actions"><button class="button primary" onclick="completeFlow('当前节点已完成并流转到下一步。')">完成并流转</button><button class="button danger" onclick="toggleRejectBox()">驳回</button></div></div></div>
+          <div id="reject-box" class="reject-box hidden"><label for="reject-reason">驳回理由 <span style="color:#d34545">*</span></label><textarea id="reject-reason" placeholder="请填写驳回理由，理由将写入流转历史并通知上一节点处理人。"></textarea><div class="file-actions"><button class="button danger" onclick="submitReject()">确认驳回</button><button class="button" onclick="toggleRejectBox(false)">取消</button></div></div>
+        </section>
+        <section class="panel stage-rail"><div class="stage-label"><h2>六阶段进度</h2><span class="muted">当前：PMC 阶段 · 第 3 / 6 阶段</span></div><div class="rail">
+          <div class="rail-step done"><i>✓</i><strong>寻案阶段</strong><span>已完成</span></div><div class="rail-step done"><i>✓</i><strong>立项开发</strong><span>已完成</span></div><div class="rail-step current"><i>3</i><strong>PMC 阶段</strong><span>进行中</span></div><div class="rail-step"><i>4</i><strong>生产阶段</strong><span>未开始</span></div><div class="rail-step"><i>5</i><strong>出货阶段</strong><span>未开始</span></div><div class="rail-step"><i>6</i><strong>结案完成</strong><span>未开始</span></div>
+        </div></section>
+        <div class="detail-grid">
+          <section class="panel"><div class="panel-head"><h2>连续流转节点</h2><span class="tag purple">PMC 阶段</span></div><div class="node-stack">
+            <div class="node done"><span class="node-num">✓</span><div><div class="node-title">已提交 ERP 订单</div><div class="node-note">李明完成 · 2026-09-15 14:08</div></div><span class="tag green">已完成</span></div>
+            <div class="node done"><span class="node-num">✓</span><div><div class="node-title">ERP 订单已审核通过</div><div class="node-note">ERP 获取 · 2026-09-16 09:21</div></div><span class="tag blue">ERP 同步</span></div>
+            <div class="node done"><span class="node-num">✓</span><div><div class="node-title">PMC 运算完成</div><div class="node-note">ERP 获取 · 2026-09-16 10:03</div></div><span class="tag blue">ERP 同步</span></div>
+            <div class="node done"><span class="node-num">✓</span><div><div class="node-title">审批下推计划订单完成</div><div class="node-note">PMC 王建国完成 · 2026-09-16 10:17</div></div><span class="tag green">已完成</span></div>
+            <div class="node current"><span class="node-num">5</span><div><div class="node-title">采购/委外/自制单下发</div><div class="node-note">ERP 获取 · 当前有 6 个适用分支，4 个已完成</div></div><span class="tag purple">处理中</span></div>
+            <div class="node"><span class="node-num">6</span><div><div class="node-title">物料齐套确认</div><div class="node-note">等待所有适用 ERP 分支完成后通知 PMC</div></div><span class="tag">未到达</span></div>
+            <div class="node"><span class="node-num">7</span><div><div class="node-title">PMC 生产计划已下发</div><div class="node-note">人工节点</div></div><span class="tag">未到达</span></div>
+          </div></section>
+          <aside>
+            <section class="panel"><div class="panel-head"><h2>ERP 动态分支</h2><span class="tag green">4 / 6</span></div><div class="branch-summary"><div class="branch-metric"><small>采购</small><strong>2 / 3</strong></div><div class="branch-metric"><small>委外</small><strong>1 / 1</strong></div><div class="branch-metric"><small>自制</small><strong>1 / 2</strong></div></div>
+              <div class="branch-row"><div><strong>采购 · PO-260916-003</strong><span class="tag green">已完成</span></div><p>伺服电机 · 10 件 · 采购部：周倩</p><div class="tiny-progress"><span style="width:100%"></span></div></div>
+              <div class="branch-row"><div><strong>采购 · PO-260916-005</strong><span class="tag orange">处理中</span></div><p>控制柜壳体 · 2 件 · 采购部：周倩</p><div class="tiny-progress"><span style="width:62%;background:#d97706"></span></div></div>
+              <div class="branch-row"><div><strong>委外 · OS-260916-001</strong><span class="tag green">已完成</span></div><p>表面处理 · 1 批 · 委外部：吴杰</p><div class="tiny-progress"><span style="width:100%"></span></div></div>
+              <div class="branch-row"><div><strong>自制 · MO-260916-008</strong><span class="tag orange">处理中</span></div><p>结构件加工 · 4 件 · 生产部：赵强</p><div class="tiny-progress"><span style="width:48%;background:#d97706"></span></div></div>
+            </section>
+            <section class="panel" style="margin-top:16px"><div class="panel-head"><h2>流转历史</h2><button class="link">全部</button></div><div class="history"><div class="history-row">ERP 更新采购分支状态，已完成 4 / 6<time>今天 10:26 · ERP 定时同步</time></div><div class="history-row">PMC 完成“审批下推计划订单”<time>昨天 10:17 · 王建国</time></div><div class="history-row">ERP 订单审核通过<time>昨天 09:21 · ERP 定时同步</time></div></div></section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="config" class="page">
+        <div class="title-row"><div><h1>流程配置</h1><p class="subtitle">配置人工节点处理人、完成规则、受控跳转范围和 ERP 定时同步。</p></div><button class="button primary" onclick="notice('原型提示：保存后将应用于新进入该节点的订单。')">保存配置</button></div>
+        <div class="config-layout"><section class="panel"><div class="panel-head"><h2>PMC 阶段节点配置</h2><span class="tag purple">人工节点</span></div>
+          <div class="config-row"><strong>审批下推计划订单完成</strong><div class="select-like">处理人：王建国、刘敏 ▾</div><div class="select-like">任一人完成 ▾</div><button class="button">编辑</button></div>
+          <div class="config-row"><strong>物料齐套确认</strong><div class="select-like">处理人：王建国 ▾</div><div class="select-like">单人负责 ▾</div><button class="button">编辑</button></div>
+          <div class="config-row"><strong>PMC 生产计划已下发</strong><div class="select-like">处理人：刘敏、王建国 ▾</div><div class="select-like">全部完成 ▾</div><button class="button">编辑</button></div>
+          <div class="notice"><strong>特殊跳转：</strong>“此订单无需运算”允许跳转至“审批下推计划订单完成”或“物料齐套确认”，操作时必须填写原因。</div>
+        </section>
+        <aside><section class="panel sync-card"><div class="panel-head"><h2>ERP 定时同步</h2><span class="tag green">已启用</span></div><div class="sync-state"><i class="pulse"></i>同步正常</div><p class="muted">上次成功：今天 10:28:04<br>下次执行：10:33:00</p><div class="config-row" style="grid-template-columns:1fr 120px"><strong>同步间隔</strong><div class="select-like">5 分钟 ▾</div></div><div class="config-row" style="grid-template-columns:1fr 120px"><strong>执行时间段</strong><div class="select-like">08:00–20:00</div></div><button class="button primary" style="margin-top:14px" onclick="notice('已模拟发起 ERP 立即同步。')">立即同步</button></section>
+          <section class="panel" style="margin-top:16px"><div class="panel-head"><h2>最近同步结果</h2><button class="link">查看日志</button></div><div class="history"><div class="history-row">本次同步 128 单，状态变更 9 单<time>10:28:04 · 成功</time></div><div class="history-row">发现 3 个 ERP 订单未匹配<time>10:23:02 · 异常</time></div><div class="history-row">生成采购/委外/自制分支 12 条<time>10:18:03 · 成功</time></div></div></section>
+        </aside></div>
+      </section>
+    </main>
+  </div>
+  <script>
+    const labels = { dashboard: '首页看板', orders: '订单列表', detail: '订单详情', config: '流程配置' };
+    document.querySelectorAll('[data-view]').forEach((element) => {
+      element.addEventListener('click', () => {
+        const view = element.dataset.view;
+        document.querySelectorAll('.page').forEach((page) => page.classList.toggle('active', page.id === view));
+        document.querySelectorAll('.nav button').forEach((button) => button.classList.toggle('active', button.dataset.view === view));
+        document.getElementById('page-title').textContent = labels[view];
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    function notice(message) { window.alert(message); }
+    function setDetailMode(mode) {
+      const material = mode === 'material';
+      document.getElementById('material-mode').classList.toggle('hidden', !material);
+      document.getElementById('post-erp-mode').classList.toggle('hidden', material);
+      document.getElementById('material-mode-button').classList.toggle('selected', material);
+      document.getElementById('post-erp-mode-button').classList.toggle('selected', !material);
+      document.getElementById('reject-box').classList.add('hidden');
+      document.getElementById('action-panel-title').textContent = material ? '询案资料协同与在线编辑' : '流转操作';
+    }
+    function completeFlow(message) { notice(message); }
+    function toggleRejectBox(forceShow) {
+      const box = document.getElementById('reject-box');
+      const show = forceShow === undefined ? box.classList.contains('hidden') : forceShow;
+      box.classList.toggle('hidden', !show);
+      if (show) document.getElementById('reject-reason').focus();
+    }
+    function submitReject() {
+      const reason = document.getElementById('reject-reason').value.trim();
+      if (!reason) { notice('请先填写驳回理由。'); return; }
+      notice('已模拟驳回：驳回理由将写入流转历史，并通知上一节点处理人。');
+      document.getElementById('reject-reason').value = '';
+      toggleRejectBox(false);
+    }
+  </script>
+</body>
+</html>

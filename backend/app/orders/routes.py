@@ -81,7 +81,7 @@ async def list_orders(
     node: int | None = Query(default=None, ge=1, le=6),
     search: str | None = Query(default=None),
     filter_type: str | None = Query(default=None,
-        description="dashboard card filter: today_new/in_progress/abnormal/week_completed/month_completed"),
+        description="dashboard card filter: today_new/in_progress/pending_approval/paused/abnormal/today_completed/week_completed/month_completed"),
     my_approvals: bool = Query(default=False),
     my_nodes_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
@@ -155,6 +155,7 @@ async def get_order(
     resp = schemas.OrderResponse.model_validate(order)
     resp.can_user_approve = await service.can_approve(db, current_user, order)
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
+    resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)
     return resp
 
@@ -481,6 +482,26 @@ async def reject_inquiry_stage(
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
         updated = await service.reject_inquiry_stage(db, order, current_user, body.comment)
+        await db.refresh(updated)
+        return updated
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/{order_id}/lifecycle", response_model=schemas.OrderResponse)
+async def change_order_lifecycle(
+    order_id: int,
+    body: schemas.OrderLifecycleRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    try:
+        updated = await service.change_order_lifecycle(
+            db, order, current_user, body.action, body.comment or ""
+        )
         await db.refresh(updated)
         return updated
     except PermissionError as exc:

@@ -38,6 +38,60 @@ async def _is_stage_assignee(db: AsyncSession, user: User, stage_code: str) -> b
     return result.scalar_one_or_none() is not None
 
 
+def _ensure_order_is_active(order: Order) -> None:
+    """Prevent normal actions while the business lifecycle is paused/ended."""
+    if order.status == "paused":
+        raise ValueError("订单已暂停，恢复后才能继续流转")
+    if order.status == "terminated":
+        raise ValueError("订单已终止，仅管理员恢复后才能继续流转")
+    if order.status == "completed":
+        raise ValueError("订单已结案完成，不能继续流转")
+
+
+async def change_order_lifecycle(
+    db: AsyncSession, order: Order, user: User, action: str, comment: str = ""
+) -> Order:
+    """Pause, resume, terminate, or restore an order with an auditable action."""
+    action = (action or "").strip()
+    is_admin = user.role == "admin"
+    is_initiator = order.created_by == user.id
+    if not (is_admin or is_initiator):
+        raise PermissionError("仅发起人或管理员可以操作订单生命周期")
+    if action == "pause":
+        if order.status not in ("pending", "in_progress"):
+            raise ValueError("仅进行中的订单可以暂停")
+        order.status = "paused"
+    elif action == "resume":
+        if order.status != "paused":
+            raise ValueError("仅已暂停的订单可以恢复")
+        order.status = "in_progress"
+    elif action == "terminate":
+        if order.status not in ("pending", "in_progress", "paused"):
+            raise ValueError("当前订单不能终止")
+        order.status = "terminated"
+    elif action == "restore":
+        if not is_admin:
+            raise PermissionError("仅管理员可以恢复已终止的订单")
+        if order.status != "terminated":
+            raise ValueError("仅已终止的订单可以恢复")
+        order.status = "in_progress"
+    else:
+        raise ValueError("不支持的订单生命周期操作")
+    order.version += 1
+    db.add(OrderHistory(
+        order_id=order.id,
+        from_node=order.current_node_id,
+        to_node=order.current_node_id,
+        from_stage_code=order.current_stage_code,
+        to_stage_code=order.current_stage_code,
+        action=f"lifecycle_{action}",
+        operator_id=user.id,
+        comment=(comment or "").strip() or None,
+    ))
+    await db.flush()
+    return order
+
+
 async def update_project_no(db: AsyncSession, order: Order, user: User, project_no: str) -> Order:
     if order.current_stage_code != PROJECT_FORM_SUPPLEMENT:
         raise ValueError("仅可在补充立项单节点更新立项号")
@@ -63,15 +117,17 @@ async def update_project_no(db: AsyncSession, order: Order, user: User, project_
 
 async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> Order:
     stage = get_stage(order.current_stage_code)
-    if stage is None or stage.is_approval:
-        raise ValueError("当前不是可资料流转的节点")
+    if stage is None or not stage.allow_local_completion:
+        raise ValueError("当前不是可完成并流转的节点")
+    _ensure_order_is_active(order)
     if not await _is_stage_assignee(db, user, stage.code):
         raise PermissionError("您不是当前资料节点的处理人")
-    sessions = (await db.execute(
-        select(InquiryEditorSession).where(InquiryEditorSession.order_id == order.id)
-    )).scalars().all()
-    if any(session.is_open or session.has_unsaved_changes or session.last_error for session in sessions):
-        raise ValueError("存在未完成的在线编辑，请关闭编辑器并等待文件保存完成后再流转")
+    if stage.allows_material_files:
+        sessions = (await db.execute(
+            select(InquiryEditorSession).where(InquiryEditorSession.order_id == order.id)
+        )).scalars().all()
+        if any(session.is_open or session.has_unsaved_changes or session.last_error for session in sessions):
+            raise ValueError("存在未完成的在线编辑，请关闭编辑器并等待文件保存完成后再流转")
     if stage.project_no_required and not (order.project_no or "").strip():
         raise ValueError("补充立项单流转前必须填写立项号")
     next_stage = get_stage(stage.next_code)
@@ -79,7 +135,7 @@ async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> 
         raise ValueError("资料节点未配置下一节点")
     order.current_stage_code = next_stage.code
     order.current_node_id = next_stage.parent_node_id
-    order.status = "pending"
+    order.status = "completed" if next_stage.status_source == "system" else "in_progress"
     order.version += 1
     db.add(OrderHistory(
         order_id=order.id,
@@ -91,13 +147,8 @@ async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> 
         operator_id=user.id,
         comment=f"{stage.label} -> {next_stage.label}",
     ))
-    if next_stage.is_approval:
-        first_level = await _get_first_level_of_node(db, next_stage.parent_node_id)
-        if first_level is None:
-            raise ValueError(f"{next_stage.label}尚未配置审批人")
-        if next_stage.code == ERP_ORDER:
-            await inquiry_files.archive_inquiry_folder(db, order, user)
-        await _activate_order_level(db, order, first_level)
+    if next_stage.code == ERP_ORDER:
+        await inquiry_files.archive_inquiry_folder(db, order, user)
     await db.flush()
     return order
 
@@ -105,19 +156,18 @@ async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> 
 async def reject_inquiry_stage(db: AsyncSession, order: Order, user: User, comment: str) -> Order:
     """Return a material task to the prior material stage within its major node."""
     stage = get_stage(order.current_stage_code)
-    if stage is None or stage.is_approval:
+    if stage is None or not stage.allow_local_completion:
         raise ValueError("当前不是可驳回的资料节点")
+    _ensure_order_is_active(order)
     if not await _is_stage_assignee(db, user, stage.code):
         raise PermissionError("您不是当前资料节点的处理人")
     comment = (comment or "").strip()
     if not comment:
         raise ValueError("驳回原因不能为空")
-    previous_stage = get_previous_material_stage(stage.code)
-    if previous_stage is None:
-        raise ValueError("当前资料节点没有可退回的上一资料节点")
+    previous_stage = get_previous_material_stage(stage.code) or stage
     order.current_stage_code = previous_stage.code
     order.current_node_id = previous_stage.parent_node_id
-    order.status = "pending"
+    order.status = "in_progress"
     order.version += 1
     db.add(OrderHistory(
         order_id=order.id,
@@ -153,18 +203,13 @@ async def create_inquiry(
         raise ValueError("至少上传一个附件")
     if await db.scalar(select(Order.id).where(Order.inquiry_no == inquiry_no).limit(1)):
         raise ValueError("询案号已存在")
-    first_level = await _get_first_level_of_node(db, 1)
-    if first_level is None:
-        raise ValueError("客户下单尚未配置审批人")
-    if await _eligible_level_approver_count(db, first_level, user.id) < first_level.required_count:
-        raise ValueError("客户下单节点缺少足够的其他审批人，不能由发起人自审")
     order = Order(
         order_no=_generate_order_no(),
         inquiry_no=inquiry_no,
         customer_name=customer_name,
         current_node_id=1,
-        current_stage_code=BOM_SUPPLEMENT,
-        status="pending",
+        current_stage_code="inquiry_start",
+        status="in_progress",
         created_by=user.id,
     )
     db.add(order)
@@ -176,7 +221,7 @@ async def create_inquiry(
         from_node=0,
         to_node=1,
         from_stage_code="inquiry_start",
-        to_stage_code=BOM_SUPPLEMENT,
+        to_stage_code="inquiry_start",
         action="submit",
         operator_id=user.id,
         comment="询案发起",
@@ -187,7 +232,7 @@ async def create_inquiry(
 
 async def can_edit_inquiry_files(db: AsyncSession, order: Order, user: User) -> bool:
     stage = get_stage(order.current_stage_code)
-    if stage is None or order.status == "completed":
+    if stage is None or not stage.allows_material_files or order.status not in ("pending", "in_progress"):
         return False
     if user.role == "admin":
         return True
@@ -199,15 +244,14 @@ async def can_edit_inquiry_files(db: AsyncSession, order: Order, user: User) -> 
 async def can_handle_current_inquiry_stage(db: AsyncSession, order: Order, user: User) -> bool:
     """Whether a user is the configured handler of the current material stage."""
     stage = get_stage(order.current_stage_code)
-    return bool(stage and not stage.is_approval and await _is_stage_assignee(db, user, stage.code))
+    return bool(stage and stage.allow_local_completion and await _is_stage_assignee(db, user, stage.code))
 
 
 async def can_reject_current_inquiry_stage(db: AsyncSession, order: Order, user: User) -> bool:
     stage = get_stage(order.current_stage_code)
     return bool(
         stage
-        and not stage.is_approval
-        and get_previous_material_stage(stage.code)
+        and stage.allow_local_completion
         and await _is_stage_assignee(db, user, stage.code)
     )
 
@@ -784,13 +828,16 @@ async def get_my_transition_history(
     records = []
     for history, order, operator_name in result.all():
         stage = get_stage(history.from_stage_code)
+        legacy_stage_label = {
+            "rd_material_confirm": "研发资料确认",
+        }.get(history.from_stage_code)
         records.append({
             "id": history.id,
             "order_id": order.id,
             "project_no": order.project_no,
             "inquiry_no": order.inquiry_no,
             "customer_name": order.customer_name,
-            "stage_name": stage.label if stage else (history.from_stage_code or "未知资料节点"),
+            "stage_name": legacy_stage_label or (stage.label if stage else (history.from_stage_code or "未知资料节点")),
             "operator_name": operator_name,
             "action": history.action,
             "comment": history.comment,
@@ -913,9 +960,13 @@ async def list_orders(
     elif filter_type == "today_new":
         stmt = stmt.where(func.date(Order.created_at) == func.current_date())
     elif filter_type == "in_progress":
-        stmt = stmt.where(Order.status != "completed")
+        stmt = stmt.where(Order.status.in_(("pending", "approved", "in_progress")))
+    elif filter_type == "paused":
+        stmt = stmt.where(Order.status == "paused")
     elif filter_type == "abnormal":
         stmt = stmt.where(Order.status == "rejected")
+    elif filter_type == "today_completed":
+        stmt = stmt.where(and_(Order.status == "completed", func.date(Order.updated_at) == func.current_date()))
     elif filter_type == "week_completed":
         stmt = stmt.where(and_(Order.status == "completed", week_cond(Order.updated_at)))
     elif filter_type == "month_completed":

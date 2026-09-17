@@ -52,6 +52,9 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(3, overview["summary"]["total_orders"])
             self.assertEqual(1, overview["summary"]["pending_approval"])
+            self.assertEqual(0, overview["summary"]["paused_orders"])
+            self.assertEqual(1, overview["summary"]["today_completed"])
+            self.assertEqual(0, overview["summary"]["erp_sync_abnormal"])
             self.assertEqual(3, sum(item["count"] for item in overview["status_distribution"]))
             self.assertEqual(["XJ-DASH-003", "XJ-DASH-001"], [item["inquiry_no"] for item in overview["risk_orders"]])
             self.assertEqual("XJ-DASH-003", overview["recent_activity"][0]["inquiry_no"])

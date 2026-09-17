@@ -12,8 +12,10 @@ from app.config import get_settings
 
 async def get_summary(db: AsyncSession) -> dict:
     """Return today-new, in-progress, abnormal, week/month completed counts."""
-    settings = get_settings()
-    is_mysql = "mysql" in settings.database_url
+    # Use the active session dialect so SQLite-backed tests and local tools do
+    # not accidentally compile MySQL-only date functions from process config.
+    dialect = getattr(getattr(db, "bind", None), "dialect", None)
+    is_mysql = getattr(dialect, "name", "") == "mysql"
 
     def week_cond(col):
         if is_mysql:
@@ -32,7 +34,7 @@ async def get_summary(db: AsyncSession) -> dict:
         select(func.count(Order.id)).where(Order.status == "rejected")
     )
     in_progress = await db.scalar(
-        select(func.count(Order.id)).where(Order.status != "completed")
+        select(func.count(Order.id)).where(Order.status.in_(("pending", "approved", "in_progress")))
     )
     week_completed = await db.scalar(
         select(func.count(Order.id)).where(Order.status == "completed", week_cond(Order.updated_at))
@@ -43,6 +45,15 @@ async def get_summary(db: AsyncSession) -> dict:
 
     pending_approval = await db.scalar(
         select(func.count(Order.id)).where(Order.status == "pending")
+    )
+    paused_orders = await db.scalar(
+        select(func.count(Order.id)).where(Order.status == "paused")
+    )
+    today_completed = await db.scalar(
+        select(func.count(Order.id)).where(
+            Order.status == "completed",
+            func.date(Order.updated_at) == func.current_date(),
+        )
     )
     total_orders = await db.scalar(select(func.count(Order.id)))
     month_amount = await db.scalar(
@@ -58,6 +69,10 @@ async def get_summary(db: AsyncSession) -> dict:
         "in_progress": in_progress or 0,
         "month_completed": month_completed or 0,
         "pending_approval": pending_approval or 0,
+        "paused_orders": paused_orders or 0,
+        "today_completed": today_completed or 0,
+        # Kept as an explicit placeholder until the real ERP adapter is enabled.
+        "erp_sync_abnormal": 0,
         "total_orders": total_orders or 0,
         "month_amount": float(month_amount or 0),
     }
@@ -84,8 +99,8 @@ async def get_node_distribution(db: AsyncSession) -> list[dict]:
 
 async def get_avg_node_time(db: AsyncSession) -> list[dict]:
     """Return average time (hours) spent at each node. Uses dialect-appropriate SQL."""
-    settings = get_settings()
-    is_mysql = "mysql" in settings.database_url
+    dialect = getattr(getattr(db, "bind", None), "dialect", None)
+    is_mysql = getattr(dialect, "name", "") == "mysql"
     if is_mysql:
         sql = text("""
             SELECT oh.from_node,

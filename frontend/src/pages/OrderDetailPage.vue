@@ -1,677 +1,111 @@
 <template>
-  <n-card class="page-card">
-    <n-spin :show="loading">
-      <div class="detail-return">
-        <n-button type="primary" @click="goBack">← 返回</n-button>
+  <n-spin :show="loading">
+    <main v-if="order" class="order-detail">
+      <div class="detail-title-row">
+        <n-button text class="back-link" @click="goBack">← 返回订单列表</n-button>
+        <h1>订单详情</h1>
       </div>
-      <n-descriptions v-if="order" bordered :column="2">
-        <n-descriptions-item label="询案号">{{ order.inquiry_no || '暂无询案号' }}</n-descriptions-item>
-        <n-descriptions-item label="客户">{{ order.customer_name }}</n-descriptions-item>
-        <n-descriptions-item label="立项号">
-          <n-space v-if="canEditProject" align="center">
-            <n-input v-model:value="projectNo" placeholder="请输入立项号" size="small" />
-            <n-button size="small" type="primary" @click="saveProjectNo">保存</n-button>
-          </n-space>
-          <span v-else>{{ order.project_no || '未填写' }}</span>
-        </n-descriptions-item>
-        <n-descriptions-item label="当前节点">{{ currentNodeName }}</n-descriptions-item>
-        <n-descriptions-item label="状态"><n-tag :type="statusType">{{ statusText }}</n-tag></n-descriptions-item>
-      </n-descriptions>
 
-      <n-alert v-if="isMaterialStage" type="info" class="material-task-banner" title="当前资料待办">
-        当前需要完成“{{ currentNodeName }}”的数据补充、附件上传或在线编辑；确认保存后点击“资料完成并流转”。
-      </n-alert>
-      <n-divider />
-      <n-h4>连续流转</n-h4>
-      <ContinuousFlow :current-stage-code="order?.current_stage_code" />
-      <n-divider />
-      <n-h4>附件</n-h4>
-      <n-space vertical>
-        <input v-if="canEditFiles" type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" />
-        <n-list bordered v-if="files.length">
-          <n-list-item v-for="file in files" :key="file.id">
-            <n-space justify="space-between" align="center">
-              <span>{{ file.original_name }}</span>
-              <n-space>
-                <n-button size="small" @click="downloadFile(file)">下载</n-button>
-                <n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button>
-                <n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button>
-              </n-space>
-            </n-space>
-          </n-list-item>
-        </n-list>
-        <n-empty v-else description="暂无附件" />
-        <n-text v-if="editorSaving" type="warning">正在等待在线编辑保存完成，请勿关闭页面。</n-text>
-        <n-space>
-          <n-button v-if="canEditFiles && !canApprove" type="primary" :loading="submitting || editorSaving" :disabled="editorIsOpen || editorSaving" @click="completeStage">资料完成并流转</n-button>
-          <n-button v-if="canRejectStage" type="error" secondary :loading="submitting" :disabled="editorIsOpen || editorSaving" @click="showMaterialRejectDialog = true">驳回资料</n-button>
-        </n-space>
-      </n-space>
+      <section class="detail-hero panel">
+        <div class="detail-hero-main">
+          <div class="detail-headline"><h2>立项号 {{ order.project_no || '待补充立项号' }}</h2><n-tag :type="statusType" round>{{ statusText }}</n-tag></div>
+          <div class="detail-meta">询案号：{{ order.inquiry_no || '—' }}　·　客户：{{ order.customer_name || '待补充' }}　·　发起人：{{ order.created_by || '—' }}　·　创建于 {{ formatTime(order.created_at) }}</div>
+        </div>
+        <div class="detail-actions">
+          <n-button v-if="isMaterialStage" size="small" @click="scrollToWorkspace">查看资料</n-button>
+          <n-button v-if="isActive" size="small" @click="changeLifecycle('pause')">暂停</n-button>
+          <n-button v-if="order.status === 'paused'" size="small" type="primary" @click="changeLifecycle('resume')">恢复</n-button>
+          <n-button v-if="isActive || order.status === 'paused'" size="small" type="error" secondary @click="changeLifecycle('terminate')">终止</n-button>
+          <n-button v-if="order.status === 'terminated' && userStore.role === 'admin'" size="small" type="warning" @click="changeLifecycle('restore')">管理员恢复</n-button>
+        </div>
+        <div class="current-status-banner status-banner">
+          <span class="status-dot"></span>
+          <div><strong>当前待办：{{ currentStageName }}</strong><p>当前节点“{{ currentStageName }}”由处理人完成后，订单将继续流转。</p></div>
+          <span class="stage-source-badge">人工节点</span>
+        </div>
+      </section>
 
-      <template v-if="flow?.nodes?.length">
-        <n-divider />
-        <n-h4>审批流程</n-h4>
-        <ApprovalFlow :nodes="flow.nodes" :selected-node-id="selectedNodeId" @node-select="selectApprovalNode" />
-        <ApprovalLevels
-          v-if="selectedNodeId"
-          :node-name="selectedNode?.name || ''"
-          :rounds="selectedNodeDetail?.rounds || []"
-          :loading="detailLoading"
-        />
-        <n-empty v-else description="暂无可查看的审批明细" />
-      </template>
+      <section class="stage-rail stage-flow panel">
+        <div class="panel-heading"><div><span class="section-kicker">订单连续流转</span><h2>阶段进度</h2></div><span class="rail-caption">当前：{{ phaseName }}</span></div>
+        <div class="stage-flow-track">
+          <div v-for="phase in phaseRail" :key="phase.id" class="stage-flow-item" :class="phase.state">
+            <span class="stage-flow-node">{{ phase.state === 'done' ? '✓' : phase.id }}</span><strong>{{ phase.name }}</strong><small>{{ phase.state === 'current' ? '进行中' : phase.state === 'done' ? '已完成' : '未开始' }}</small>
+          </div>
+        </div>
+      </section>
 
-      <n-divider />
-      <n-h4>流转历史</n-h4>
-      <template v-if="history.length">
-        <n-card class="history-overview" size="small">
-          <n-space vertical size="small">
-            <n-text>流转概览</n-text>
-            <n-text depth="3">{{ history.length }} 次操作 · {{ rejectedHistoryCount }} 次驳回</n-text>
-            <n-text depth="3">当前：{{ currentNodeName }} · {{ statusText }}</n-text>
-          </n-space>
-        </n-card>
-        <n-timeline class="history-timeline">
-          <n-timeline-item v-for="item in compactHistoryTimeline" :key="item.id"
-            :type="historyItemType(item)" :title="item.title" :time="formatTime(item.created_at)">
-            <template #icon><span :class="['history-icon', item.action]">{{ historyIcon(item) }}</span></template>
-            <n-collapse class="history-steps">
-              <n-collapse-item name="steps" :title="`⌃ 节点记录（${item.details.length} 项）`">
-                <n-space vertical size="medium">
-                  <template v-if="item.materialRecords.length">
-                    <div class="history-record-card material-card">
-                      <div class="history-card-title">资料步骤（{{ item.materialRecords.length }} 项）</div>
-                      <div v-for="(detail, index) in item.materialRecords" :key="detail.id" class="history-step">
-                        <div class="history-step-title">{{ index + 1 }}. {{ historyMaterialSummary(detail) }}</div>
-                        <n-text depth="3">{{ formatTime(detail.created_at) }}</n-text>
-                        <n-text v-if="detail.action === 'stage_reject' && detail.comment" type="error">驳回原因：{{ detail.comment }}</n-text>
-                      </div>
-                    </div>
-                  </template>
-                  <template v-if="item.approvalRecords.length">
-                    <div class="history-record-card approval-card">
-                      <div class="history-card-title">审批记录（{{ item.approvalRecords.length }} 项）</div>
-                      <div v-for="detail in item.approvalRecords" :key="detail.id" class="history-step">
-                        <div class="history-step-title">{{ approvalHistorySummary(detail) }}</div>
-                        <n-text depth="3">审批人：{{ detail.operator_name || '未知' }} · {{ formatTime(detail.created_at) }}</n-text>
-                        <n-text v-if="detail.comment" depth="3">意见：{{ detail.comment }}</n-text>
-                      </div>
-                    </div>
-                  </template>
-                </n-space>
-              </n-collapse-item>
-            </n-collapse>
-          </n-timeline-item>
-        </n-timeline>
-      </template>
-      <n-empty v-else description="暂无流转记录" />
+      <section v-if="isMaterialStage" ref="workspaceRef" class="workspace panel">
+        <div class="panel-heading"><div><span class="section-kicker">资料流转阶段操作区</span><h2>询案资料协同与在线编辑</h2><p>询案到提交 ERP 订单前，保留共享资料夹和在线编辑。</p></div><n-tag type="info" round>资料协同中</n-tag></div>
+        <div class="workspace-summary"><div><span>关联标识</span><strong>询案 {{ order.inquiry_no || '—' }} · 立项 {{ order.project_no || '待补充' }}</strong></div><div><span>资料协同范围</span><strong>询案发起 → 已提交 ERP 订单</strong></div><div><span>资料状态</span><strong>共享资料夹</strong></div></div>
+        <div class="attachment-board">
+          <div class="attachment-head"><strong>数据资料汇总</strong><label v-if="canEditFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label></div>
+          <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button></n-space></div></n-list-item></n-list>
+          <n-empty v-else description="暂无附件" size="small" />
+        </div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="completeStage">完成并流转</n-button><n-button v-if="canRejectStage" type="error" secondary @click="showReject = true">驳回</n-button></div>
+      </section>
 
-      <template v-if="canApprove && order?.status === 'pending' && !justApproved">
-        <n-divider />
-        <n-h4>审批操作</n-h4>
-        <n-form-item label="审批意见"><n-input v-model:value="comment" type="textarea" placeholder="可选" /></n-form-item>
-        <n-space>
-          <n-button type="primary" :loading="submitting" @click="prepareApprove">通过</n-button>
-          <n-button type="error" :loading="submitting" @click="showRejectDialog = true">驳回</n-button>
-        </n-space>
-      </template>
-    </n-spin>
+      <section v-else class="flow-only panel">
+        <div><span class="section-kicker">节点操作</span><h2>{{ currentStageName }}</h2><p>资料已归档。确认当前工作完成后，订单将流转至下一节点。</p></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="completeStage">完成并流转</n-button><n-button v-if="canRejectStage" type="error" secondary @click="showReject = true">驳回</n-button></div>
+      </section>
 
-    <n-modal v-model:show="showRouteDialog" :mask-closable="false">
-      <n-card style="width:480px" :title="isFinalNode ? '确认完成订单' : '确认下一流转节点'">
-        <n-space vertical>
-          <n-text v-if="isFinalNode">当前为最终节点，确认后订单将完成。</n-text>
-          <n-form-item v-else label="下一节点">
-            <n-select v-model:value="selectedTarget" :options="targetOptions" placeholder="请选择下一节点" />
-          </n-form-item>
-          <n-space justify="end">
-            <n-button @click="showRouteDialog = false">取消</n-button>
-            <n-button type="primary" :disabled="!isFinalNode && !selectedTarget" :loading="submitting" @click="confirmRoute">
-              {{ isFinalNode ? '完成订单' : '确认并流转' }}
-            </n-button>
-          </n-space>
-        </n-space>
-      </n-card>
-    </n-modal>
-
-    <n-modal v-model:show="showRejectDialog" :mask-closable="false">
-      <n-card style="width:520px" title="驳回">
-        <n-space vertical>
-          <n-form-item label="驳回目标">
-            <n-radio-group v-model:value="rejectTarget">
-              <n-space vertical>
-                <n-radio value="current_node_start">重新走当前节点全部级别（回到 L1）</n-radio>
-                <n-radio value="prev_level" :disabled="!levelInfo || levelInfo.level_order <= 1">仅上一级别重新审批</n-radio>
-                <n-radio value="prev_node" :disabled="order?.current_node_id === 1">回到上一节点重新审批</n-radio>
-              </n-space>
-            </n-radio-group>
-          </n-form-item>
-          <n-form-item label="驳回意见">
-            <n-input v-model:value="rejectComment" type="textarea" placeholder="请说明驳回原因" />
-          </n-form-item>
-          <n-space justify="end">
-            <n-button @click="showRejectDialog = false">取消</n-button>
-            <n-button type="error" :loading="submitting" @click="doReject">确认驳回</n-button>
-          </n-space>
-        </n-space>
-      </n-card>
-    </n-modal>
-    <n-modal v-model:show="showMaterialRejectDialog" :mask-closable="false">
-      <n-card style="width:520px" title="驳回资料">
-        <n-space vertical>
-          <n-text>将退回到上一资料节点，附件与已填写信息会保留。</n-text>
-          <n-form-item label="驳回原因" required>
-            <n-input v-model:value="materialRejectComment" type="textarea" placeholder="请填写驳回原因" />
-          </n-form-item>
-          <n-space justify="end">
-            <n-button @click="showMaterialRejectDialog = false">取消</n-button>
-            <n-button type="error" :disabled="!materialRejectComment.trim()" :loading="submitting" @click="doMaterialReject">确认驳回</n-button>
-          </n-space>
-        </n-space>
-      </n-card>
-    </n-modal>
-    <n-modal v-model:show="showExcelEditor" :mask-closable="false" style="width:92vw">
-      <n-card :title="editingFile?.original_name || '在线编辑Excel'" closable @close="closeExcelEditor">
-        <InquiryExcelEditor v-if="showExcelEditor && editingFile" :order-id="props.id" :file-id="editingFile.id" />
-      </n-card>
-    </n-modal>
-  </n-card>
+      <div class="detail-grid">
+        <section class="node-panel panel">
+          <div class="panel-heading"><div><span class="section-kicker">{{ phaseName }}</span><h2>阶段节点</h2></div><span class="node-count">{{ phaseStages.length }} 个节点</span></div>
+          <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stage.source === 'erp' ? 'ERP 数据待接入' : stageState(stage.code) === 'current' ? '当前待处理' : stageState(stage.code) === 'done' ? '已完成' : '未到达' }}</p></div><n-tag v-if="stage.source === 'erp'" size="small" type="info">ERP</n-tag></article></div>
+        </section>
+        <aside class="side-column">
+          <section class="panel branch-card"><span class="section-kicker">订单状态</span><h2>{{ phaseName }}</h2><div class="branch-state"><span>当前节点</span><strong>{{ currentStageName }}</strong><p>ERP 分支进度将在后续接入真实数据后显示。</p></div></section>
+          <section class="panel history-card"><div class="panel-heading"><div><span class="section-kicker">流转记录</span><h2>最近操作</h2></div></div><div v-if="history.length" class="history-list"><div v-for="item in history.slice(0, 5)" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }}<template v-if="item.comment"> · {{ item.comment }}</template></p></div></div></div><n-empty v-else description="暂无流转记录" size="small" /></section>
+        </aside>
+      </div>
+    </main>
+    <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="!rejectReason.trim()" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showEditor" :mask-closable="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="showEditor=false"><InquiryExcelEditor v-if="editingFile" :order-id="props.id" :file-id="editingFile.id" /></n-card></n-modal>
+  </n-spin>
 </template>
 
-<script>
-import { nodeLabels } from '../utils/constants'
-
-export function defaultTargetId(targets) {
-  return Array.isArray(targets) && targets.length ? targets[0] : null
-}
-
-export function defaultApprovalDetailNode(nodes, role) {
-  if (!Array.isArray(nodes) || !nodes.length) return null
-  const isObserver = role === 'viewer' || role === 'admin'
-  const viewable = isObserver ? nodes : nodes.filter(node => node.can_view_detail)
-  if (!viewable.length) return null
-  const current = viewable.find(node => node.status === 'current')
-  if (current) return current.node_id
-  const handled = [...viewable].reverse().find(node => ['completed', 'skipped', 'rejected'].includes(node.status))
-  return (handled || viewable[0]).node_id
-}
-
-export function historyStageName(stageCode, nodeId) {
-  const stages = {
-    inquiry_start: '询案发起', bom_supplement: '报价BOM补充', finance_reference_price: '财务已给出参考价', final_price_confirm: '客户已确认价格',
-    drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
-    project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
-    erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
-    shipment_request: '出货申请', shipment_finance_review: '出货财务复核',
-  }
-  return stages[stageCode] || nodeLabels[nodeId] || '下一节点'
-}
-
-export function formatHistoryTitle(item) {
-  if (item.action === 'stage_complete') {
-    return `${historyStageName(item.from_stage_code, item.from_node)} → ${historyStageName(item.to_stage_code, item.to_node)} · 资料已完成 (${item.operator_name || '未知'})`
-  }
-  const name = item.operator_name || '未知'
-  const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
-  const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
-  if (item.action === 'submit') return '订单录入 → ' + (toName || '客户下单') + ' (' + name + ')'
-  if (item.action === 'skip') return fromName + ' → ' + (toName || '后续节点') + ' · 已跳过此节点 (' + name + ')'
-  if (item.action === 'reject') return fromName + ' → ' + (toName || '驳回') + ' · 审批驳回 (' + name + ')'
-  return fromName + ' → ' + (toName || '当前节点') + ' · 审批通过 (' + name + ')'
-}
-
-export function formatHistoryStep(item) {
-  const name = item.operator_name || '未知'
-  const fromName = item.from_node ? (nodeLabels[item.from_node] || '节点' + item.from_node) : '系统'
-  const toName = item.to_node ? (nodeLabels[item.to_node] || '节点' + item.to_node) : ''
-  const fromStage = historyStageName(item.from_stage_code)
-  const toStage = historyStageName(item.to_stage_code)
-  if (item.action === 'submit') return '订单创建并提交至 ' + (toName || '客户下单')
-  if (item.action === 'stage_complete') return fromStage + ' → ' + toStage + ' · 资料完成 (' + name + ')'
-  if (item.action === 'stage_reject') return fromStage + ' → ' + toStage + ' · 资料驳回 (' + name + ')'
-  if (item.action === 'project_update') return '更新立项号 (' + name + ')'
-  if (item.action === 'skip') return fromName + ' 已跳过'
-  if (item.action === 'reject') return fromName + ' 驳回至 ' + (toName || '当前节点') + '（' + name + '）'
-  if (item.from_node && item.from_node === item.to_node) return fromName + ' 节点内审批通过（' + name + '）'
-  return fromName + ' 流转至 ' + (toName || '当前节点') + '（' + name + '）'
-}
-
-export function historyMaterialSummary(item) {
-  const stageName = historyStageName(item.from_stage_code, item.from_node)
-  const status = item.action === 'stage_reject' ? '已驳回' : (item.action === 'stage_complete' ? '已完成' : '已更新')
-  return `${stageName} · ${status}（${item.operator_name || '未知'}）`
-}
-
-export function approvalHistorySummary(item) {
-  const nodeName = nodeLabels[item.from_node] || `节点${item.from_node}`
-  return `${nodeName} · ${item.action === 'reject' ? '已驳回' : '已通过'}`
-}
-
-export function buildHistoryTimeline(history) {
-  const pendingByNode = new Map()
-  const timeline = []
-  for (const item of history || []) {
-    if (item.action === 'approve' && item.from_node && item.from_node === item.to_node) {
-      pendingByNode.set(item.from_node, [...(pendingByNode.get(item.from_node) || []), item])
-      continue
-    }
-    const pending = item.from_node ? (pendingByNode.get(item.from_node) || []) : []
-    if (item.from_node) pendingByNode.delete(item.from_node)
-    timeline.push({ ...item, details: [...pending, item] })
-  }
-  for (const [nodeId, details] of pendingByNode) {
-    timeline.push({
-      id: `pending-${nodeId}`,
-      action: 'approve',
-      from_node: nodeId,
-      to_node: nodeId,
-      operator_name: details[details.length - 1]?.operator_name,
-      created_at: details[details.length - 1]?.created_at,
-      details,
-    })
-  }
-  return timeline
-}
-
-export function buildCompactHistoryTimeline(history, currentNodeId = null) {
-  const groups = new Map()
-  const ensureGroup = (nodeId) => {
-    if (!groups.has(nodeId)) {
-      groups.set(nodeId, {
-        id: `node-${nodeId}`,
-        nodeId,
-        title: nodeLabels[nodeId] || `节点${nodeId}`,
-        action: 'default',
-        created_at: null,
-        details: [],
-        materialRecords: [],
-        approvalRecords: [],
-      })
-    }
-    return groups.get(nodeId)
-  }
-  const result = []
-  const entry = (history || []).find(item => item.action === 'submit')
-  const inquiryEntry = {
-    id: 'inquiry-entry', nodeId: 0, title: '询案录入', action: 'submit', created_at: entry?.created_at || null,
-    details: [], materialRecords: [], approvalRecords: [],
-  }
-  if (entry) result.push(inquiryEntry)
-  for (const item of history || []) {
-    if (item.action === 'submit') continue
-    const isEntryMaterial = ['bom_supplement', 'finance_reference_price', 'final_price_confirm', 'drawing_email_upload', 'drawing_confirm', 'contract_upload']
-      .includes(item.from_stage_code)
-    if (isEntryMaterial) {
-      if (!result.length) result.push(inquiryEntry)
-      inquiryEntry.details.push(item)
-      inquiryEntry.materialRecords.push(item)
-      inquiryEntry.created_at = item.created_at || inquiryEntry.created_at
-      continue
-    }
-    const nodeId = item.from_node || item.to_node
-    if (!nodeId) continue
-    const isMaterialRecord = ['stage_complete', 'stage_reject', 'project_update'].includes(item.action)
-    const groupNodeId = isMaterialRecord ? nodeId - 1 : nodeId
-    if (!groupNodeId) continue
-    const group = ensureGroup(groupNodeId)
-    group.details.push(item)
-    group.created_at = item.created_at || group.created_at
-    group.action = item.action
-    if (isMaterialRecord) group.materialRecords.push(item)
-    else group.approvalRecords.push(item)
-  }
-  if (currentNodeId && currentNodeId > 0) ensureGroup(currentNodeId)
-  return [...result, ...[...groups.values()].sort((a, b) => a.nodeId - b.nodeId)]
-}
-</script>
-
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  NCard, NSpin, NDescriptions, NDescriptionsItem, NTag, NDivider, NH4, NTimeline, NTimelineItem, NCollapse, NCollapseItem,
-  NEmpty, NFormItem, NInput, NSelect, NButton, NSpace, NModal, NRadioGroup, NRadio, NText, NList, NListItem, useMessage,
-} from 'naive-ui'
-import ApprovalFlow from '../components/ApprovalFlow.vue'
-import ApprovalLevels from '../components/ApprovalLevels.vue'
+import { NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
+import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
-import ContinuousFlow, { flowCompletionMessage } from '../components/ContinuousFlow.vue'
-import { getOrder, approveOrder, getOrderHistory, getOrderLevel, getApprovalFlow, getApprovalNodeDetail, getAllowedTargets, listInquiryFiles, uploadInquiryFiles, deleteInquiryFile, downloadInquiryFile, completeInquiryStage, rejectInquiryStage, updateProjectNo, getInquiryEditorSessions } from '../api/orders'
-import { nodeLabels } from '../utils/constants'
+import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, uploadInquiryFiles } from '../api/orders'
 import { formatDateTime } from '../utils/time'
-import { useUserStore } from '../stores/user'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
+import { useUserStore } from '../stores/user'
 
 const props = defineProps({ id: [String, Number] })
-const route = useRoute()
-const router = useRouter()
-const message = useMessage()
-const userStore = useUserStore()
-const order = ref(null)
-const history = ref([])
-const flow = ref(null)
-const selectedNodeId = ref(null)
-const selectedNodeDetail = ref(null)
-const currentNodeDetail = ref(null)
-const detailLoading = ref(false)
-const levelInfo = ref(null)
-const targets = ref([])
-const loading = ref(true)
-const submitting = ref(false)
-const comment = ref('')
-const justApproved = ref(false)
-const showRouteDialog = ref(false)
-const selectedTarget = ref(null)
-const showRejectDialog = ref(false)
-const showMaterialRejectDialog = ref(false)
-const rejectTarget = ref('prev_node')
-const rejectComment = ref('')
-const materialRejectComment = ref('')
-const files = ref([])
-const projectNo = ref('')
-const showExcelEditor = ref(false)
-const editingFile = ref(null)
-const editorSaving = ref(false)
-const stageLabels = {
-  inquiry_start: '询案发起', bom_supplement: '报价BOM补充', finance_reference_price: '财务已给出参考价', final_price_confirm: '客户已确认价格',
-  drawing_email_upload: '出图邮件上传', drawing_confirm: '确认出图', contract_upload: '合同上传', customer_order: '客户下单',
-  project_form_submit: '立项单提交', project_form_supplement: '补充立项单', rd_material_confirm: '研发资料确认',
-  erp_order: '下ERP订单', order_review: '订单评审', purchase_request: '采购订单申请',
-  shipment_request: '出货申请', shipment_finance_review: '出货财务复核',
-}
-
-const canApprove = computed(() => order.value?.can_user_approve ?? false)
-const isFinalNode = computed(() => order.value?.current_node_id === 6 || targets.value.length === 0)
-const selectedNode = computed(() => flow.value?.nodes?.find(node => node.node_id === selectedNodeId.value) || null)
-const currentNodeLevels = computed(() => currentNodeDetail.value?.levels || [])
-const currentNodeName = computed(() => stageLabels[order.value?.current_stage_code] || (order.value?.current_node_id ? (nodeLabels[order.value.current_node_id] || '节点' + order.value.current_node_id) : '-'))
-const canEditFiles = computed(() => order.value?.can_edit_files ?? false)
-const canRejectStage = computed(() => order.value?.can_reject_stage ?? false)
-const canEditProject = computed(() => order.value?.current_stage_code === 'project_form_supplement' && canEditFiles.value)
-const editorIsOpen = computed(() => showExcelEditor.value)
-const isMaterialStage = computed(() => Boolean(order.value?.current_stage_code) && !['customer_order', 'erp_order', 'order_review', 'purchase_request', 'shipment_request', 'shipment_finance_review'].includes(order.value.current_stage_code))
-const historyTimeline = computed(() => buildHistoryTimeline(history.value))
-const compactHistoryTimeline = computed(() => buildCompactHistoryTimeline(history.value, order.value?.current_node_id))
-const rejectedHistoryCount = computed(() => history.value.filter(item => ['reject', 'stage_reject'].includes(item.action)).length)
-const targetOptions = computed(() => targets.value.map(id => ({ label: nodeLabels[id] || '节点' + id, value: id })))
-const isLastLevel = computed(() => {
-  if (!levelInfo.value || !currentNodeLevels.value.length) return false
-  return levelInfo.value.level_order === Math.max(...currentNodeLevels.value.map(level => level.level_order))
-})
-const actionCompletesLevel = computed(() => {
-  if (!levelInfo.value) return false
-  return levelInfo.value.approved_count + 1 >= levelInfo.value.required_count
-})
-const needsRouteConfirmation = computed(() => isLastLevel.value && actionCompletesLevel.value)
-const statusType = computed(() => order.value?.status === 'completed' ? 'success' : (order.value?.status === 'rejected' ? 'error' : 'warning'))
-const statusText = computed(() => order.value?.status === 'completed' ? '已完成' : (order.value?.status === 'rejected' ? '已驳回' : '审批中'))
-
-function formatTime(value) { return formatDateTime(value) }
-
-function goBack() {
-  router.push(resolveOrderDetailReturnTo(route.query.return_to))
-}
-
-function historyItemType(item) {
-  if (item.action === 'reject' || item.action === 'stage_reject') return 'error'
-  if (item.action === 'approve') return 'success'
-  if (item.action === 'submit') return 'info'
-  return 'default'
-}
-
-function historyIcon(item) {
-  if (item.action === 'reject' || item.action === 'stage_reject') return '×'
-  if (item.action === 'approve') return '✓'
-  if (item.action === 'submit') return '↗'
-  return '•'
-}
-
-async function loadApprovalNodeDetail(nodeId) {
-  if (!nodeId) {
-    selectedNodeDetail.value = null
-    return
-  }
-  detailLoading.value = true
-  try {
-    const response = await getApprovalNodeDetail(props.id, nodeId)
-    selectedNodeDetail.value = response.data
-    if (nodeId === order.value?.current_node_id) currentNodeDetail.value = response.data
-  } catch (error) {
-    selectedNodeDetail.value = null
-    message.error(error.response?.data?.detail || '审批明细加载失败')
-  } finally {
-    detailLoading.value = false
-  }
-}
-
-async function selectApprovalNode(node) {
-  if (!node?.can_view_detail) return
-  selectedNodeId.value = node.node_id
-  await loadApprovalNodeDetail(node.node_id)
-}
-
-async function load() {
-  loading.value = true
-  try {
-    const [orderResponse, historyResponse, levelResponse, flowResponse, filesResponse] = await Promise.all([
-      getOrder(props.id),
-      getOrderHistory(props.id),
-      getOrderLevel(props.id).catch(() => ({ data: null })),
-      getApprovalFlow(props.id),
-      listInquiryFiles(props.id).catch(() => ({ data: [] })),
-    ])
-    order.value = orderResponse.data
-    history.value = historyResponse.data
-    levelInfo.value = levelResponse.data
-    flow.value = flowResponse.data
-    files.value = filesResponse.data
-    projectNo.value = order.value.project_no || ''
-    selectedNodeDetail.value = null
-    currentNodeDetail.value = null
-    selectedNodeId.value = defaultApprovalDetailNode(flow.value?.nodes, userStore.role)
-    await loadApprovalNodeDetail(selectedNodeId.value)
-    if (order.value.can_user_approve) {
-      const targetResponse = await getAllowedTargets(props.id)
-      targets.value = targetResponse.data
-      selectedTarget.value = defaultTargetId(targets.value)
-      rejectTarget.value = order.value.current_node_id === 1 ? 'current_node_start' : 'prev_node'
-    }
-  } catch (error) {
-    if (error.response?.status === 404 && (
-      route.query.after_transition === '1'
-      || resolveOrderDetailReturnTo(route.query.return_to).startsWith('/transition-history')
-    )) {
-      message.success('资料已流转成功，您暂无后续详情查看权限，可在流转历史查看本人操作记录。')
-      router.replace('/transition-history')
-      return
-    }
-    message.error(error.response?.data?.detail || '加载失败')
-  } finally { loading.value = false }
-}
-
-async function downloadFile(file) {
-  try {
-    const response = await downloadInquiryFile(props.id, file.id)
-    const url = URL.createObjectURL(response.data)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = file.original_name
-    link.click()
-    URL.revokeObjectURL(url)
-  } catch (error) { message.error(error.response?.data?.detail || '附件下载失败') }
-}
-
-function editExcel(file) {
-  editingFile.value = file
-  showExcelEditor.value = true
-}
-
-async function waitForEditorSave() {
-  editorSaving.value = true
-  const deadline = Date.now() + 30000
-  try {
-    while (Date.now() < deadline) {
-      const response = await getInquiryEditorSessions(props.id)
-      const pending = response.data.some(session => session.is_open || session.has_unsaved_changes || session.last_error)
-      if (!pending) {
-        await load()
-        return true
-      }
-      await new Promise(resolve => setTimeout(resolve, 1000))
-    }
-    message.warning('文件仍在保存中，请稍后再流转。')
-    return false
-  } catch (error) {
-    message.error(error.response?.data?.detail || '无法确认在线编辑保存状态')
-    return false
-  } finally {
-    editorSaving.value = false
-  }
-}
-
-async function closeExcelEditor() {
-  showExcelEditor.value = false
-  editingFile.value = null
-  await waitForEditorSave()
-}
-
-async function uploadFiles(event) {
-  const selected = [...(event.target.files || [])]
-  if (!selected.length) return
-  const data = new FormData()
-  selected.forEach(file => data.append('files', file))
-  try {
-    await uploadInquiryFiles(props.id, data)
-    message.success('附件已上传')
-    await load()
-  } catch (error) { message.error(error.response?.data?.detail || '附件上传失败') }
-}
-
-async function removeFile(fileId) {
-  try {
-    await deleteInquiryFile(props.id, fileId)
-    message.success('附件已删除')
-    await load()
-  } catch (error) { message.error(error.response?.data?.detail || '附件删除失败') }
-}
-
-async function saveProjectNo() {
-  try {
-    await updateProjectNo(props.id, projectNo.value)
-    message.success('立项号已保存')
-    await load()
-  } catch (error) { message.error(error.response?.data?.detail || '立项号保存失败') }
-}
-
-async function completeStage() {
-  if (editorIsOpen.value || editorSaving.value) {
-    message.warning('请先关闭在线编辑器，并等待文件保存完成。')
-    return
-  }
-  const fromName = currentNodeName.value
-  try {
-    const response = await completeInquiryStage(props.id)
-    message.success(flowCompletionMessage(fromName, stageLabels[response.data.current_stage_code] || '下一节点'))
-    message.success('资料已流转')
-    await loadAfterTransition()
-  } catch (error) { message.error(error.response?.data?.detail || '资料流转失败') }
-}
-
-async function doMaterialReject() {
-  if (!materialRejectComment.value.trim()) return
-  if (editorIsOpen.value || editorSaving.value) {
-    message.warning('请先关闭在线编辑器，并等待文件保存完成。')
-    return
-  }
-  submitting.value = true
-  try {
-    await rejectInquiryStage(props.id, materialRejectComment.value.trim())
-    message.success('资料已驳回至上一节点')
-    materialRejectComment.value = ''
-    showMaterialRejectDialog.value = false
-    await loadAfterTransition()
-  } catch (error) {
-    message.error(error.response?.data?.detail || '资料驳回失败')
-  } finally { submitting.value = false }
-}
-
-async function loadAfterTransition() {
-  const previousAfterTransition = route.query.after_transition
-  if (previousAfterTransition !== '1') {
-    await router.replace({ query: { ...route.query, after_transition: '1' } })
-  }
-  await load()
-}
-
-async function prepareApprove() {
-  if (needsRouteConfirmation.value) {
-    showRouteDialog.value = true
-    return
-  }
-  await submitApprove(null)
-}
-
-async function confirmRoute() {
-  await submitApprove(isFinalNode.value ? null : selectedTarget.value)
-  showRouteDialog.value = false
-}
-
-async function submitApprove(targetNodeId) {
-  submitting.value = true
-  try {
-    await approveOrder(props.id, { action: 'approve', target_node_id: targetNodeId, comment: comment.value })
-    message.success('审批通过')
-    justApproved.value = true
-    await load()
-  } catch (error) {
-    message.error(error.response?.data?.detail || '操作失败')
-  } finally { submitting.value = false }
-}
-
-async function doReject() {
-  submitting.value = true
-  try {
-    await approveOrder(props.id, { action: 'reject', reject_target: rejectTarget.value, comment: rejectComment.value })
-    message.success('已驳回')
-    showRejectDialog.value = false
-    justApproved.value = true
-    await load()
-  } catch (error) {
-    message.error(error.response?.data?.detail || '驳回失败')
-  } finally { submitting.value = false }
-}
-
+const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
+const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), showEditor = ref(false), editingFile = ref(null), workspaceRef = ref(null)
+const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
+const stages = [
+  ['inquiry_start','询案发起',1], ['bom_supplement','项目可行性评估/报价 BOM 补充',1], ['finance_reference_price','财务提供参考报价',1], ['final_price_confirm','客户确认报价',1], ['product_drawing','产品出图',1], ['contract_confirm','合同确认',1], ['customer_order','客户下单',1],
+  ['project_form_submit','提交立项单',2], ['project_form_supplement','补充立项单',2], ['product_bom_created','产品 BOM 建立',2], ['project_materials_complete','产品立项资料已全部完善',2],
+  ['erp_order_submitted','已提交 ERP 订单',3], ['erp_order_reviewed','ERP 订单已审核通过',3,'erp'], ['pmc_calculation_complete','PMC 运算完成',3,'erp'], ['plan_order_approved','审批下推计划订单完成',3], ['supply_orders_released','采购/委外/自制单下发',3,'erp'], ['material_kitting_confirmed','物料齐套确认',3], ['pmc_production_plan_released','PMC 生产计划已下发',3],
+  ['material_picking','物料领料',4], ['product_manufacturing','产品制造',4], ['wip_inspection','在制品检验',4], ['fqc_sampling','FQC 抽检',4], ['inner_packaging','产品内包装',4], ['finished_goods_stored','成品入库',4], ['outer_packaging','产品外包装',4],
+  ['shipment_application','出货申请',5], ['shipment_finance_review','出货申请财务复核',5], ['oqc_sampling','OQC 抽检',5], ['finished_goods_shipped','成品发货',5], ['case_closed','结案完成',6]
+].map(([code, label, node, source]) => ({ code, label, node, source }))
+const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
+const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
+const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const canEditFiles = computed(() => order.value?.can_edit_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
+const phaseRail = computed(() => phaseNames.map((name, index) => ({ id: index + 1, name, state: index + 1 < (order.value?.current_node_id || 1) ? 'done' : index + 1 === (order.value?.current_node_id || 1) ? 'current' : 'pending' })))
+const phaseStages = computed(() => stages.filter(stage => stage.node === (order.value?.current_node_id || 1)))
+const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
+function stageState(code) { const index = stages.findIndex(stage => stage.code === code); return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending' }
+function formatTime(value) { return formatDateTime(value) }; function historyText(item) { return `${labels[item.from_stage_code] || '订单'} → ${labels[item.to_stage_code] || item.action}` }; function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : [] } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
+async function completeStage() { submitting.value=true; try { const r=await completeInquiryStage(props.id); message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
+async function rejectStage() { submitting.value=true; try { await rejectInquiryStage(props.id,rejectReason.value.trim()); showReject.value=false; rejectReason.value=''; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
+async function changeLifecycle(action) { try { await changeOrderLifecycle(props.id,action); await load() } catch(e) { message.error(e.response?.data?.detail || '操作失败') } }
+async function uploadFiles(e) { const form=new FormData(); [...(e.target.files || [])].forEach(file=>form.append('files',file)); if(!form.has('files')) return; try { await uploadInquiryFiles(props.id,form); await load() } catch(err) { message.error(err.response?.data?.detail || '上传失败') } }
+async function removeFile(id) { try { await deleteInquiryFile(props.id,id); await load() } catch(e) { message.error(e.response?.data?.detail || '删除失败') } }; async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) }; function editExcel(file) { editingFile.value=file; showEditor.value=true }
 onMounted(load)
 </script>
 
 <style scoped>
-.history-overview { margin-bottom: 12px; }
-.detail-return { margin-bottom: 16px; }
-.material-task-banner { margin-top: 16px; }
-.history-timeline { margin-top: 4px; }
-.history-steps { margin-top: 8px; }
-.history-record-card { border-radius: 8px; padding: 12px 14px; }
-.material-card { background: #eff6ff; border: 1px solid #bfdbfe; }
-.approval-card { background: #f0fdf4; border: 1px solid #bbf7d0; }
-.history-card-title { font-weight: 600; margin-bottom: 6px; }
-.material-card .history-card-title { color: #1d4ed8; }
-.approval-card .history-card-title { color: #15803d; }
-.history-step { padding: 8px 0; border-bottom: 1px solid rgba(100, 116, 139, .18); }
-.history-step:last-child { border-bottom: 0; }
-.history-step-title { margin-bottom: 2px; }
-.history-icon {
-  display: inline-flex;
-  width: 20px;
-  height: 20px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #e8f1ff;
-  color: #2563eb;
-  font-size: 13px;
-  font-weight: 700;
-}
-.history-icon.approve { background: #e9f8ef; color: #159a68; }
-.history-icon.reject { background: #fff0f0; color: #dc4b4b; }
-.history-icon.submit { background: #e8f1ff; color: #2563eb; }
+.order-detail{max-width:1160px;margin:0 auto;display:grid;gap:18px}.panel{background:#fff;border:1px solid #e3eaf3;border-radius:14px;padding:20px;box-shadow:0 4px 18px rgba(15,35,62,.035)}.detail-title-row{display:grid;gap:6px}.detail-title-row h1{margin:0;color:#152642;font-size:25px}.back-link{padding:0;color:#176bd0}.detail-hero{display:grid;grid-template-columns:1fr auto;align-items:start;gap:18px;padding:28px 38px 20px}.detail-headline{display:flex;align-items:center;gap:10px}.detail-headline h2{margin:0;color:#172a46;font-size:25px}.detail-meta{margin-top:8px;color:#71819a;font-size:14px}.detail-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.current-status-banner{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:14px 16px;background:#effbf5;border:1px solid #b7e7ce;border-radius:8px}.current-status-banner>div{flex:1}.current-status-banner strong{color:#087c4e}.current-status-banner p{color:#4c8c70!important;margin:4px 0 0!important}.status-dot{width:9px;height:9px;border-radius:50%;background:#20a56f;box-shadow:0 0 0 5px #d8f4e5}.panel-heading,.attachment-head,.file-row{display:flex;align-items:center;justify-content:space-between;gap:16px}.section-kicker{color:#7c8da6;font-size:12px}.panel-heading h2{margin:4px 0 0;font-size:18px;color:#172a46}.panel-heading p{margin:5px 0 0;color:#71819a;font-size:13px}.rail-caption,.node-count{color:#71819a;font-size:13px}.rail{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}.rail-step{min-height:86px;padding:15px 12px;border:1px solid #dfe7f0;border-radius:10px;background:#fbfcfe}.rail-step strong,.rail-step small{display:block}.rail-step strong{font-size:14px;color:#344765;margin:7px 0}.rail-step small{font-size:12px;color:#8694aa}.rail-index{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#e7edf5;color:#708098;font-size:11px}.rail-step.done{background:#f0fbf6;border-color:#ccefe0}.rail-step.done .rail-index{background:#22a874;color:white}.rail-step.current{background:#eef6ff;border:2px solid #2b84f7;padding:14px 11px}.rail-step.current .rail-index{background:#2b84f7;color:#fff}.workspace-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:4px 0 16px}.workspace-summary>div{padding:13px 15px;background:#f7f9fc;border-radius:9px}.workspace-summary span,.workspace-summary strong{display:block}.workspace-summary span{font-size:12px;color:#8290a6;margin-bottom:4px}.workspace-summary strong{font-size:14px;color:#273a58}.attachment-board{border:1px solid #e2e9f2;border-radius:10px;overflow:hidden}.attachment-head{padding:13px 15px;background:#fafcff}.file-row{width:100%}.upload-trigger{color:#1677d2;cursor:pointer;font-size:13px}.upload-trigger input{display:none}.flow-actions{display:flex;gap:10px;margin-top:16px}.flow-only{display:flex;align-items:flex-end;justify-content:space-between}.flow-only h2,.branch-card h2{margin:4px 0 0;font-size:18px;color:#172a46}.flow-only p{margin:5px 0 0;color:#71819a;font-size:13px}.detail-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,.8fr);gap:18px}.node-stack{display:grid}.node{position:relative;display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:12px;min-height:67px;padding:10px 0}.node:not(:last-child){border-bottom:1px solid #edf1f6}.node-marker{width:13px;height:13px;border-radius:50%;border:3px solid #c9d5e4;background:#fff;z-index:1}.node-line{position:absolute;left:6px;top:45px;bottom:-23px;width:1px;background:#dce4ee}.node:last-child .node-line{display:none}.node strong{color:#2b3e5b;font-size:14px}.node.current{margin:0 -10px;padding:10px;border-radius:9px;background:#eef6ff}.node.current .node-marker{border-color:#2b84f7}.node.current strong{color:#176bd0}.node.done .node-marker{border-color:#23a473;background:#23a473}.node.done .node-marker:after{content:'✓';display:block;color:#fff;font-size:8px;text-align:center;line-height:7px}.side-column{display:grid;gap:18px;align-content:start}.branch-state{margin-top:14px;padding:15px;border-radius:10px;background:#f7f9fc}.branch-state span,.branch-state strong{display:block}.branch-state span{font-size:12px;color:#8090a7}.branch-state strong{margin:5px 0;color:#203753}.history-list{display:grid;gap:13px}.history-row{display:grid;grid-template-columns:12px 1fr;gap:10px}.history-row>span{width:9px;height:9px;margin-top:5px;border-radius:50%;background:#2a83f7}.history-row strong{font-size:13px;color:#344863}.history-row p{margin:4px 0 0;color:#71819a;font-size:12px}@media(max-width:980px){.rail{grid-template-columns:repeat(3,1fr)}.detail-grid{grid-template-columns:1fr}}@media(max-width:640px){.panel{padding:16px}.detail-hero{padding:20px 16px}.detail-hero,.flow-only{grid-template-columns:1fr;display:grid}.rail,.workspace-summary{grid-template-columns:1fr}.detail-actions{justify-content:flex-start}.current-status-banner{align-items:flex-start}}
+.stage-source-badge{flex:0 0 auto;min-width:72px;width:72px;padding:4px 8px;border:1px solid #9fd9bc;border-radius:999px;background:#e2f6eb;color:#118253;text-align:center;font-size:12px;line-height:1.2}.stage-flow-track{display:grid;grid-template-columns:repeat(6,1fr);position:relative;padding:8px 10px 2px}.stage-flow-track:before{content:'';position:absolute;left:8.33%;right:8.33%;top:25px;height:3px;background:#dce5ec}.stage-flow-item{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center}.stage-flow-node{display:grid;place-items:center;width:38px;height:38px;border:3px solid #dce5ec;border-radius:50%;background:#fff;color:#8291a4;font-size:13px}.stage-flow-item strong{color:#607087;font-size:13px}.stage-flow-item small{color:#8a98aa;font-size:12px}.stage-flow-item.done .stage-flow-node{border-color:#1da36f;background:#1da36f;color:#fff}.stage-flow-item.done strong{color:#118253}.stage-flow-item.current .stage-flow-node{border-color:#2b84f7;background:#2b84f7;color:#fff;box-shadow:0 0 0 5px #e2efff}.stage-flow-item.current strong{color:#176bd0}@media(max-width:640px){.stage-flow-track{grid-template-columns:repeat(3,1fr);row-gap:18px}.stage-flow-track:before{display:none}}
 </style>

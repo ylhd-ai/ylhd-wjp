@@ -3,16 +3,17 @@
     <n-message-provider>
       <n-dialog-provider>
         <n-layout has-sider class="app-layout">
-          <n-layout-sider bordered collapse-mode="width" :width="212" class="app-sider">
+          <n-layout-sider collapse-mode="width" :width="232" class="app-sider-dark">
             <div class="brand-block">
-              <div class="brand-title">工业智能审批系统</div>
-              <div class="brand-subtitle"></div>
+              <div class="brand-title">订单协同中心</div>
+              <div class="brand-subtitle">流转 · 状态 · 协同</div>
             </div>
+            <div class="nav-caption">业务导航</div>
             <n-menu :value="activeKey" :options="menuOptions" class="app-menu" @update:value="handleMenu" />
           </n-layout-sider>
 
           <n-layout class="app-main">
-            <n-layout-header bordered class="app-header">
+            <n-layout-header class="app-header-light">
               <div>
                 <div class="header-title">{{ pageTitle }}</div>
                 <div class="header-subtitle">流程运行数据实时汇总</div>
@@ -42,8 +43,8 @@ export function buildMenuOptions(store) {
   const canReview = role === 'approver' || role === 'viewer'
   const canCreateOrders = store.canCreateOrders === true || store.canCreateOrders?.value === true
   const items = [
-    { label: '数据全览', key: '/dashboard' },
-    { label: '订单管理', key: '/orders' },
+    { label: '首页看板', key: '/dashboard' },
+    { label: '订单列表', key: '/orders' },
   ]
   if (canCreateOrders) items.push({ label: '询案发起', key: '/orders/create' })
   if (!isAdmin && (role === 'viewer' || canCreateOrders)) {
@@ -54,8 +55,6 @@ export function buildMenuOptions(store) {
     items.push({ label: '流程配置', key: '/workflow-config' })
   }
   if (canReview) {
-    items.push({ label: '我的审批', key: '/approval' })
-    items.push({ label: '审批历史', key: '/approval-history' })
     items.push({ label: '流转历史', key: '/transition-history' })
   }
   return items
@@ -97,20 +96,26 @@ function handleLogout() { doLogout(); router.push('/login') }
 </script>
 
 <style scoped>
-.app-layout { height: 100vh; background: var(--ui-canvas); }
-.app-sider { background: #fff; }
-.brand-block { padding: 22px 20px 24px; border-bottom: 1px solid var(--ui-line); }
-.brand-title { color: #166534; font-size: 16px; font-weight: 750; }
-.brand-subtitle { color: #9ca3af; font-size: 11px; margin-top: 6px; }
-.app-menu { padding: 12px 10px; }
+.app-layout { height: 100vh; background: #f3f6fa; }
+.app-sider-dark { background: #102235; color: #dbeafe; }
+.brand-block { padding: 28px 24px 24px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.brand-title { color: #fff; font-size: 21px; font-weight: 800; letter-spacing: .3px; }
+.brand-subtitle { color: #8fa4ba; font-size: 12px; margin-top: 7px; }
+.nav-caption { padding: 18px 24px 4px; color: #8fa4ba; font-size: 11px; letter-spacing: .08em; }
+.app-menu { padding: 8px 12px 18px; --n-item-text-color: #fff; --n-item-text-color-active: #fff; --n-item-icon-color: #dbeafe; --n-item-icon-color-active: #fff; --n-item-color-active: #155d63; --n-item-color-active-hover: #155d63; --n-item-color-hover: rgba(255,255,255,.1); }
+:deep(.app-menu .n-menu-item-content) { min-height: 44px; margin: 6px 0; padding: 0 14px; border: 1px solid rgba(255,255,255,.08); border-radius: 9px; color: #fff !important; background: rgba(255,255,255,.035); }
+:deep(.app-menu .n-menu-item-content-header) { color: #fff !important; font-weight: 600; }
+:deep(.app-menu .n-menu-item-content:hover) { color: #fff !important; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.18); }
+:deep(.app-menu .n-menu-item-content--selected) { color: #fff !important; background: #155d63 !important; border-color: #2b8990; box-shadow: inset 3px 0 0 #7ce1d1; }
+:deep(.app-menu .n-menu-item-content__icon) { color: #dbeafe !important; }
 .app-main { min-width: 0; }
-.app-header { height: 68px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; background: #fff; }
+.app-header-light { height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; background: #fff; border-bottom: 1px solid #e4eaf2; }
 .header-title { color: var(--ui-ink); font-size: 15px; font-weight: 700; }
 .header-subtitle { color: var(--ui-muted); font-size: 11px; margin-top: 4px; }
 .user-context { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .user-name { color: var(--ui-ink); font-weight: 650; }
 .user-role { color: var(--ui-muted); }
-.app-content { padding: 24px 28px 32px; overflow: auto; }
+.app-content { padding: 28px 30px 36px; overflow: auto; }
 @media (max-width: 720px) {
   .app-header { padding: 0 16px; }
   .app-content { padding: 16px; }

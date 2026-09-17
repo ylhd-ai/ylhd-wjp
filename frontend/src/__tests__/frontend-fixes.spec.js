@@ -61,10 +61,11 @@ describe('frontend regression fixes', () => {
     expect('getTrend' in dashboardApi).toBe(false)
   })
 
-  it('enables remote mode for dashboard server-side pagination tables', () => {
+  it('keeps the dashboard free of the removed chart tables', () => {
     const pagePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/DashboardPage.vue')
     const source = fs.readFileSync(pagePath, 'utf8')
 
-    expect(source.match(/<n-data-table\s+remote/g)).toHaveLength(2)
+    expect(source).not.toContain('<n-data-table')
+    expect(source).not.toContain('echarts/core')
   })
 })
