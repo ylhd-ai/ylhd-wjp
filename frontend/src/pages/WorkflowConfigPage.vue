@@ -34,10 +34,10 @@
           <template #header>
             <div class="card-title-row">
               <span>ERP 定时同步</span>
-              <n-tag type="success" size="small">已启用</n-tag>
+            <n-tag type="info" size="small">演示配置</n-tag>
             </div>
           </template>
-          <div class="sync-status"><span></span>同步正常</div>
+          <div class="sync-status"><span></span>ERP 接口未接入 · 展示占位</div>
           <p class="sync-time">上次成功：{{ erpSyncState.lastSuccess }}<br />下次执行：{{ erpSyncState.nextRun }}</p>
           <div class="sync-setting-row">
             <strong>同步间隔</strong>
@@ -328,30 +328,28 @@ const stageAssignees = ref([])
 
 // PMC 配置与 ERP 同步区是管理页的可视化配置入口。ERP 尚未接入时，
 // 这里保留本地占位状态，避免误调用真实 ERP 接口。
-const pmcStageCodes = ['pmc_plan_order', 'pmc_material_kit', 'pmc_production_plan']
+const pmcStageCodes = ['plan_order_approved', 'material_kitting_confirmed', 'pmc_production_plan_released']
 const pmcCompletionRules = {
-  pmc_plan_order: '人工确认完成',
-  pmc_material_kit: '人工确认完成',
-  pmc_production_plan: '人工确认完成',
+  plan_order_approved: 'manual',
+  material_kitting_confirmed: 'manual',
+  pmc_production_plan_released: 'manual',
 }
 const completionRuleOptions = [
   { label: '人工确认完成', value: 'manual' },
 ]
 const pmcStageAssignees = computed(() => {
-  const selected = stageAssignees.value.filter(stage => {
-    const code = String(stage.stage_code || '').toLowerCase()
-    const name = String(stage.stage_name || '')
-    return code.includes('pmc') || name.includes('PMC') || name.includes('物料齐套') || name.includes('生产计划') || name.includes('下推')
-  })
+  const selected = pmcStageCodes
+    .map(code => stageAssignees.value.find(stage => stage.stage_code === code))
+    .filter(Boolean)
   if (selected.length) return selected.slice(0, 3)
   return [
-    { stage_code: 'pmc_plan_order', stage_name: '审批下推计划订单完成', user_ids: [] },
-    { stage_code: 'pmc_material_kit', stage_name: '物料齐套确认', user_ids: [] },
-    { stage_code: 'pmc_production_plan', stage_name: 'PMC 生产计划已下发', user_ids: [] },
+    { stage_code: 'plan_order_approved', stage_name: '审批下推计划订单完成', user_ids: [] },
+    { stage_code: 'material_kitting_confirmed', stage_name: '物料齐套确认', user_ids: [] },
+    { stage_code: 'pmc_production_plan_released', stage_name: 'PMC 生产计划已下发', user_ids: [] },
   ]
 })
 function pmcCompletionRule(stageCode) {
-  return pmcCompletionRules[stageCode] || '人工确认完成'
+  return pmcCompletionRules[stageCode] || 'manual'
 }
 
 const erpSyncState = reactive({
@@ -671,11 +669,7 @@ function notifyPlaceholder() {
 }
 
 function requestPlaceholderSync() {
-  const now = new Date()
-  const pad = n => String(n).padStart(2, '0')
-  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
-  erpSyncState.lastSuccess = `今天 ${time}`
-  message.info('ERP 同步接口尚未接入，本次仅更新占位反馈')
+  message.info('ERP 同步接口尚未接入，本次仅展示占位反馈，不会修改真实订单数据')
 }
 
 function showSyncLogPlaceholder() {
