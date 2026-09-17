@@ -135,6 +135,7 @@ const activityRows = computed(() => recentActivity.value.slice(0, 4).map(item =>
 
 function normalizeActivityLabel(label) {
   return String(label || '状态更新')
+    .replaceAll('节点审批通过', '节点完成')
     .replaceAll('审批通过', '节点完成')
     .replaceAll('审批', '处理')
 }
