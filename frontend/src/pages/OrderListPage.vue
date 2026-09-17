@@ -5,7 +5,6 @@
         <h1>订单列表</h1>
         <p>当前阶段、节点、ERP 分支进度和处理人一屏可见。</p>
       </div>
-      <n-button type="primary" @click="router.push('/orders/create')">新建询案</n-button>
     </header>
 
     <div v-if="activeFilter" class="active-filter">
@@ -246,7 +245,7 @@ watch(() => route.fullPath, () => {
 </script>
 
 <style scoped>
-.order-list-page { width: 100%; max-width: 1180px; margin: 0 auto; }
+.order-list-page { width: 100%; max-width: none; margin: 0; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 4px 0 20px; }
 .page-heading h1 { margin: 0; color: #17253a; font-size: 26px; font-weight: 780; }
 .page-heading p { margin: 7px 0 0; color: #71819a; font-size: 13px; }

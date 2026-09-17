@@ -5,7 +5,7 @@ import listSource from '../pages/OrderListPage.vue?raw'
 describe('continuous order flow', () => {
   it('uses the prototype list header, filter bar, and card table', () => {
     expect(listSource).toContain('order-list-page')
-    expect(listSource).toContain('新建询案')
+    expect(listSource).not.toContain('新建询案')
     expect(listSource).toContain('filter-bar')
   })
   it('shows the confirmed six-phase flow without approval nodes', () => {

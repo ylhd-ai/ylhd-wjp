@@ -68,4 +68,22 @@ describe('frontend regression fixes', () => {
     expect(source).not.toContain('<n-data-table')
     expect(source).not.toContain('echarts/core')
   })
+
+  it('removes narrow page containers and duplicated entry points', () => {
+    const readPage = (name) => fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), `../pages/${name}`),
+      'utf8',
+    )
+
+    expect(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../components/Layout.vue'), 'utf8'))
+      .not.toContain('header-title')
+    expect(readPage('DashboardPage.vue')).not.toContain('prototype-notice')
+    expect(readPage('DashboardPage.vue')).not.toContain('max-width: 1200px')
+    expect(readPage('OrderListPage.vue')).not.toContain('新建询案')
+    expect(readPage('OrderListPage.vue')).not.toContain('max-width: 1180px')
+    expect(readPage('OrderCreatePage.vue')).toContain('width: min(100%, 760px)')
+    expect(readPage('OrderCreatePage.vue')).toContain('justify="center"')
+    expect(readPage('OrderCreatePage.vue')).toContain('.n-card-header')
+    expect(readPage('OrderDetailPage.vue')).not.toContain('max-width:1160px')
+  })
 })

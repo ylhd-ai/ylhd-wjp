@@ -14,10 +14,6 @@
 
           <n-layout class="app-main">
             <n-layout-header class="app-header-light">
-              <div>
-                <div class="header-title">{{ pageTitle }}</div>
-                <div class="header-subtitle">流程运行数据实时汇总</div>
-              </div>
               <n-space align="center" :size="12">
                 <div class="user-context">
                   <span class="user-name">{{ store.user?.name }}</span>
@@ -75,15 +71,6 @@ const { doLogout } = useAuth()
 
 const activeKey = computed(() => route.path)
 const roleLabel = computed(() => ({ admin: '管理员', approver: '业务处理人', viewer: '观察者' }[store.role] || store.role))
-const pageTitle = computed(() => ({
-  '/dashboard': '数据全览',
-  '/orders': '订单管理',
-  '/orders/create': '询案发起',
-  '/orders/entry-history': '询案发起历史',
-  '/transition-history': '流转历史',
-  '/users': '用户管理',
-  '/workflow-config': '流程配置',
-}[route.path] || '订单详情'))
 const menuOptions = computed(() => buildMenuOptions(store))
 
 function handleMenu(key) { router.push(key) }
@@ -104,15 +91,13 @@ function handleLogout() { doLogout(); router.push('/login') }
 :deep(.app-menu .n-menu-item-content--selected) { color: #fff !important; background: #155d63 !important; border-color: #2b8990; box-shadow: inset 3px 0 0 #7ce1d1; }
 :deep(.app-menu .n-menu-item-content__icon) { color: #dbeafe !important; }
 .app-main { min-width: 0; }
-.app-header-light { height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; background: #fff; border-bottom: 1px solid #e4eaf2; }
-.header-title { color: var(--ui-ink); font-size: 15px; font-weight: 700; }
-.header-subtitle { color: var(--ui-muted); font-size: 11px; margin-top: 4px; }
+.app-header-light { height: 58px; display: flex; align-items: center; justify-content: flex-end; padding: 0 30px; background: #fff; border-bottom: 1px solid #e4eaf2; }
 .user-context { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .user-name { color: var(--ui-ink); font-weight: 650; }
 .user-role { color: var(--ui-muted); }
 .app-content { padding: 28px 30px 36px; overflow: auto; }
 @media (max-width: 720px) {
-  .app-header { padding: 0 16px; }
+  .app-header-light { padding: 0 16px; }
   .app-content { padding: 16px; }
   .user-role { display: none; }
 }

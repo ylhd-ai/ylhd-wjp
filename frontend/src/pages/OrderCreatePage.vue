@@ -12,7 +12,7 @@
           <n-button>选择附件</n-button>
         </n-upload>
       </n-form-item>
-      <n-space justify="end">
+      <n-space justify="center">
         <n-button @click="router.push('/orders')">取消</n-button>
         <n-button type="primary" :loading="submitting" @click="submit">发起询案</n-button>
       </n-space>
@@ -57,5 +57,7 @@ async function submit() {
 </script>
 
 <style scoped>
-.order-create { max-width: 720px; }
+.order-create { width: min(100%, 760px); margin: 0 auto; }
+.order-create :deep(.n-card-header) { justify-content: center; }
+.order-create :deep(.n-card-header__main) { width: 100%; text-align: center; }
 </style>

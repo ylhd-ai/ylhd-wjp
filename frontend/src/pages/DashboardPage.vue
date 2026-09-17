@@ -1,9 +1,5 @@
 <template>
   <main class="dashboard-page">
-    <div class="prototype-notice">
-      HTML 静态原型：用于确认信息层级、状态颜色和页面布局，不连接真实 ERP 或业务数据。
-    </div>
-
     <header class="dashboard-heading">
       <div>
         <h1>订单流转总览</h1>
@@ -226,8 +222,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.dashboard-page { width: 100%; max-width: 1200px; margin: 0 auto; }
-.prototype-notice { padding: 10px 13px; border: 1px solid #f2d48a; border-radius: 8px; background: #fff8df; color: #8a5a08; font-size: 12px; }
+.dashboard-page { width: 100%; max-width: none; margin: 0; }
 .dashboard-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 16px 0 20px; }
 .dashboard-heading h1 { margin: 0; color: #18263a; font-size: 25px; font-weight: 780; }
 .dashboard-heading p { margin: 6px 0 0; color: #71819a; font-size: 13px; }
