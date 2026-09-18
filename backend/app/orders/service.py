@@ -16,6 +16,7 @@ from app.workflow.inquiry_stages import get_stage
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
 from app.dashboard import models as _dashboard_models  # noqa: F401 - registers history mirroring
+from app.erp.models import ErpOrderBinding
 from app.workflow.graph import build_workflow, NODES
 from app.workflow.state import OrderState
 
@@ -170,6 +171,12 @@ async def complete_inquiry_stage(
         raise ValueError("当前节点已停用")
     if "manual" not in rule.completion_modes:
         raise ValueError("当前节点未配置人工完成")
+    if stage.code == "erp_order_submitted":
+        binding = (await db.execute(
+            select(ErpOrderBinding).where(ErpOrderBinding.order_id == order.id)
+        )).scalar_one_or_none()
+        if binding is None:
+            raise ValueError("请先选择并绑定金蝶销售订单，再完成本节点")
     if not await _is_runtime_rule_assignee(rule, user):
         raise PermissionError("您不是当前资料节点的处理人")
     if rule.file_policy == "edit":

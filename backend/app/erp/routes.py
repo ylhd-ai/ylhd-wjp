@@ -1,0 +1,187 @@
+"""ERP binding and synchronization API routes (order-scoped)."""
+
+from dataclasses import asdict
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.db.session import get_db
+from app.auth.middleware import get_current_user
+from app.auth.models import User
+from app.erp import schemas, service as erp_service
+from app.erp.kingdee_client import KingdeeClient
+from app.erp.models import ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun
+from app.orders import service as order_service
+from app.orders.models import Order
+from app.orders.routes import _get_order_detail_access
+from app.workflow.inquiry_stages import SUPPLY_ORDERS_RELEASED
+
+router = APIRouter(prefix="/api/orders", tags=["ERP 同步"])
+
+
+def _build_gateway() -> KingdeeClient:
+    settings = get_settings()
+    if not settings.kingdee_base_url:
+        raise HTTPException(status_code=422, detail="金蝶连接尚未配置（KINGDEE_BASE_URL 为空）")
+    return KingdeeClient(settings)
+
+
+async def _binding_or_404(db: AsyncSession, order_id: int) -> ErpOrderBinding:
+    binding = (await db.execute(
+        select(ErpOrderBinding).where(ErpOrderBinding.order_id == order_id)
+    )).scalar_one_or_none()
+    if binding is None:
+        raise HTTPException(status_code=404, detail="订单尚未绑定 ERP 销售订单")
+    return binding
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _doc_out(row: ErpSupplyDocumentSnapshot) -> schemas.ErpSupplyDocOut:
+    return schemas.ErpSupplyDocOut(
+        id=row.id,
+        document_kind=row.document_kind,
+        bill_no=row.bill_no,
+        material_code=row.material_code,
+        material_name=row.material_name,
+        document_status_code=row.document_status_code,
+        creator_name=row.creator_name,
+        requested_quantity=float(row.requested_quantity) if row.requested_quantity is not None else None,
+        quantity=float(row.quantity) if row.quantity is not None else None,
+        received_quantity=float(row.received_quantity) if row.received_quantity is not None else None,
+        association_method=row.association_method,
+        eligible_for_auto_transition=row.eligible_for_auto_transition,
+        parent_id=row.parent_id,
+    )
+
+
+@router.get("/{order_id}/erp/candidates", response_model=list[schemas.ErpCandidateOut])
+async def list_erp_candidates(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List Kingdee sales-order entries matching the order project number."""
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if order.current_stage_code != "erp_order_submitted":
+        raise HTTPException(status_code=422, detail="当前节点不需要绑定 ERP 订单")
+    if not (order.project_no or "").strip():
+        raise HTTPException(status_code=422, detail="请先填写立项号再查询金蝶订单")
+    candidates = await _build_gateway().find_sales_order_candidates(order.project_no)
+    return [schemas.ErpCandidateOut(**asdict(candidate)) for candidate in candidates]
+
+
+@router.post("/{order_id}/erp/bind", response_model=schemas.ErpRefreshResult)
+async def bind_erp_sales_order(
+    order_id: int,
+    body: schemas.ErpBindRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if not (current_user.role == "admin" or await order_service.can_handle_current_inquiry_stage(db, order, current_user)):
+        raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
+    try:
+        await erp_service.bind_sales_order(
+            db, order, current_user,
+            body.sales_order_fid, body.sales_order_entry_id,
+            gateway=_build_gateway(),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return schemas.ErpRefreshResult(status="bound", detail="已绑定并流转至 ERP 订单已审核待同步")
+
+
+@router.get("/{order_id}/erp/detail", response_model=schemas.ErpDetailOut)
+async def get_erp_detail(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_order_detail_access(db, order_id, current_user)
+    binding = (await db.execute(
+        select(ErpOrderBinding).where(ErpOrderBinding.order_id == order_id)
+    )).scalar_one_or_none()
+    if binding is None:
+        return schemas.ErpDetailOut(bound=False)
+
+    snapshot = (await db.execute(
+        select(ErpOrderSnapshot)
+        .where(ErpOrderSnapshot.binding_id == binding.id)
+        .order_by(ErpOrderSnapshot.id.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    payload: dict = {}
+    if snapshot is not None:
+        import json
+        try:
+            payload = json.loads(snapshot.payload_json or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+
+    docs = (await db.execute(
+        select(ErpSupplyDocumentSnapshot)
+        .where(ErpSupplyDocumentSnapshot.binding_id == binding.id)
+        .order_by(ErpSupplyDocumentSnapshot.id)
+    )).scalars().all()
+
+    last_run = (await db.execute(
+        select(ErpSyncRun)
+        .where(ErpSyncRun.binding_id == binding.id, ErpSyncRun.status == "failed")
+        .order_by(ErpSyncRun.id.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+
+    return schemas.ErpDetailOut(
+        bound=True,
+        sales_order_fid=binding.sales_order_fid,
+        sales_order_entry_id=binding.sales_order_entry_id,
+        sales_order_no=binding.sales_order_no,
+        bound_by=binding.bound_by,
+        bound_at=_iso(binding.bound_at),
+        last_status_sync_at=_iso(binding.last_status_sync_at),
+        last_material_sync_at=_iso(binding.last_material_sync_at),
+        next_sync_at=_iso(binding.next_sync_at),
+        document_status=payload.get("document_status"),
+        customer_name=payload.get("customer_name"),
+        quantity=payload.get("quantity"),
+        delivery_date=payload.get("delivery_date"),
+        supply_documents=[_doc_out(row) for row in docs],
+        last_error=last_run.error_message if last_run else None,
+    )
+
+
+@router.post("/{order_id}/erp/refresh", response_model=schemas.ErpRefreshResult)
+async def refresh_erp_sync(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Manually trigger a status or material refresh for one bound order."""
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if not (current_user.role == "admin" or await order_service.can_handle_current_inquiry_stage(db, order, current_user)):
+        raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
+    binding = await _binding_or_404(db, order_id)
+    gateway = _build_gateway()
+    settings = get_settings()
+    if order.current_stage_code == SUPPLY_ORDERS_RELEASED:
+        result = await erp_service.refresh_material_sync(
+            db, order_id, gateway=gateway, trigger="manual",
+            material_interval_minutes=settings.erp_material_sync_interval_minutes,
+        )
+        return schemas.ErpRefreshResult(status=result["status"], detail=result.get("error"))
+    try:
+        advanced = await erp_service.refresh_triggered_status(db, order_id, "manual", gateway=gateway)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    binding.last_status_sync_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.flush()
+    return schemas.ErpRefreshResult(
+        status="advanced" if advanced else "waiting",
+        detail=None if advanced else "金蝶状态尚未满足自动流转条件",
+    )

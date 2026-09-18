@@ -42,12 +42,42 @@
           <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button></n-space></div></n-list-item></n-list>
           <n-empty v-else description="暂无附件" size="small" />
         </div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
       </section>
 
       <section v-else class="flow-only panel">
         <div><span class="section-kicker">节点操作</span><h2>{{ currentStageName }}</h2><p>资料已归档。确认当前工作完成后，订单将流转至下一节点。</p></div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
+      </section>
+
+      <section v-if="showErpBind" class="panel erp-panel">
+        <div class="panel-heading"><div><span class="section-kicker">ERP 订单注入</span><h2>选择金蝶销售订单</h2><p>按立项号 {{ order.project_no || '（未填写）' }} 查询金蝶销售订单，选择一条明细完成本节点。</p></div><n-button size="small" :loading="erpLoading" :disabled="!order.project_no" @click="loadErpCandidates">查询金蝶订单</n-button></div>
+        <n-alert v-if="erpError" type="error" :show-icon="true">{{ erpError }}</n-alert>
+        <n-table v-if="erpCandidates.length" size="small" :bordered="false">
+          <thead><tr><th>销售订单号</th><th>客户</th><th>物料</th><th>数量</th><th>交期</th><th>审批状态</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr v-for="c in erpCandidates" :key="c.fid + '-' + c.entry_id">
+              <td>{{ c.bill_no || c.fid }}</td><td>{{ c.customer_name || c.customer_code }}</td><td>{{ c.product_name || c.material_code }}</td><td>{{ c.quantity }}</td><td>{{ c.delivery_date || '—' }}</td><td>{{ c.document_status }}</td>
+              <td><n-button size="small" type="primary" :loading="submitting" @click="bindCandidate(c)">绑定并流转</n-button></td>
+            </tr>
+          </tbody>
+        </n-table>
+        <n-empty v-else-if="erpSearched" description="未查询到候选销售订单" size="small" />
+      </section>
+
+      <section v-if="erpDetail?.bound" class="panel erp-panel">
+        <div class="panel-heading"><div><span class="section-kicker">ERP 同步</span><h2>金蝶销售订单 {{ erpDetail.sales_order_no || erpDetail.sales_order_fid }}</h2><p>客户 {{ erpDetail.customer_name || '—' }} · 数量 {{ erpDetail.quantity || '—' }} · 交期 {{ erpDetail.delivery_date || '—' }}<template v-if="erpDetail.last_material_sync_at"> · 物料同步于 {{ formatTime(erpDetail.last_material_sync_at) }}</template></p></div><n-button v-if="canRefreshErp" size="small" :loading="erpLoading" @click="refreshErp">立即刷新</n-button></div>
+        <n-alert v-if="erpDetail.last_error" type="error" :show-icon="true">最近一次同步失败：{{ erpDetail.last_error }}</n-alert>
+        <n-table v-if="erpDetail.supply_documents.length" size="small" :bordered="false">
+          <thead><tr><th>类别</th><th>单据号</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr v-for="doc in erpDetail.supply_documents" :key="doc.id" :style="doc.parent_id ? 'padding-left:16px' : ''">
+              <td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no }}</td><td>{{ doc.material_name || doc.material_code }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td>
+              <td><n-tag size="small" :type="doc.eligible_for_auto_transition ? 'success' : 'warning'">{{ doc.eligible_for_auto_transition ? '已满足' : '未满足' }}</n-tag></td>
+            </tr>
+          </tbody>
+        </n-table>
+        <n-empty v-else description="尚未同步到下推物料明细" size="small" />
       </section>
 
       <div class="detail-grid">
@@ -74,6 +104,7 @@ import { NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NS
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, uploadInquiryFiles } from '../api/orders'
+import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } from '../api/erpOrders'
 import { formatDateTime } from '../utils/time'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
 import { useUserStore } from '../stores/user'
@@ -81,6 +112,7 @@ import { useUserStore } from '../stores/user'
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
 const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), workspaceRef = ref(null)
+const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
 const stages = [
   ['inquiry_start','询案发起',1], ['bom_supplement','项目可行性评估/报价 BOM 补充',1], ['finance_reference_price','财务提供参考报价',1], ['final_price_confirm','客户确认报价',1], ['product_drawing','产品出图',1], ['contract_confirm','合同确认',1], ['customer_order','客户下单',1],
@@ -91,7 +123,7 @@ const stages = [
 ].map(([code, label, node, source]) => ({ code, label, node, source }))
 const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
 const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
-const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
+const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' || canCompleteStage.value); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
 const completionTargets = computed(() => order.value?.completion_target_stage_codes || [])
 const rejectTargets = computed(() => order.value?.reject_target_stage_codes || [])
 const toStageOption = code => ({ label: labels[code] || code, value: code })
@@ -102,7 +134,11 @@ const phaseStages = computed(() => stages.filter(stage => stage.node === (order.
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
 function stageState(code) { const index = stages.findIndex(stage => stage.code === code); return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending' }
 function formatTime(value) { return formatDateTime(value) }; function historyText(item) { return `${labels[item.from_stage_code] || '订单'} → ${labels[item.to_stage_code] || item.action}` }; function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
-async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : [] } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
+async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []; loadErpDetail() } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
+async function loadErpDetail() { try { erpDetail.value = (await getErpDetail(props.id)).data } catch { erpDetail.value = { bound: false } } }
+async function loadErpCandidates() { erpLoading.value = true; erpError.value = ''; try { erpCandidates.value = (await getErpCandidates(props.id)).data; erpSearched.value = true } catch (e) { erpError.value = e.response?.data?.detail || '查询金蝶订单失败' } finally { erpLoading.value = false } }
+async function bindCandidate(candidate) { erpError.value = ''; try { const r = await bindErpSalesOrder(props.id, { sales_order_fid: candidate.fid, sales_order_entry_id: candidate.entry_id }); message.success(r.data.detail || '已绑定'); await load() } catch (e) { erpError.value = e.response?.data?.detail || '绑定失败' } }
+async function refreshErp() { erpLoading.value = true; try { const r = await refreshErpSync(props.id); message.success(r.data.detail || (r.data.status === 'advanced' ? '已自动流转' : '金蝶条件尚未满足，继续等待')); await load() } catch (e) { message.error(e.response?.data?.detail || '刷新失败') } finally { erpLoading.value = false } }
 function onCompleteClick() { if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
 function openReject() { rejectTarget.value = rejectTargets.value.length === 1 ? rejectTargets.value[0] : null; rejectReason.value = ''; showReject.value = true }
 async function completeStage(targetStageCode) { submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }

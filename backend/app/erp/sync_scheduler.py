@@ -1,0 +1,74 @@
+"""Background scheduler for ERP status and material synchronization."""
+
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.db.session import async_session
+from app.erp import service as erp_service
+from app.erp.kingdee_client import KingdeeClient
+from app.erp.models import ErpOrderBinding
+from app.orders.models import Order
+from app.workflow.inquiry_stages import (
+    ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED,
+)
+
+logger = logging.getLogger("erp.sync")
+
+
+async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
+    """Scan active bindings once and refresh whichever are due."""
+    processed = 0
+    status_interval = timedelta(minutes=settings.erp_status_sync_interval_minutes)
+    bindings = (await db.execute(select(ErpOrderBinding))).scalars().all()
+    for binding in bindings:
+        order = await db.get(Order, binding.order_id)
+        if order is None or order.status not in ("pending", "in_progress"):
+            continue
+        stage = order.current_stage_code
+        if stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
+            if binding.last_status_sync_at is not None and now - binding.last_status_sync_at < status_interval:
+                continue
+            try:
+                await erp_service.refresh_triggered_status(db, order.id, "periodic", gateway=gateway)
+            except Exception as error:
+                logger.warning("ERP status refresh failed for order %s: %s", order.id, error)
+            binding.last_status_sync_at = now
+            processed += 1
+        elif stage == SUPPLY_ORDERS_RELEASED:
+            if binding.next_sync_at is not None and binding.next_sync_at > now:
+                continue
+            if binding.sync_lock_until is not None and binding.sync_lock_until > now:
+                continue
+            binding.sync_lock_until = now + timedelta(minutes=5)
+            await erp_service.refresh_material_sync(
+                db, order.id, gateway=gateway, trigger="periodic",
+                material_interval_minutes=settings.erp_material_sync_interval_minutes,
+            )
+            processed += 1
+        await db.commit()
+    return processed
+
+
+async def run_erp_sync_loop(interval_seconds: int | None = None) -> None:
+    settings = get_settings()
+    if not settings.erp_enabled:
+        logger.info("ERP sync disabled (ERP_ENABLED=false); scheduler not started")
+        return
+    gateway = KingdeeClient(settings)
+    interval = interval_seconds or settings.erp_material_sync_scan_seconds
+    logger.info("ERP sync scheduler started, scanning every %ss", interval)
+    while True:
+        try:
+            async with async_session() as db:
+                processed = await run_sync_cycle(
+                    db, gateway, settings, datetime.now(UTC).replace(tzinfo=None),
+                )
+            if processed:
+                logger.info("ERP sync cycle refreshed %s binding(s)", processed)
+        except Exception:
+            logger.exception("ERP sync cycle failed")
+        await asyncio.sleep(interval)

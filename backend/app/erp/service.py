@@ -1,16 +1,22 @@
 """ERP binding and triggered workflow synchronization services."""
 
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 import json
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erp.contracts import SalesOrderCandidate
-from app.erp.models import ErpOrderBinding, ErpOrderSnapshot
+from app.erp.models import (
+    ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun,
+)
 from app.orders.models import Order, OrderHistory
-from app.workflow.inquiry_stages import ERP_ORDER_REVIEWED, PLAN_ORDER_APPROVED, PMC_CALCULATION_COMPLETE, get_stage
+from app.workflow.inquiry_stages import (
+    ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PLAN_ORDER_APPROVED,
+    PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED, get_stage,
+)
 
 
 ERP_AUDITED_STATUS_CODES = {"C"}
@@ -28,6 +34,20 @@ async def bind_sales_order(
     """Persist a user-selected sales entry and move to the ERP review wait stage."""
     if order.current_stage_code != "erp_order_submitted":
         raise ValueError("当前节点不允许绑定 ERP 订单")
+    existing = (await db.execute(
+        select(ErpOrderBinding).where(ErpOrderBinding.order_id == order.id)
+    )).scalar_one_or_none()
+    if existing is not None:
+        raise ValueError("该订单已绑定 ERP 销售订单，如需更换请先解绑")
+    taken = (await db.execute(
+        select(ErpOrderBinding).where(
+            ErpOrderBinding.sales_order_fid == sales_order_fid.strip(),
+            ErpOrderBinding.sales_order_entry_id == sales_order_entry_id.strip(),
+            ErpOrderBinding.order_id != order.id,
+        )
+    )).scalar_one_or_none()
+    if taken is not None:
+        raise ValueError("该金蝶销售订单明细已被其他订单绑定")
     if not sales_order_fid.strip() or not sales_order_entry_id.strip():
         raise ValueError("必须选择一条 ERP 订单明细")
     candidate = await gateway.get_sales_order(sales_order_fid, sales_order_entry_id)
@@ -130,3 +150,150 @@ def _sales_snapshot(binding: ErpOrderBinding, order: Order, candidate: SalesOrde
         mrp_status_code=candidate.mrp_status,
         payload_json=json.dumps(payload, ensure_ascii=False, sort_keys=True),
     )
+
+
+def _to_decimal(value: object) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+async def _latest_sales_payload(db: AsyncSession, binding: ErpOrderBinding) -> dict:
+    snapshot = (await db.execute(
+        select(ErpOrderSnapshot)
+        .where(ErpOrderSnapshot.binding_id == binding.id)
+        .order_by(ErpOrderSnapshot.id.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    if snapshot is None:
+        return {}
+    try:
+        return json.loads(snapshot.payload_json or "{}")
+    except json.JSONDecodeError:
+        return {}
+
+
+async def refresh_material_sync(
+    db: AsyncSession,
+    order_id: int,
+    *,
+    gateway: object,
+    trigger: str = "periodic",
+    material_interval_minutes: int = 15,
+) -> dict:
+    """Refresh pushed supply documents, persist snapshots and judge kitting readiness.
+
+    Failure keeps the previous snapshots untouched and records the error in
+    ErpSyncRun.  A fully satisfied set auto-advances the order into the
+    human material-kitting confirmation wait stage exactly once.
+    """
+    order = await db.get(Order, order_id)
+    if order is None:
+        raise LookupError("订单不存在")
+    binding = (await db.execute(
+        select(ErpOrderBinding).where(ErpOrderBinding.order_id == order_id)
+    )).scalar_one_or_none()
+    if binding is None:
+        raise ValueError("订单尚未绑定 ERP 订单")
+    if order.current_stage_code != SUPPLY_ORDERS_RELEASED:
+        return {"status": "skipped", "reason": "订单不在物料详情节点"}
+
+    run = ErpSyncRun(
+        binding_id=binding.id, order_id=order.id,
+        trigger=trigger, sync_kind="material", status="running",
+    )
+    db.add(run)
+    await db.flush()
+    now = datetime.now(UTC).replace(tzinfo=None)
+    try:
+        payload = await _latest_sales_payload(db, binding)
+        material_code = str(payload.get("material_code") or "")
+        project_no = str(payload.get("project_no") or order.project_no or "")
+        plans = await gateway.find_plan_orders(binding.sales_order_entry_id, project_no, material_code)
+        documents = await gateway.find_supply_documents(plans)
+        if not plans:
+            raise ValueError("未查询到关联计划订单")
+    except Exception as error:
+        run.status = "failed"
+        run.error_message = str(error)
+        run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+        await db.flush()
+        return {"status": "failed", "error": str(error)}
+
+    # Rewrite snapshots only after a successful fetch so failures keep history.
+    await db.execute(delete(ErpSupplyDocumentSnapshot).where(
+        ErpSupplyDocumentSnapshot.binding_id == binding.id
+    ))
+    await db.flush()
+
+    by_key: dict[tuple[str, str], list[SupplyDocumentRecord]] = {}
+    rows: list[ErpSupplyDocumentSnapshot] = []
+    for doc in documents:
+        record = ErpSupplyDocumentSnapshot(
+            binding_id=binding.id,
+            order_id=order.id,
+            document_kind=doc.document_type,
+            external_document_id=doc.fid,
+            external_entry_id=doc.entry_id or "",
+            bill_no=doc.bill_no,
+            document_status_code=doc.document_status,
+            creator_name=doc.creator,
+            creator_field_verified=doc.creator_field_verified,
+            material_code=doc.material_code,
+            material_name=doc.material_name,
+            project_no=doc.project_no,
+            requested_quantity=_to_decimal(doc.requested_quantity),
+            quantity=_to_decimal(doc.quantity),
+            received_quantity=_to_decimal(doc.received_quantity),
+            association_method=doc.association_method,
+            association_verified=doc.association_verified,
+            payload_json=json.dumps(asdict(doc), ensure_ascii=False, sort_keys=True),
+        )
+        rows.append(record)
+        by_key.setdefault((doc.document_type, doc.material_code), []).append(doc)
+    db.add_all(rows)
+    await db.flush()
+
+    # Link child purchase orders to their requisition rows when the key matches.
+    requisition_rows = {r.material_code: r for r in rows if r.document_kind == "purchase_requisition"}
+    for row in rows:
+        if row.document_kind == "purchase_order" and row.material_code in requisition_rows:
+            row.parent_id = requisition_rows[row.material_code].id
+
+    satisfied: list[bool] = []
+    for kind, need_field, have_field in (
+        ("purchase_requisition", "requested_quantity", "received_quantity"),
+        ("outsource_order", "quantity", "received_quantity"),
+        ("production_order", "quantity", "received_quantity"),
+    ):
+        for row in (r for r in rows if r.document_kind == kind):
+            if kind == "purchase_requisition":
+                children = [
+                    c for c in rows
+                    if c.document_kind == "purchase_order" and c.material_code == row.material_code
+                ]
+                have = sum((c.received_quantity or Decimal(0)) for c in children)
+            else:
+                have = row.received_quantity or Decimal(0)
+            need = row.requested_quantity if kind == "purchase_requisition" else row.quantity
+            ok = need is not None and have >= need
+            row.eligible_for_auto_transition = ok
+            satisfied.append(ok)
+
+    advanced = False
+    if satisfied and all(satisfied):
+        advanced = await advance_from_erp(
+            db, order, SUPPLY_ORDERS_RELEASED, MATERIAL_KITTING_CONFIRMED,
+            "ERP 物料数量全部满足，进入人工齐套确认",
+        )
+
+    binding.last_material_sync_at = now
+    binding.next_sync_at = now + timedelta(minutes=material_interval_minutes)
+    binding.sync_lock_until = None
+    run.status = "success"
+    run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.flush()
+    return {"status": "advanced" if advanced else "waiting", "documents": len(rows)}
