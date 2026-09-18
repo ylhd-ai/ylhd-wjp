@@ -130,19 +130,7 @@ describe('frontend regression fixes', () => {
     expect(pageSource).toContain('getReminderLogs')
   })
 
-  it('renders WeCom prerequisites without secrets or a sync action', () => {
-    const source = fs.readFileSync(
-      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/WeComIntegrationPage.vue'),
-      'utf8',
-    )
-
-    expect(source).toContain('待接入')
-    expect(source).toContain('HTTPS')
-    expect(source).not.toMatch(/Secret|CorpSecret|AgentSecret/)
-    expect(source).not.toContain('同步企微用户')
-  })
-
-  it('keeps WeCom roster operations out of user management and exposes the planned admin navigation', () => {
+  it('keeps WeCom integration out of the admin UI and hints it in the workflow config page', () => {
     const userSource = fs.readFileSync(
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/UserManagementPage.vue'),
       'utf8',
@@ -155,13 +143,24 @@ describe('frontend regression fixes', () => {
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../components/Layout.vue'),
       'utf8',
     )
+    const workflowSource = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/WorkflowConfigPage.vue'),
+      'utf8',
+    )
 
     expect(userSource).not.toContain('syncUsersApi')
     expect(userSource).not.toContain('同步企微用户')
     expect(userSource).toContain('当前已发布版本负责节点')
     expect(routerSource).toContain("path: 'reminder-config'")
-    expect(routerSource).toContain("path: 'wecom-integration'")
+    expect(routerSource).not.toContain('wecom-integration')
+    expect(routerSource).not.toContain('WeComIntegrationPage')
     expect(layoutSource).toContain('时限与提醒')
-    expect(layoutSource).toContain('企微接入')
+    expect(layoutSource).not.toContain('企微接入')
+    expect(layoutSource).toContain("label: '后台管理'")
+    expect(layoutSource).not.toContain("type: 'group'")
+    expect(workflowSource).toContain('企业微信提醒尚未真实接入')
+    expect(() => fs.accessSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/WeComIntegrationPage.vue'),
+    )).toThrow()
   })
 })

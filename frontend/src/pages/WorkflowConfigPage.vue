@@ -12,6 +12,10 @@
       </n-space>
     </header>
 
+    <n-alert type="warning" :show-icon="true" class="wecom-pending-alert">
+      企业微信提醒尚未真实接入：节点提醒当前只写入系统通知队列（可在后台审计查询），不会推送到企微；正式接入由后台配置完成后启用。
+    </n-alert>
+
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
       {{ errorMessage }}
     </n-alert>

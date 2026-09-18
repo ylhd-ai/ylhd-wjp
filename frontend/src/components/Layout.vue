@@ -47,14 +47,12 @@ export function buildMenuOptions(store) {
   }
   if (isAdmin) {
     items.push({
-      type: 'group',
       label: '后台管理',
       key: 'admin-management',
       children: [
         { label: '人员管理', key: '/users' },
         { label: '流程配置', key: '/workflow-config' },
         { label: '时限与提醒', key: '/reminder-config' },
-        { label: '企微接入', key: '/wecom-integration' },
       ],
     })
   }
