@@ -1,5 +1,6 @@
 """Order business logic with user-isolation filtering."""
-from datetime import datetime
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text, update as sa_update
@@ -10,7 +11,8 @@ from app.auth.models import User, NodeTransition
 from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,
 )
-from app.workflow.inquiry_stages import BOM_SUPPLEMENT, PROJECT_FORM_SUPPLEMENT, ERP_ORDER, get_previous_material_stage, get_stage
+from app.workflow.config_service import get_order_stage_rule, get_published_version
+from app.workflow.inquiry_stages import get_stage
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
 from app.dashboard import models as _dashboard_models  # noqa: F401 - registers history mirroring
@@ -93,9 +95,10 @@ async def change_order_lifecycle(
 
 
 async def update_project_no(db: AsyncSession, order: Order, user: User, project_no: str) -> Order:
-    if order.current_stage_code != PROJECT_FORM_SUPPLEMENT:
-        raise ValueError("仅可在补充立项单节点更新立项号")
-    if not await _is_stage_assignee(db, user, PROJECT_FORM_SUPPLEMENT):
+    rule = await _get_current_runtime_rule(db, order)
+    if not rule.requires_project_no:
+        raise ValueError("当前节点未配置立项号维护")
+    if not await _is_runtime_rule_assignee(rule, user):
         raise PermissionError("您不是当前资料节点的处理人")
     project_no = (project_no or "").strip()
     if not project_no:
@@ -105,8 +108,9 @@ async def update_project_no(db: AsyncSession, order: Order, user: User, project_
         order_id=order.id,
         from_node=order.current_node_id,
         to_node=order.current_node_id,
-        from_stage_code=PROJECT_FORM_SUPPLEMENT,
-        to_stage_code=PROJECT_FORM_SUPPLEMENT,
+        from_stage_code=order.current_stage_code,
+        to_stage_code=order.current_stage_code,
+        workflow_version_id=order.workflow_version_id,
         action="project_update",
         operator_id=user.id,
         comment=f"更新立项号：{project_no}",
@@ -115,27 +119,81 @@ async def update_project_no(db: AsyncSession, order: Order, user: User, project_
     return order
 
 
-async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> Order:
+async def _get_current_runtime_rule(db: AsyncSession, order: Order):
+    try:
+        return await get_order_stage_rule(db, order)
+    except LookupError as exc:
+        raise ValueError("当前订单未配置可用的流程规则") from exc
+
+
+async def _is_runtime_rule_assignee(rule, user: User) -> bool:
+    return user.role == "admin" or user.id in rule.assignee_user_ids
+
+
+def _select_configured_target(targets: set[str], requested_target: str | None, action: str) -> str:
+    requested_target = (requested_target or "").strip() or None
+    if requested_target:
+        if requested_target not in targets:
+            raise ValueError(f"当前节点未配置该{action}目标")
+        return requested_target
+    if len(targets) == 1:
+        return next(iter(targets))
+    if not targets:
+        raise ValueError(f"当前节点未配置{action}目标")
+    raise ValueError(f"当前节点存在多个{action}目标，请明确选择")
+
+
+async def _get_rule_for_stage(db: AsyncSession, order: Order, stage_code: str):
+    lookup_order = SimpleNamespace(
+        workflow_version_id=order.workflow_version_id,
+        current_stage_code=stage_code,
+    )
+    try:
+        return await get_order_stage_rule(db, lookup_order)
+    except LookupError as exc:
+        raise ValueError("完成目标未配置可用的流程规则") from exc
+
+
+async def complete_inquiry_stage(
+    db: AsyncSession,
+    order: Order,
+    user: User,
+    target_stage_code: str | None = None,
+    transition_key: str | None = None,
+) -> Order:
     stage = get_stage(order.current_stage_code)
-    if stage is None or not stage.allow_local_completion:
-        raise ValueError("当前不是可完成并流转的节点")
+    if stage is None:
+        raise ValueError("当前节点不在固定流程目录中")
     _ensure_order_is_active(order)
-    if not await _is_stage_assignee(db, user, stage.code):
+    rule = await _get_current_runtime_rule(db, order)
+    if not rule.enabled:
+        raise ValueError("当前节点已停用")
+    if "manual" not in rule.completion_modes:
+        raise ValueError("当前节点未配置人工完成")
+    if not await _is_runtime_rule_assignee(rule, user):
         raise PermissionError("您不是当前资料节点的处理人")
-    if stage.allows_material_files:
+    if rule.file_policy == "edit":
         sessions = (await db.execute(
             select(InquiryEditorSession).where(InquiryEditorSession.order_id == order.id)
         )).scalars().all()
         if any(session.is_open or session.has_unsaved_changes or session.last_error for session in sessions):
             raise ValueError("存在未完成的在线编辑，请关闭编辑器并等待文件保存完成后再流转")
-    if stage.project_no_required and not (order.project_no or "").strip():
-        raise ValueError("补充立项单流转前必须填写立项号")
-    next_stage = get_stage(stage.next_code)
+    if rule.requires_project_no and not (order.project_no or "").strip():
+        raise ValueError("当前节点流转前必须填写立项号")
+    transition_key = (transition_key or "").strip() or None
+    configured_targets = (
+        rule.special_targets.get(transition_key, set()) if transition_key else rule.complete_targets
+    )
+    action_name = transition_key or "complete"
+    target_code = _select_configured_target(configured_targets, target_stage_code, "完成")
+    next_stage = get_stage(target_code)
     if next_stage is None:
-        raise ValueError("资料节点未配置下一节点")
+        raise ValueError("完成目标不在固定流程目录中")
+    next_rule = await _get_rule_for_stage(db, order, next_stage.code)
     order.current_stage_code = next_stage.code
     order.current_node_id = next_stage.parent_node_id
-    order.status = "completed" if next_stage.status_source == "system" else "in_progress"
+    order.current_stage_entered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    order.status = "completed" if "auto" in next_rule.completion_modes and not next_rule.complete_targets else "in_progress"
     order.version += 1
     db.add(OrderHistory(
         order_id=order.id,
@@ -143,30 +201,40 @@ async def complete_inquiry_stage(db: AsyncSession, order: Order, user: User) -> 
         to_node=next_stage.parent_node_id,
         from_stage_code=stage.code,
         to_stage_code=next_stage.code,
-        action="stage_complete",
+        workflow_version_id=order.workflow_version_id,
+        action=f"stage_{action_name}",
         operator_id=user.id,
         comment=f"{stage.label} -> {next_stage.label}",
     ))
-    if next_stage.code == ERP_ORDER:
+    if rule.file_policy in {"view", "upload", "edit"} and next_rule.file_policy == "none":
         await inquiry_files.archive_inquiry_folder(db, order, user)
     await db.flush()
     return order
 
 
-async def reject_inquiry_stage(db: AsyncSession, order: Order, user: User, comment: str) -> Order:
-    """Return a material task to the prior material stage within its major node."""
+async def reject_inquiry_stage(
+    db: AsyncSession, order: Order, user: User, comment: str, target_stage_code: str | None = None
+) -> Order:
+    """Reject to an administrator-configured target in this order's version."""
     stage = get_stage(order.current_stage_code)
-    if stage is None or not stage.allow_local_completion:
-        raise ValueError("当前不是可驳回的资料节点")
+    if stage is None:
+        raise ValueError("当前节点不在固定流程目录中")
     _ensure_order_is_active(order)
-    if not await _is_stage_assignee(db, user, stage.code):
+    rule = await _get_current_runtime_rule(db, order)
+    if not rule.enabled:
+        raise ValueError("当前节点已停用")
+    if not await _is_runtime_rule_assignee(rule, user):
         raise PermissionError("您不是当前资料节点的处理人")
     comment = (comment or "").strip()
     if not comment:
         raise ValueError("驳回原因不能为空")
-    previous_stage = get_previous_material_stage(stage.code) or stage
+    target_code = _select_configured_target(rule.reject_targets, target_stage_code, "驳回")
+    previous_stage = get_stage(target_code)
+    if previous_stage is None:
+        raise ValueError("驳回目标不在固定流程目录中")
     order.current_stage_code = previous_stage.code
     order.current_node_id = previous_stage.parent_node_id
+    order.current_stage_entered_at = datetime.now(timezone.utc).replace(tzinfo=None)
     order.status = "in_progress"
     order.version += 1
     db.add(OrderHistory(
@@ -175,6 +243,7 @@ async def reject_inquiry_stage(db: AsyncSession, order: Order, user: User, comme
         to_node=previous_stage.parent_node_id,
         from_stage_code=stage.code,
         to_stage_code=previous_stage.code,
+        workflow_version_id=order.workflow_version_id,
         action="stage_reject",
         operator_id=user.id,
         comment=comment,
@@ -203,25 +272,31 @@ async def create_inquiry(
         raise ValueError("至少上传一个附件")
     if await db.scalar(select(Order.id).where(Order.inquiry_no == inquiry_no).limit(1)):
         raise ValueError("询案号已存在")
+    published_version = await get_published_version(db)
     order = Order(
         order_no=_generate_order_no(),
         inquiry_no=inquiry_no,
         customer_name=customer_name,
         current_node_id=1,
         current_stage_code="inquiry_start",
+        workflow_version_id=published_version.id,
         status="in_progress",
         created_by=user.id,
     )
     db.add(order)
     await db.flush()
+    rule = await _get_current_runtime_rule(db, order)
+    if rule.file_policy not in {"upload", "edit"}:
+        raise ValueError("询案发起节点未配置文件上传权限")
     for upload in uploads:
-        await inquiry_files.store_uploaded_file(db, order, upload, user)
+        await inquiry_files.store_uploaded_file(db, order, upload, user, file_policy=rule.file_policy)
     db.add(OrderHistory(
         order_id=order.id,
         from_node=0,
         to_node=1,
         from_stage_code="inquiry_start",
         to_stage_code="inquiry_start",
+        workflow_version_id=order.workflow_version_id,
         action="submit",
         operator_id=user.id,
         comment="询案发起",
@@ -231,29 +306,44 @@ async def create_inquiry(
 
 
 async def can_edit_inquiry_files(db: AsyncSession, order: Order, user: User) -> bool:
-    stage = get_stage(order.current_stage_code)
-    if stage is None or not stage.allows_material_files or order.status not in ("pending", "in_progress"):
+    if order.status not in ("pending", "in_progress"):
         return False
-    if user.role == "admin":
-        return True
-    if stage.is_approval:
-        return await can_approve(db, user, order)
-    return await _is_stage_assignee(db, user, stage.code)
+    try:
+        rule = await _get_current_runtime_rule(db, order)
+    except ValueError:
+        return False
+    return rule.enabled and rule.file_policy == "edit" and await _is_runtime_rule_assignee(rule, user)
+
+
+async def can_upload_inquiry_files(db: AsyncSession, order: Order, user: User) -> bool:
+    if order.status not in ("pending", "in_progress"):
+        return False
+    try:
+        rule = await _get_current_runtime_rule(db, order)
+    except ValueError:
+        return False
+    return rule.enabled and rule.file_policy in {"upload", "edit"} and await _is_runtime_rule_assignee(rule, user)
 
 
 async def can_handle_current_inquiry_stage(db: AsyncSession, order: Order, user: User) -> bool:
     """Whether a user is the configured handler of the current material stage."""
-    stage = get_stage(order.current_stage_code)
-    return bool(stage and stage.allow_local_completion and await _is_stage_assignee(db, user, stage.code))
+    if order.status not in ("pending", "in_progress"):
+        return False
+    try:
+        rule = await _get_current_runtime_rule(db, order)
+    except ValueError:
+        return False
+    return rule.enabled and "manual" in rule.completion_modes and await _is_runtime_rule_assignee(rule, user)
 
 
 async def can_reject_current_inquiry_stage(db: AsyncSession, order: Order, user: User) -> bool:
-    stage = get_stage(order.current_stage_code)
-    return bool(
-        stage
-        and stage.allow_local_completion
-        and await _is_stage_assignee(db, user, stage.code)
-    )
+    if order.status not in ("pending", "in_progress"):
+        return False
+    try:
+        rule = await _get_current_runtime_rule(db, order)
+    except ValueError:
+        return False
+    return rule.enabled and bool(rule.reject_targets) and await _is_runtime_rule_assignee(rule, user)
 
 
 def is_approval_stage(order: Order) -> bool:

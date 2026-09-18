@@ -46,6 +46,10 @@ class OrderResponse(BaseModel):
     can_edit_files: bool = False
     can_complete_stage: bool = False
     can_reject_stage: bool = False
+    can_upload_files: bool = False
+    workflow_version_no: Optional[int] = None
+    completion_target_stage_codes: list[str] = []
+    reject_target_stage_codes: list[str] = []
 
     model_config = {"from_attributes": True}
 
@@ -83,6 +87,16 @@ class ApprovalRequest(BaseModel):
 
 class MaterialRejectRequest(BaseModel):
     comment: str = Field(..., min_length=1, max_length=2000)
+
+
+class StageAdvanceRequest(BaseModel):
+    target_stage_code: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    transition_key: Optional[str] = Field(default=None, min_length=1, max_length=64)
+
+
+class StageRejectRequest(BaseModel):
+    comment: str = Field(..., min_length=1, max_length=2000)
+    target_stage_code: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class OrderLifecycleRequest(BaseModel):

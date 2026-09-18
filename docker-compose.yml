@@ -96,6 +96,16 @@ services:
       - backend
       - onlyoffice
 
+  # 独立托管交互原型，不影响正式站点（80 端口）。
+  prototype-preview:
+    image: damo-frontend:latest
+    container_name: damo-prototype-preview
+    restart: unless-stopped
+    ports:
+      - "8765:80"
+    volumes:
+      - ./docs/mockups:/usr/share/nginx/html:ro
+
   adminer:
     image: adminer:latest
     container_name: damo-adminer

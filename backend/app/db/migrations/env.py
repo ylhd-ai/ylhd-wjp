@@ -18,6 +18,10 @@ from app.erp.models import (
 from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,
 )
+from app.workflow.config_models import (
+    WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog,
+)
+from app.admin.models import AdminAuditLog
 
 config = context.config
 if config.config_file_name is not None:

@@ -64,6 +64,45 @@ async def enqueue_timeout_reminder(
     db.add(record)
 
 
+async def enqueue_stage_sla_reminder(
+    db: AsyncSession,
+    order: Order,
+    recipient_userids: list[str],
+    stage_code: str,
+    reminder_type: str,
+    wait_minutes: int,
+) -> NotificationOutbox:
+    """Queue a configurable stage reminder without sending it externally.
+
+    The reminder worker owns only the durable outbox write.  A separate,
+    explicitly enabled delivery worker is responsible for any future WeCom
+    transport, so this helper must not import or call the WeCom client.
+    """
+    content = json.dumps(
+        {
+            "title": f"[节点提醒] 询案 {order.inquiry_no or order.order_no}",
+            "description": (
+                f"当前节点：{stage_code}<br>"
+                f"提醒类型：{reminder_type}<br>"
+                f"已停留：{wait_minutes} 分钟"
+            ),
+            "url": f"/orders/{order.id}",
+            "btntxt": "查看详情",
+        },
+        ensure_ascii=False,
+    )
+    record = NotificationOutbox(
+        order_id=order.id,
+        touser="|".join(recipient_userids),
+        msg_type="textcard",
+        content=content,
+        status="pending",
+    )
+    db.add(record)
+    await db.flush()
+    return record
+
+
 async def get_pending_outbox(
     db: AsyncSession, limit: int = 50
 ) -> list[NotificationOutbox]:

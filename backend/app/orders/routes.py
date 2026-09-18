@@ -11,6 +11,8 @@ from app.orders import schemas, service
 from app.orders.models import InquiryFile, InquiryFileVersion, Order, Approval
 from app.orders import files as inquiry_files
 from app.orders import onlyoffice
+from app.workflow import config_service
+from app.workflow.config_models import WorkflowConfigVersion
 
 router = APIRouter(prefix="/api/orders", tags=["订单管理"])
 
@@ -157,6 +159,16 @@ async def get_order(
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
     resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)
+    try:
+        rule = await config_service.get_order_stage_rule(db, order)
+    except LookupError:
+        rule = None
+    if rule is not None:
+        version = await db.get(WorkflowConfigVersion, rule.workflow_version_id)
+        resp.workflow_version_no = version.version_no if version else None
+        resp.completion_target_stage_codes = sorted(rule.complete_targets)
+        resp.reject_target_stage_codes = sorted(rule.reject_targets)
+        resp.can_upload_files = rule.file_policy in ("upload", "edit")
     return resp
 
 
@@ -348,10 +360,10 @@ async def upload_inquiry_files(
     current_user: User = Depends(get_current_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
-    if not await service.can_edit_inquiry_files(db, order, current_user):
+    if not await service.can_upload_inquiry_files(db, order, current_user):
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
     try:
-        attachments = [await inquiry_files.store_uploaded_file(db, order, upload, current_user) for upload in files]
+        attachments = [await inquiry_files.store_uploaded_file(db, order, upload, current_user, file_policy="upload") for upload in files]
         return {"ids": [attachment.id for attachment in attachments]}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -458,12 +470,19 @@ async def delete_inquiry_file(
 @router.post("/{order_id}/complete-stage", response_model=schemas.OrderResponse)
 async def complete_inquiry_stage(
     order_id: int,
+    body: schemas.StageAdvanceRequest | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
-        updated = await service.complete_inquiry_stage(db, order, current_user)
+        updated = await service.complete_inquiry_stage(
+            db,
+            order,
+            current_user,
+            target_stage_code=body.target_stage_code if body else None,
+            transition_key=body.transition_key if body else None,
+        )
         await db.refresh(updated)
         return updated
     except PermissionError as exc:
@@ -475,13 +494,15 @@ async def complete_inquiry_stage(
 @router.post("/{order_id}/reject-stage", response_model=schemas.OrderResponse)
 async def reject_inquiry_stage(
     order_id: int,
-    body: schemas.MaterialRejectRequest,
+    body: schemas.StageRejectRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
-        updated = await service.reject_inquiry_stage(db, order, current_user, body.comment)
+        updated = await service.reject_inquiry_stage(
+            db, order, current_user, body.comment, target_stage_code=body.target_stage_code
+        )
         await db.refresh(updated)
         return updated
     except PermissionError as exc:

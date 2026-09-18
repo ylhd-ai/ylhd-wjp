@@ -119,7 +119,23 @@ async def _new_version(
     return attachment
 
 
-async def store_uploaded_file(db: AsyncSession, order: Order, upload: UploadFile, user: User) -> InquiryFile:
+async def ensure_file_policy(file_policy: str, action: str) -> None:
+    allowed = {
+        "upload": {"upload", "edit"},
+        "edit": {"edit"},
+    }
+    if action not in allowed:
+        raise ValueError("不支持的文件操作")
+    if file_policy not in allowed[action]:
+        label = "上传" if action == "upload" else "在线编辑"
+        raise ValueError(f"当前节点未配置文件{label}权限")
+
+
+async def store_uploaded_file(
+    db: AsyncSession, order: Order, upload: UploadFile, user: User, file_policy: str | None = None
+) -> InquiryFile:
+    if file_policy is not None:
+        await ensure_file_policy(file_policy, "upload")
     filename = Path(upload.filename or "").name
     if not filename:
         raise ValueError("附件名称不能为空")

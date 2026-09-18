@@ -2,238 +2,292 @@
   <section class="workflow-config-page">
     <header class="page-heading">
       <div>
-        <h1>流程配置</h1>
-        <p>配置人工节点处理人、完成规则、受控跳转范围和 ERP 定时同步。</p>
+        <h1>流程版本配置</h1>
+        <p>一次发布更新整套固定节点规则；在途订单继续沿用其创建时绑定的版本。</p>
       </div>
-      <n-button type="primary" @click="showSaveGuidance">保存配置</n-button>
+      <n-space>
+        <n-button :loading="loading" @click="loadPage">重新加载</n-button>
+        <n-button type="primary" :loading="saving" :disabled="!draft" @click="saveDraft">保存草稿</n-button>
+        <n-button type="success" :loading="publishing" :disabled="!draft" @click="publishDraft">发布全局版本</n-button>
+      </n-space>
     </header>
 
-    <section class="top-config-grid">
-      <n-card class="pmc-config-card" :bordered="false">
+    <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
+      {{ errorMessage }}
+    </n-alert>
+
+    <n-card class="version-card" :bordered="false">
+      <div class="version-summary">
+        <div>
+          <span class="summary-label">当前草稿</span>
+          <strong>{{ draft ? `V${draft.version_no}` : '加载中' }}</strong>
+          <n-tag v-if="draft" size="small" :type="draft.status === 'draft' ? 'warning' : 'success'">
+            {{ draft.status === 'draft' ? '草稿' : '已发布' }}
+          </n-tag>
+        </div>
+        <div>
+          <span class="summary-label">当前已发布版本</span>
+          <strong>{{ publishedVersion ? `V${publishedVersion.version_no}` : '暂无' }}</strong>
+          <span class="muted">新建订单将使用该版本</span>
+        </div>
+        <div>
+          <span class="summary-label">固定节点</span>
+          <strong>{{ rules.length }} 个</strong>
+          <span class="muted">仅可配置，不能增删或排序</span>
+        </div>
+      </div>
+    </n-card>
+
+    <section class="editor-grid">
+      <n-card title="固定节点目录" class="catalog-card" :bordered="false">
+        <n-spin :show="loading">
+          <n-menu v-model:value="selectedStageCode" :options="menuOptions" />
+        </n-spin>
+      </n-card>
+
+      <n-card class="rule-card" :bordered="false">
         <template #header>
-          <div class="card-title-row">
-            <span>PMC 阶段节点配置</span>
-            <n-tag type="tertiary" size="small">人工节点</n-tag>
+          <div class="rule-title">
+            <div>
+              <span class="stage-parent">{{ currentParentLabel }}</span>
+              <strong>{{ currentRule?.stage_name || currentRule?.stage_label || currentRule?.stage_code || '请选择节点' }}</strong>
+            </div>
+            <n-tag v-if="currentRule" :type="currentRule.enabled ? 'success' : 'default'" size="small">
+              {{ currentRule.enabled ? '已启用' : '已停用' }}
+            </n-tag>
           </div>
         </template>
-        <div class="pmc-stage-list">
-          <div v-for="stage in pmcStageAssignees" :key="stage.stage_code" class="pmc-stage-row">
-            <strong>{{ stage.stage_name }}</strong>
-            <n-select v-model:value="stage.user_ids" :options="userOptions" multiple filterable size="small" placeholder="选择处理人" />
-            <n-select :value="pmcCompletionRule(stage.stage_code)" :options="completionRuleOptions" size="small" disabled />
-            <n-button size="small" @click="savePmcStage(stage)">保存</n-button>
-          </div>
-        </div>
-        <div class="skip-warning">
-          <strong>特殊跳转：</strong>“此订单无需运算”允许跳转至“审批下推计划订单完成”或“物料齐套确认”，操作时必须填写原因。
-        </div>
-      </n-card>
 
-      <div class="sync-column">
-        <n-card class="erp-sync-card" :bordered="false">
-          <template #header>
-            <div class="card-title-row">
-              <span>ERP 定时同步</span>
-              <n-tag type="info" size="small">演示配置</n-tag>
-            </div>
-          </template>
-          <div class="sync-status"><span></span>ERP 接口未接入 · 展示占位</div>
-          <p class="sync-time">上次成功：{{ erpSyncState.lastSuccess }}<br />下次执行：{{ erpSyncState.nextRun }}</p>
-          <div class="sync-setting-row">
-            <strong>同步间隔</strong>
-            <n-select v-model:value="erpSyncState.interval" :options="syncIntervalOptions" size="small" @update:value="notifyPlaceholder" />
-          </div>
-          <div class="sync-setting-row">
-            <strong>执行时间段</strong>
-            <n-input v-model:value="erpSyncState.window" size="small" @update:value="notifyPlaceholder" />
-          </div>
-          <n-button type="primary" size="small" @click="requestPlaceholderSync">立即同步</n-button>
-        </n-card>
+        <n-empty v-if="!currentRule && !loading" description="暂无可编辑的节点规则" />
+        <n-form v-else-if="currentRule" label-placement="top" class="rule-form">
+          <section class="form-section">
+            <div class="section-heading"><strong>节点处理</strong><span>定义此节点是否参与流转及由谁处理。</span></div>
+            <n-grid :cols="2" :x-gap="18" :y-gap="4" responsive="screen" item-responsive>
+              <n-form-item-gi span="1 s:2">
+                <template #label>启用节点</template>
+                <n-switch v-model:value="currentRule.enabled">
+                  <template #checked>启用</template><template #unchecked>停用</template>
+                </n-switch>
+              </n-form-item-gi>
+              <n-form-item-gi span="1 s:2">
+                <template #label>完成方式</template>
+                <n-checkbox-group v-model:value="currentRule.completion_modes">
+                  <n-space>
+                    <n-checkbox value="manual">人工确认</n-checkbox>
+                    <n-checkbox value="erp">ERP 同步</n-checkbox>
+                    <n-checkbox value="automatic">系统自动</n-checkbox>
+                  </n-space>
+                </n-checkbox-group>
+              </n-form-item-gi>
+              <n-form-item-gi span="1 s:2" label="处理人">
+                <n-select v-model:value="currentRule.assignee_user_ids" multiple filterable :options="userOptions" placeholder="选择已启用的系统用户" />
+              </n-form-item-gi>
+              <n-form-item-gi span="1 s:2" label="文件权限">
+                <n-radio-group v-model:value="currentRule.file_policy">
+                  <n-space>
+                    <n-radio value="none">不提供资料入口</n-radio>
+                    <n-radio value="view">仅查看</n-radio>
+                    <n-radio value="upload">允许上传</n-radio>
+                    <n-radio value="edit">上传和在线编辑</n-radio>
+                  </n-space>
+                </n-radio-group>
+              </n-form-item-gi>
+              <n-form-item-gi span="1 s:2">
+                <n-checkbox v-model:checked="currentRule.requires_project_no">完成前必须填写立项号</n-checkbox>
+              </n-form-item-gi>
+            </n-grid>
+          </section>
 
-        <n-card class="sync-results-card" :bordered="false">
-          <template #header>
-            <div class="card-title-row">
-              <span>最近同步结果</span>
-              <a href="#sync-results" @click.prevent="showSyncLogPlaceholder">查看日志</a>
-            </div>
-          </template>
-          <div v-for="result in syncResults" :key="result.time + result.title" class="sync-result-row">
-            <span :class="['result-dot', result.tone]"></span>
-            <div><strong>{{ result.title }}</strong><small>{{ result.time }} · {{ result.status }}</small></div>
-          </div>
-        </n-card>
-      </div>
-    </section>
+          <section class="form-section">
+            <div class="section-heading"><strong>流转范围</strong><span>由管理员为本节点配置可完成、驳回和特殊操作的目标范围。</span></div>
+            <n-form-item label="完成后可跳转至">
+              <n-select v-model:value="currentRule.complete_target_stage_codes" multiple filterable :options="targetOptions" placeholder="选择完成后的可达节点" />
+            </n-form-item>
+            <n-form-item label="可驳回至">
+              <n-select v-model:value="currentRule.reject_target_stage_codes" multiple filterable :options="targetOptions" placeholder="选择可驳回节点；订单操作时仍须填写理由" />
+            </n-form-item>
+            <n-form-item label="特殊操作目标（如无需运算）">
+              <n-select v-model:value="currentRule.special_target_stage_codes.skip" multiple filterable :options="targetOptions" placeholder="未配置时不提供特殊跳转" />
+            </n-form-item>
+          </section>
 
-    <section class="lower-config-grid">
-      <n-card title="全部资料节点处理人" class="config-section-card" :bordered="false">
-        <n-alert type="info" :show-icon="false" style="margin-bottom:12px">
-          当前资料节点的处理人可上传、在线编辑并完成流转；原上传人可删除自己的附件。
-        </n-alert>
-        <div class="stage-assignee-list">
-          <div v-for="stage in stageAssignees" :key="stage.stage_code" class="stage-assignee-row">
-            <n-text>{{ stage.stage_name }}</n-text>
-            <n-select v-model:value="stage.user_ids" :options="userOptions" multiple filterable />
-            <n-button type="primary" size="small" @click="saveStageAssignees(stage)">保存</n-button>
-          </div>
-        </div>
-      </n-card>
-      <NodeTransitionsEditor :nodes="nodes" :transitions="transitions" @save="saveTransitions" />
-      <n-card title="当前规则总览（矩阵视图）" class="config-section-card" :bordered="false">
-        <n-data-table :columns="matrixCols" :data="matrixData" :bordered="true" size="small" :pagination="false" />
+          <section class="form-section no-border">
+            <div class="section-heading"><strong>提醒对象</strong><span>具体时限和频率请在“时限与提醒”中单独调整。</span></div>
+            <n-checkbox-group v-model:value="currentRule.reminder_recipients">
+              <n-space>
+                <n-checkbox value="assignee">处理人</n-checkbox>
+                <n-checkbox value="creator">发起人</n-checkbox>
+                <n-checkbox value="admin">管理员</n-checkbox>
+              </n-space>
+            </n-checkbox-group>
+          </section>
+        </n-form>
       </n-card>
     </section>
   </section>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, reactive } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
-  NCard, NDataTable, NButton, NSelect, NInput, NTag, NText, NAlert, useMessage,
+  NAlert, NButton, NCard, NCheckbox, NCheckboxGroup, NEmpty, NForm, NFormItem, NFormItemGi,
+  NGrid, NMenu, NRadio, NRadioGroup, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage,
 } from 'naive-ui'
-import NodeTransitionsEditor from '../components/NodeTransitionsEditor.vue'
-import {
-  getTransitions, addTransition, deleteTransition, getStageAssignees, updateStageAssignees,
-} from '../api/config'
-import api from '../api/index'
+import { getAdminUsers, getWorkflowDraft, getWorkflowVersions, publishWorkflowDraft, replaceWorkflowDraftRules } from '../api/config'
 
 const message = useMessage()
-const nodeLabels = { 1: '客户下单', 2: '下ERP订单', 3: '订单评审', 4: '采购订单申请', 5: '出货申请', 6: '出货财务复核' }
-const nodes = [1, 2, 3, 4, 5, 6].map(i => ({ id: i, label: nodeLabels[i] }))
-const stageAssignees = ref([])
+const loading = ref(false)
+const saving = ref(false)
+const publishing = ref(false)
+const errorMessage = ref('')
+const draft = ref(null)
+const versions = ref([])
+const users = ref([])
+const selectedStageCode = ref(null)
 
-const pmcStageCodes = ['plan_order_approved', 'material_kitting_confirmed', 'pmc_production_plan_released']
-const pmcCompletionRules = {
-  plan_order_approved: 'manual',
-  material_kitting_confirmed: 'manual',
-  pmc_production_plan_released: 'manual',
-}
-const completionRuleOptions = [{ label: '人工确认完成', value: 'manual' }]
-const pmcStageAssignees = computed(() => {
-  const selected = pmcStageCodes
-    .map(code => stageAssignees.value.find(stage => stage.stage_code === code))
-    .filter(Boolean)
-  if (selected.length) return selected.slice(0, 3)
-  return [
-    { stage_code: 'plan_order_approved', stage_name: '审批下推计划订单完成', user_ids: [] },
-    { stage_code: 'material_kitting_confirmed', stage_name: '物料齐套确认', user_ids: [] },
-    { stage_code: 'pmc_production_plan_released', stage_name: 'PMC 生产计划已下发', user_ids: [] },
-  ]
-})
-function pmcCompletionRule(stageCode) {
-  return pmcCompletionRules[stageCode] || 'manual'
+const parentLabels = {
+  1: '寻案阶段',
+  2: '立项开发阶段',
+  3: 'PMC 阶段',
+  4: '生产阶段',
+  5: '出货阶段',
+  6: '结案完成阶段',
 }
 
-const erpSyncState = reactive({
-  lastSuccess: '今天 10:28:04',
-  nextRun: '10:33:00',
-  interval: '5',
-  window: '08:00–20:00',
-})
-const syncIntervalOptions = [
-  { label: '5 分钟', value: '5' },
-  { label: '15 分钟', value: '15' },
-  { label: '30 分钟', value: '30' },
-]
-const syncResults = ref([
-  { title: '本次同步 128 单，状态变更 9 单', time: '10:28:04', status: '成功', tone: 'success' },
-  { title: '发现 3 个 ERP 订单未匹配', time: '10:23:02', status: '异常', tone: 'warning' },
-  { title: '生成采购/委外/自制分支 12 条', time: '10:18:03', status: '成功', tone: 'neutral' },
-])
-
-const transitions = ref([])
-const matrixCols = computed(() => [
-  { title: '节点', key: 'node', width: 140 },
-  ...nodes.map(n => ({ title: n.label, key: String(n.id), width: 60 })),
-])
-const matrixData = computed(() => nodes.map(from => {
-  const row = { node: from.label }
-  nodes.forEach(to => {
-    row[String(to.id)] = transitions.value.some(t => t.from_node === from.id && t.to_node === to.id) ? 'X' : ''
+const rules = computed(() => draft.value?.rules || [])
+const currentRule = computed(() => rules.value.find(rule => rule.stage_code === selectedStageCode.value) || null)
+const currentParentLabel = computed(() => parentLabels[currentRule.value?.parent_node_id] || '节点规则')
+const publishedVersion = computed(() => versions.value.find(version => version.status === 'published') || null)
+const userOptions = computed(() => users.value
+  .filter(user => user.is_active !== false)
+  .map(user => ({ label: user.display_name || user.wecom_userid || `用户 ${user.id}`, value: user.id })))
+const targetOptions = computed(() => rules.value
+  .filter(rule => rule.enabled && rule.stage_code !== currentRule.value?.stage_code)
+  .map(rule => ({ label: rule.stage_name || rule.stage_label || rule.stage_code, value: rule.stage_code })))
+const menuOptions = computed(() => {
+  const groups = new Map()
+  rules.value.forEach(rule => {
+    const parentId = rule.parent_node_id || 0
+    if (!groups.has(parentId)) groups.set(parentId, [])
+    groups.get(parentId).push({ label: rule.stage_name || rule.stage_label || rule.stage_code, key: rule.stage_code })
   })
-  return row
-}))
-
-async function loadTransitions() {
-  try { const r = await getTransitions(); transitions.value = r.data } catch {}
-}
-async function saveTransitions({ from_node: fromNode, targets }) {
-  const existing = transitions.value.filter(t => t.from_node === fromNode).map(t => t.to_node)
-  const toAdd = targets.filter(x => !existing.includes(x))
-  const toDel = existing.filter(x => !targets.includes(x))
-  for (const toNode of toAdd) { try { await addTransition({ from_node: fromNode, to_node: toNode }) } catch {} }
-  for (const toNode of toDel) {
-    const item = transitions.value.find(x => x.from_node === fromNode && x.to_node === toNode)
-    if (item) { try { await deleteTransition(item.id) } catch {} }
-  }
-  message.success('已保存')
-  await loadTransitions()
-}
-
-const userList = ref([])
-const userOptions = computed(() => userList.value.map(u => ({ label: u.display_name || u.wecom_userid, value: u.id })))
-async function loadUsers() {
-  try { const r = await api.get('/admin/users'); userList.value = r.data } catch {}
-}
-async function loadStageAssignees() {
-  try { const r = await getStageAssignees(); stageAssignees.value = r.data } catch { message.error('资料节点处理人加载失败') }
-}
-async function saveStageAssignees(stage) {
-  try {
-    await updateStageAssignees(stage.stage_code, stage.user_ids)
-    message.success(`${stage.stage_name}处理人已保存`)
-  } catch (e) { message.error(e.response?.data?.detail || '保存失败') }
-}
-async function savePmcStage(stage) { await saveStageAssignees(stage) }
-
-function showSaveGuidance() {
-  message.info('处理人配置请在对应节点行单独保存；流程跳转范围在下方编辑。ERP 定时同步目前为占位展示。')
-}
-function notifyPlaceholder() { message.info('ERP 同步尚未接入，当前仅保存页面占位设置') }
-function requestPlaceholderSync() { message.info('ERP 同步接口尚未接入，本次仅展示占位反馈，不会修改真实订单数据') }
-function showSyncLogPlaceholder() { message.info('同步日志将在 ERP 接口接入后开放') }
-
-onMounted(() => {
-  loadTransitions()
-  loadUsers()
-  loadStageAssignees()
+  return [...groups.entries()].sort(([left], [right]) => left - right).map(([parentId, children]) => ({
+    type: 'group', label: parentLabels[parentId] || '未分组节点', key: `group-${parentId}`, children,
+  }))
 })
+
+function normalizeRule(rule) {
+  return {
+    ...rule,
+    enabled: rule.enabled !== false,
+    completion_modes: [...(rule.completion_modes || [])],
+    file_policy: rule.file_policy || 'none',
+    requires_project_no: Boolean(rule.requires_project_no),
+    assignee_user_ids: [...(rule.assignee_user_ids || [])],
+    complete_target_stage_codes: [...(rule.complete_target_stage_codes || rule.complete_targets || [])],
+    reject_target_stage_codes: [...(rule.reject_target_stage_codes || rule.reject_targets || [])],
+    special_target_stage_codes: { ...(rule.special_target_stage_codes || rule.special_targets || {}), skip: [...((rule.special_target_stage_codes || rule.special_targets || {}).skip || [])] },
+    reminder_recipients: [...(rule.reminder_recipients || [])],
+  }
+}
+
+function draftPayload() {
+  return rules.value.map(rule => ({
+    stage_code: rule.stage_code,
+    enabled: rule.enabled,
+    completion_modes: rule.completion_modes,
+    file_policy: rule.file_policy,
+    requires_project_no: rule.requires_project_no,
+    assignee_user_ids: rule.assignee_user_ids,
+    complete_target_stage_codes: rule.complete_target_stage_codes,
+    reject_target_stage_codes: rule.reject_target_stage_codes,
+    special_target_stage_codes: rule.special_target_stage_codes,
+    reminder_recipients: rule.reminder_recipients,
+  }))
+}
+
+function errorDetail(error, fallback) {
+  return error.response?.data?.detail || fallback
+}
+
+async function loadPage() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const [draftResponse, versionsResponse, usersResponse] = await Promise.all([
+      getWorkflowDraft(), getWorkflowVersions(), getAdminUsers(),
+    ])
+    draft.value = { ...draftResponse.data, rules: (draftResponse.data.rules || []).map(normalizeRule) }
+    versions.value = versionsResponse.data || []
+    users.value = usersResponse.data || []
+    selectedStageCode.value = selectedStageCode.value && rules.value.some(rule => rule.stage_code === selectedStageCode.value)
+      ? selectedStageCode.value
+      : rules.value[0]?.stage_code || null
+  } catch (error) {
+    errorMessage.value = errorDetail(error, '流程规则加载失败，请稍后重试。')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveDraft({ quiet = false } = {}) {
+  saving.value = true
+  errorMessage.value = ''
+  try {
+    const response = await replaceWorkflowDraftRules(draftPayload())
+    if (response.data?.rules) draft.value = { ...response.data, rules: response.data.rules.map(normalizeRule) }
+    if (!quiet) message.success('全局草稿已保存')
+    return true
+  } catch (error) {
+    errorMessage.value = errorDetail(error, '草稿保存失败。')
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function publishDraft() {
+  if (!(await saveDraft({ quiet: true }))) return
+  publishing.value = true
+  errorMessage.value = ''
+  try {
+    await publishWorkflowDraft()
+    message.success('流程全局版本已发布；仅新建订单使用新版本')
+    await loadPage()
+  } catch (error) {
+    errorMessage.value = errorDetail(error, '发布失败，请根据校验提示完善全部节点规则。')
+  } finally {
+    publishing.value = false
+  }
+}
+
+onMounted(loadPage)
 </script>
 
 <style scoped>
-.workflow-config-page { min-height: 100%; padding: 4px 0 32px; color: #182334; }
-.page-heading, .card-title-row, .sync-setting-row, .stage-assignee-row { display: flex; align-items: center; }
-.page-heading { justify-content: space-between; gap: 24px; margin-bottom: 20px; }
-.page-heading h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; }
-.page-heading p { margin: 8px 0 0; color: #6b7c95; font-size: 14px; }
-.top-config-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(340px, .95fr); gap: 18px; align-items: start; }
-.sync-column { display: grid; gap: 18px; }
-:deep(.pmc-config-card), :deep(.erp-sync-card), :deep(.sync-results-card), :deep(.config-section-card) { border: 1px solid #e4eaf2; border-radius: 12px; box-shadow: 0 8px 24px rgba(38, 61, 89, .06); background: #fff; }
-:deep(.erp-sync-card) { border-color: #b8ead4; background: linear-gradient(180deg, #f5fffa 0%, #fff 100%); }
-.card-title-row { justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 700; }
-.card-title-row a { color: #2563eb; font-size: 13px; font-weight: 500; text-decoration: none; }
-.pmc-stage-list { display: grid; }
-.pmc-stage-row { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(180px, 1.35fr) minmax(130px, 1fr) auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid #edf1f5; }
-.pmc-stage-row:last-child { border-bottom: 0; }
-.pmc-stage-row strong { align-self: center; font-size: 13px; line-height: 1.45; }
-.skip-warning { margin-top: 14px; padding: 10px 12px; border: 1px solid #f3c98a; border-radius: 8px; color: #a45b0a; background: #fff8eb; font-size: 13px; line-height: 1.6; }
-.sync-status { display: flex; align-items: center; gap: 8px; color: #118653; font-weight: 700; }
-.sync-status > span, .result-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #18a058; }
-.sync-time { margin: 14px 0 18px; color: #6b7c95; font-size: 13px; line-height: 1.7; }
-.sync-setting-row { justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid #e7f1ec; }
-.sync-setting-row strong { font-size: 13px; }
-.sync-setting-row :deep(.n-select), .sync-setting-row :deep(.n-input) { width: 120px; }
-.sync-results-card :deep(.n-card__content) { padding-top: 4px; }
-.sync-result-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; }
-.sync-result-row > div { display: grid; gap: 4px; }
-.sync-result-row strong { font-size: 13px; font-weight: 500; }
-.sync-result-row small { color: #6b7c95; font-size: 12px; }
-.result-dot.warning { background: #f0a020; }
-.result-dot.neutral { background: #b9c5d3; }
-.lower-config-grid { display: grid; gap: 18px; margin-top: 18px; }
-.stage-assignee-list { display: grid; gap: 10px; }
-.stage-assignee-row { gap: 12px; }
-.stage-assignee-row :deep(.n-select) { flex: 1; }
-@media (max-width: 900px) { .top-config-grid { grid-template-columns: 1fr; } }
-@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; } .pmc-stage-row { grid-template-columns: 1fr; } .stage-assignee-row { align-items: stretch; flex-direction: column; } }
+.workflow-config-page { display: grid; gap: 18px; color: #182334; }
+.page-heading, .version-summary, .rule-title, .section-heading { display: flex; align-items: center; }
+.page-heading { justify-content: space-between; gap: 20px; }
+.page-heading h1 { margin: 0; font-size: 28px; }
+.page-heading p, .muted, .section-heading span, .stage-parent { color: #6b7c95; font-size: 13px; }
+.page-heading p { margin: 8px 0 0; }
+:deep(.version-card), :deep(.catalog-card), :deep(.rule-card) { border: 1px solid #e3eaf2; border-radius: 14px; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
+.version-summary { gap: 0; }
+.version-summary > div { display: grid; gap: 6px; min-width: 210px; padding: 4px 28px; border-right: 1px solid #edf1f5; }
+.version-summary > div:first-child { padding-left: 4px; }
+.version-summary > div:last-child { border-right: 0; }
+.summary-label { color: #6b7c95; font-size: 12px; }
+.version-summary strong { font-size: 20px; }
+.editor-grid { display: grid; grid-template-columns: minmax(250px, .7fr) minmax(0, 1.75fr); gap: 18px; align-items: start; }
+.catalog-card { position: sticky; top: 12px; }
+.rule-title { justify-content: space-between; gap: 16px; }
+.rule-title > div { display: grid; gap: 5px; }
+.rule-title strong { font-size: 18px; }
+.rule-form { display: grid; gap: 8px; }
+.form-section { padding: 4px 0 22px; border-bottom: 1px solid #edf1f5; }
+.form-section.no-border { border-bottom: 0; padding-bottom: 0; }
+.section-heading { justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.section-heading strong { font-size: 15px; }
+@media (max-width: 900px) { .editor-grid { grid-template-columns: 1fr; } .catalog-card { position: static; } }
+@media (max-width: 680px) { .page-heading, .version-summary { align-items: flex-start; flex-direction: column; } .version-summary > div { width: 100%; padding: 12px 0; border-right: 0; border-bottom: 1px solid #edf1f5; } }
 </style>

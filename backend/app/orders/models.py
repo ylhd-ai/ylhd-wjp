@@ -17,6 +17,8 @@ class Order(Base):
     delivery_date = Column(DateTime)
     current_node_id = Column(Integer, nullable=False, default=1)
     current_stage_code = Column(String(64), nullable=True, index=True)
+    workflow_version_id = Column(Integer, ForeignKey("workflow_config_versions.id"), nullable=False, default=1, index=True)
+    current_stage_entered_at = Column(DateTime, nullable=False, server_default=func.now())
     status = Column(String(20), default="pending")      # pending/approved/rejected/completed
     version = Column(Integer, default=1)                 # 乐观锁
     created_by = Column(Integer, ForeignKey("users.id"))
@@ -33,6 +35,7 @@ class OrderHistory(Base):
     to_node = Column(Integer)
     from_stage_code = Column(String(64), nullable=True)
     to_stage_code = Column(String(64), nullable=True)
+    workflow_version_id = Column(Integer, ForeignKey("workflow_config_versions.id"), nullable=True, index=True)
     action = Column(String(20), nullable=False)          # submit / approve / reject / skip
     operator_id = Column(Integer, ForeignKey("users.id"))
     comment = Column(Text)
@@ -131,3 +134,8 @@ class OrderArchive(Base):
     relative_path = Column(String(512), nullable=False)
     archived_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, server_default=func.now())
+
+
+# Ensure the versioned workflow tables are present whenever the order metadata
+# is created (for application startup and isolated model tests alike).
+from app.workflow import config_models as _config_models  # noqa: E402, F401

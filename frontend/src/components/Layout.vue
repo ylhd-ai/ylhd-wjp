@@ -46,8 +46,17 @@ export function buildMenuOptions(store) {
     items.push({ label: '询案发起历史', key: '/orders/entry-history' })
   }
   if (isAdmin) {
-    items.push({ label: '用户管理', key: '/users' })
-    items.push({ label: '流程配置', key: '/workflow-config' })
+    items.push({
+      type: 'group',
+      label: '后台管理',
+      key: 'admin-management',
+      children: [
+        { label: '人员管理', key: '/users' },
+        { label: '流程配置', key: '/workflow-config' },
+        { label: '时限与提醒', key: '/reminder-config' },
+        { label: '企微接入', key: '/wecom-integration' },
+      ],
+    })
   }
   items.push({ label: '流转历史', key: '/transition-history' })
   return items

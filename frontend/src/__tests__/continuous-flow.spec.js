@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildContinuousStages, flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import listSource from '../pages/OrderListPage.vue?raw'
+import detailSource from '../pages/OrderDetailPage.vue?raw'
 
 describe('continuous order flow', () => {
   it('uses the prototype list header, filter bar, and card table', () => {
@@ -24,5 +25,18 @@ describe('continuous order flow', () => {
 
   it('states the destination after a material stage is completed', () => {
     expect(flowCompletionMessage('报价BOM补充', '确认最终价格')).toBe('已从“报价BOM补充”流转至“确认最终价格”')
+  })
+
+  it('uses configured target arrays instead of fixed previous-stage logic', () => {
+    expect(detailSource).toContain('completion_target_stage_codes')
+    expect(detailSource).toContain('reject_target_stage_codes')
+    expect(detailSource).toContain('完成并流转')
+    expect(detailSource).toContain('驳回理由')
+    expect(detailSource).not.toContain('get_previous_material_stage')
+  })
+
+  it('gates file upload and edit entries by the version file policy', () => {
+    expect(detailSource).toContain('canUploadFiles')
+    expect(detailSource).toContain('can_edit_files')
   })
 })

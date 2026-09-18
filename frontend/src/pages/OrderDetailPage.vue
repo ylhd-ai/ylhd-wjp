@@ -38,16 +38,16 @@
         <div class="panel-heading"><div><span class="section-kicker">资料流转阶段操作区</span><h2>询案资料协同与在线编辑</h2><p>询案到提交 ERP 订单前，保留共享资料夹和在线编辑。</p></div><n-tag type="info" round>资料协同中</n-tag></div>
         <div class="workspace-summary"><div><span>关联标识</span><strong>询案 {{ order.inquiry_no || '—' }} · 立项 {{ order.project_no || '待补充' }}</strong></div><div><span>资料协同范围</span><strong>询案发起 → 已提交 ERP 订单</strong></div><div><span>资料状态</span><strong>共享资料夹</strong></div></div>
         <div class="attachment-board">
-          <div class="attachment-head"><strong>数据资料汇总</strong><label v-if="canEditFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label></div>
+          <div class="attachment-head"><strong>数据资料汇总</strong><label v-if="canUploadFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label></div>
           <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button></n-space></div></n-list-item></n-list>
           <n-empty v-else description="暂无附件" size="small" />
         </div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="completeStage">完成并流转</n-button><n-button v-if="canRejectStage" type="error" secondary @click="showReject = true">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
       </section>
 
       <section v-else class="flow-only panel">
         <div><span class="section-kicker">节点操作</span><h2>{{ currentStageName }}</h2><p>资料已归档。确认当前工作完成后，订单将流转至下一节点。</p></div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="completeStage">完成并流转</n-button><n-button v-if="canRejectStage" type="error" secondary @click="showReject = true">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
       </section>
 
       <div class="detail-grid">
@@ -61,7 +61,8 @@
         </aside>
       </div>
     </main>
-    <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="!rejectReason.trim()" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="!rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card title="选择流转目标" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" placeholder="请选择完成后的目标节点" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="!completeTarget" :loading="submitting" @click="completeStage(completeTarget)">确认流转</n-button></n-space></n-card></n-modal>
     <n-modal v-model:show="showEditor" :mask-closable="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="showEditor=false"><InquiryExcelEditor v-if="editingFile" :order-id="props.id" :file-id="editingFile.id" /></n-card></n-modal>
   </n-spin>
 </template>
@@ -69,7 +70,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
+import { NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, uploadInquiryFiles } from '../api/orders'
@@ -79,7 +80,7 @@ import { useUserStore } from '../stores/user'
 
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
-const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), showEditor = ref(false), editingFile = ref(null), workspaceRef = ref(null)
+const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), workspaceRef = ref(null)
 const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
 const stages = [
   ['inquiry_start','询案发起',1], ['bom_supplement','项目可行性评估/报价 BOM 补充',1], ['finance_reference_price','财务提供参考报价',1], ['final_price_confirm','客户确认报价',1], ['product_drawing','产品出图',1], ['contract_confirm','合同确认',1], ['customer_order','客户下单',1],
@@ -90,15 +91,22 @@ const stages = [
 ].map(([code, label, node, source]) => ({ code, label, node, source }))
 const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
 const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
-const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const canEditFiles = computed(() => order.value?.can_edit_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
+const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
+const completionTargets = computed(() => order.value?.completion_target_stage_codes || [])
+const rejectTargets = computed(() => order.value?.reject_target_stage_codes || [])
+const toStageOption = code => ({ label: labels[code] || code, value: code })
+const completeTargetOptions = computed(() => completionTargets.value.map(toStageOption))
+const rejectTargetOptions = computed(() => rejectTargets.value.map(toStageOption))
 const phaseRail = computed(() => phaseNames.map((name, index) => ({ id: index + 1, name, state: index + 1 < (order.value?.current_node_id || 1) ? 'done' : index + 1 === (order.value?.current_node_id || 1) ? 'current' : 'pending' })))
 const phaseStages = computed(() => stages.filter(stage => stage.node === (order.value?.current_node_id || 1)))
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
 function stageState(code) { const index = stages.findIndex(stage => stage.code === code); return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending' }
 function formatTime(value) { return formatDateTime(value) }; function historyText(item) { return `${labels[item.from_stage_code] || '订单'} → ${labels[item.to_stage_code] || item.action}` }; function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : [] } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
-async function completeStage() { submitting.value=true; try { const r=await completeInquiryStage(props.id); message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
-async function rejectStage() { submitting.value=true; try { await rejectInquiryStage(props.id,rejectReason.value.trim()); showReject.value=false; rejectReason.value=''; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
+function onCompleteClick() { if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
+function openReject() { rejectTarget.value = rejectTargets.value.length === 1 ? rejectTargets.value[0] : null; rejectReason.value = ''; showReject.value = true }
+async function completeStage(targetStageCode) { submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
+async function rejectStage() { submitting.value=true; try { await rejectInquiryStage(props.id, { target_stage_code: rejectTarget.value, comment: rejectReason.value.trim() }); showReject.value=false; rejectReason.value=''; rejectTarget.value=null; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
 async function changeLifecycle(action) { try { await changeOrderLifecycle(props.id,action); await load() } catch(e) { message.error(e.response?.data?.detail || '操作失败') } }
 async function uploadFiles(e) { const form=new FormData(); [...(e.target.files || [])].forEach(file=>form.append('files',file)); if(!form.has('files')) return; try { await uploadInquiryFiles(props.id,form); await load() } catch(err) { message.error(err.response?.data?.detail || '上传失败') } }
 async function removeFile(id) { try { await deleteInquiryFile(props.id,id); await load() } catch(e) { message.error(e.response?.data?.detail || '删除失败') } }; async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) }; function editExcel(file) { editingFile.value=file; showEditor.value=true }

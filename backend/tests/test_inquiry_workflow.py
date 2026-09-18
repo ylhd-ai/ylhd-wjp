@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from io import BytesIO
@@ -16,6 +17,9 @@ from app.auth.models import User
 from app.db.session import Base
 from app.orders import service
 from app.orders.models import InquiryEditorSession, InquiryFile, Order, OrderHistory
+from app.workflow.config_models import (
+    WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee,
+)
 from app.workflow.inquiry_stages import (
     BOM_SUPPLEMENT,
     FINAL_PRICE_CONFIRM,
@@ -33,6 +37,35 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+        async with self.sessions() as db:
+            admin = User(wecom_userid="seed-admin", display_name="Seed Admin", password_hash="", role="admin")
+            db.add(admin)
+            await db.flush()
+            version = WorkflowConfigVersion(
+                version_no=1, status="published", created_by=admin.id, published_by=admin.id,
+            )
+            db.add(version)
+            await db.flush()
+            for stage in STAGES:
+                previous = get_previous_material_stage(stage.code)
+                reject_target = previous.code if previous is not None else stage.code
+                db.add(WorkflowStageRule(
+                    workflow_version_id=version.id,
+                    stage_code=stage.code,
+                    completion_modes='["manual"]',
+                    file_policy="edit" if stage.allows_material_files else "none",
+                    requires_project_no=stage.project_no_required,
+                    complete_targets_json=json.dumps([stage.next_code] if stage.next_code else []),
+                    reject_targets_json=json.dumps([reject_target]),
+                ))
+            await db.commit()
+
+    async def _assign_stage(self, db, stage_code: str, user_id: int) -> None:
+        """Grant a user the versioned-rule handler role of a stage."""
+        rule = (await db.execute(
+            select(WorkflowStageRule).where(WorkflowStageRule.stage_code == stage_code)
+        )).scalar_one()
+        db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=user_id))
 
     async def asyncTearDown(self):
         await self.engine.dispose()
@@ -57,10 +90,8 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             order = Order(order_no="PRICE-STAGE-001", inquiry_no="XJ-PRICE-001", customer_name="Price Customer", current_node_id=1, current_stage_code=BOM_SUPPLEMENT, status="pending", created_by=creator.id)
             db.add(order)
-            db.add_all([
-                OrderStageAssignee(stage_code=BOM_SUPPLEMENT, user_id=bom_user.id),
-                OrderStageAssignee(stage_code=FINANCE_REFERENCE_PRICE, user_id=finance_user.id),
-            ])
+            await self._assign_stage(db, BOM_SUPPLEMENT, bom_user.id)
+            await self._assign_stage(db, FINANCE_REFERENCE_PRICE, finance_user.id)
             await db.flush()
 
             updated = await service.complete_inquiry_stage(db, order, bom_user)
@@ -85,7 +116,9 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             )
             db.add(order)
             await db.flush()
+            # OrderStageAssignee drives "my tasks"; the rule assignee drives authorization.
             db.add(OrderStageAssignee(stage_code=PROJECT_FORM_SUPPLEMENT, user_id=assignee.id))
+            await self._assign_stage(db, PROJECT_FORM_SUPPLEMENT, assignee.id)
             attachment = InquiryFile(
                 order_id=order.id,
                 original_name="立项单.xlsx",
@@ -126,7 +159,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             order = await db.get(Order, order_id)
             assignee = await db.get(User, assignee_id)
-            db.add(OrderStageAssignee(stage_code="project_form_submit", user_id=assignee.id))
+            await self._assign_stage(db, "project_form_submit", assignee.id)
             await db.flush()
 
             updated = await service.reject_inquiry_stage(db, order, assignee, "立项单资料不完整")
@@ -146,7 +179,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             order.current_stage_code = "inquiry_start"
             order.current_node_id = 1
             assignee = await db.get(User, assignee_id)
-            db.add(OrderStageAssignee(stage_code="inquiry_start", user_id=assignee.id))
+            await self._assign_stage(db, "inquiry_start", assignee.id)
             await db.flush()
 
             updated = await service.reject_inquiry_stage(db, order, assignee, "询案资料需要补充")
@@ -166,7 +199,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
 
             order.current_stage_code = BOM_SUPPLEMENT
             order.current_node_id = 1
-            db.add(OrderStageAssignee(stage_code=BOM_SUPPLEMENT, user_id=assignee.id))
+            await self._assign_stage(db, BOM_SUPPLEMENT, assignee.id)
             await db.flush()
             await service.reject_inquiry_stage(db, order, assignee, "缺少初始资料")
             self.assertEqual(BOM_SUPPLEMENT, order.current_stage_code)

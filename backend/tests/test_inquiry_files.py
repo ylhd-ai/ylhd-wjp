@@ -10,13 +10,16 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 os.environ["DEBUG"] = "false"
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
 from app.auth.models import User
 from app.db.session import Base
 from app.orders import files
+from app.orders import service
 from app.orders import onlyoffice
 from app.orders.models import InquiryFileVersion, Order
+from app.workflow.config_models import WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import (
     CONTRACT_UPLOAD,
     CUSTOMER_ORDER,
@@ -45,12 +48,27 @@ class InquiryFilesTest(unittest.IsolatedAsyncioTestCase):
             )
             db.add(user)
             await db.flush()
+            version = WorkflowConfigVersion(version_no=1, status="published", created_by=user.id, published_by=user.id)
+            db.add(version)
+            await db.flush()
+            rule = WorkflowStageRule(
+                workflow_version_id=version.id,
+                stage_code="bom_supplement",
+                completion_modes='["manual"]',
+                file_policy="edit",
+                complete_targets_json='["finance_reference_price"]',
+                reject_targets_json='[]',
+            )
+            db.add(rule)
+            await db.flush()
+            db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=user.id))
             order = Order(
                 order_no="PO-FILE-001",
                 inquiry_no="XJ-FILE-001",
                 customer_name="测试客户",
                 current_node_id=1,
                 current_stage_code="bom_supplement",
+                workflow_version_id=version.id,
                 status="pending",
                 created_by=user.id,
             )
@@ -58,6 +76,24 @@ class InquiryFilesTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             await db.commit()
             return order.id, user.id
+
+    async def test_upload_policy_allows_upload_but_denies_online_edit(self):
+        with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):
+            order_id, user_id = await self._seed(temp_dir)
+            async with self.sessions() as db:
+                order = await db.get(Order, order_id)
+                user = await db.get(User, user_id)
+                rule = (await db.execute(
+                    select(WorkflowStageRule).where(
+                        WorkflowStageRule.workflow_version_id == order.workflow_version_id,
+                        WorkflowStageRule.stage_code == order.current_stage_code,
+                    )
+                )).scalar_one()
+                rule.file_policy = "upload"
+                self.assertTrue(await service.can_upload_inquiry_files(db, order, user))
+                self.assertFalse(await service.can_edit_inquiry_files(db, order, user))
+                with self.assertRaisesRegex(ValueError, "在线编辑"):
+                    await files.ensure_file_policy("upload", "edit")
 
     def _settings(self, root: str):
         return SimpleNamespace(

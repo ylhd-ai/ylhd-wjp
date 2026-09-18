@@ -13,6 +13,8 @@ const routes = [
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
       { path: 'workflow-config', name: 'WorkflowConfig', component: () => import('../pages/WorkflowConfigPage.vue'), meta: { role: 'admin' } },
+      { path: 'reminder-config', name: 'ReminderConfig', component: () => import('../pages/ReminderConfigPage.vue'), meta: { role: 'admin' } },
+      { path: 'wecom-integration', name: 'WeComIntegration', component: () => import('../pages/WeComIntegrationPage.vue'), meta: { role: 'admin' } },
       { path: 'transition-history', name: 'TransitionHistory', component: () => import('../pages/TransitionHistoryPage.vue') },
     ]
   },

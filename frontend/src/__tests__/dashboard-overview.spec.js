@@ -8,7 +8,7 @@ const source = fs.readFileSync(pagePath, 'utf8')
 
 describe('dashboard overview prototype layout', () => {
   it('renders the screenshot-aligned overview hierarchy', () => {
-    expect(source).toContain('prototype-notice')
+    expect(source).not.toContain('prototype-notice')
     expect(source).toContain('summary-grid')
     expect(source).toContain('phase-card')
     expect(source).toContain('activity-card')

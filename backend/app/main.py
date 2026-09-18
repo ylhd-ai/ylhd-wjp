@@ -10,6 +10,7 @@ from app.admin.routes import router as admin_router
 from app.db.session import async_session
 from app.orders import service as order_service
 from app.dashboard.retention import initialize_recent_activity, run_cleanup_loop
+from app.workflow.reminder_service import run_stage_sla_reminder_loop
 
 settings = get_settings()
 
@@ -35,6 +36,7 @@ app.include_router(dashboard_router)
 app.include_router(admin_router)
 
 activity_cleanup_task: asyncio.Task | None = None
+stage_sla_reminder_task: asyncio.Task | None = None
 
 
 @app.on_event("startup")
@@ -46,15 +48,18 @@ async def repair_orphan_approval_states():
         await order_service.backfill_approval_history(db)
         await initialize_recent_activity(db)
         await db.commit()
-    global activity_cleanup_task
+    global activity_cleanup_task, stage_sla_reminder_task
     activity_cleanup_task = asyncio.create_task(run_cleanup_loop())
+    stage_sla_reminder_task = asyncio.create_task(run_stage_sla_reminder_loop())
 
 
 @app.on_event("shutdown")
 async def stop_dashboard_activity_cleanup():
-    if activity_cleanup_task is not None:
-        activity_cleanup_task.cancel()
-        await asyncio.gather(activity_cleanup_task, return_exceptions=True)
+    tasks = [task for task in (activity_cleanup_task, stage_sla_reminder_task) if task is not None]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @app.get("/api/health")
