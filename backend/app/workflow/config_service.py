@@ -198,6 +198,9 @@ async def get_or_create_draft(db: AsyncSession, admin: User) -> WorkflowConfigVe
     )
     db.add(draft)
     await db.flush()
+    # MySQL has no INSERT..RETURNING: refresh so server defaults (created_at)
+    # are loaded eagerly instead of triggering a lazy IO on attribute access.
+    await db.refresh(draft)
     rules = await list_version_rule_inputs(db, published.id)
     await _replace_rules(
         db,
