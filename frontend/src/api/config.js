@@ -17,3 +17,6 @@ export const publishWorkflowDraft = () => api.post('/admin/workflow/draft/publis
 export const getSlaRules = () => api.get('/admin/sla-rules')
 export const updateSlaRule = (stageCode, body) => api.put(`/admin/sla-rules/${stageCode}`, body)
 export const getReminderLogs = params => api.get('/admin/reminder-logs', { params })
+
+// ERP integration status (read-only; credentials stay in environment variables)
+export const getErpConfig = () => api.get('/admin/erp/config')

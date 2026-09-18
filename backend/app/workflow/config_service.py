@@ -118,6 +118,11 @@ def _default_rule(stage, admin_id: int) -> StageRuleInput:
     )
 
 
+def erp_pending_stage_codes(rules: list[StageRuleInput]) -> list[str]:
+    """Stages whose completion waits on the not-yet-wired Kingdee sync."""
+    return sorted(rule.stage_code for rule in rules if "erp" in rule.completion_modes)
+
+
 async def list_version_rules(db: AsyncSession, version_id: int) -> list[WorkflowStageRule]:
     rows = (await db.execute(
         select(WorkflowStageRule).where(WorkflowStageRule.workflow_version_id == version_id)

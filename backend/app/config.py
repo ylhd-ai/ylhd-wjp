@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     kingdee_page_size: int = 100
     kingdee_max_retries: int = 2
     kingdee_purchase_order_creator_field: str = "FCreatorId.FName"
+    erp_enabled: bool = False
+    erp_status_sync_interval_minutes: int = 2
     erp_material_sync_interval_minutes: int = 15
     erp_material_sync_scan_seconds: int = 30
     # WeChat Work

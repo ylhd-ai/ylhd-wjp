@@ -152,13 +152,18 @@ describe('frontend regression fixes', () => {
     expect(userSource).not.toContain('同步企微用户')
     expect(userSource).toContain('当前已发布版本负责节点')
     expect(routerSource).toContain("path: 'reminder-config'")
+    expect(routerSource).toContain("path: 'erp-config'")
     expect(routerSource).not.toContain('wecom-integration')
     expect(routerSource).not.toContain('WeComIntegrationPage')
     expect(layoutSource).toContain('时限与提醒')
+    expect(layoutSource).toContain('ERP 配置')
     expect(layoutSource).not.toContain('企微接入')
     expect(layoutSource).toContain("label: '后台管理'")
     expect(layoutSource).not.toContain("type: 'group'")
     expect(workflowSource).toContain('企业微信提醒尚未真实接入')
+    expect(workflowSource).toContain(':disabled="true"')
+    expect(workflowSource).toContain('待接入')
+    expect(workflowSource).toContain('draftWarnings')
     expect(() => fs.accessSync(
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/WeComIntegrationPage.vue'),
     )).toThrow()

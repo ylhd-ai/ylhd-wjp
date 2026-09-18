@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func, update
 from app.db.session import get_db
+from app.config import get_settings
 from app.auth.middleware import require_admin
 from app.auth.models import User, NodeTransition
 from app.auth.routes import hash_password
@@ -1122,7 +1123,7 @@ def _stage_or_404(stage_code: str):
     return stage
 
 
-def _to_workflow_version_out(version: WorkflowConfigVersion) -> schemas.WorkflowVersionOut:
+def _to_workflow_version_out(version: WorkflowConfigVersion, warnings: list[str] | None = None) -> schemas.WorkflowVersionOut:
     return schemas.WorkflowVersionOut(
         id=version.id,
         version_no=version.version_no,
@@ -1131,6 +1132,7 @@ def _to_workflow_version_out(version: WorkflowConfigVersion) -> schemas.Workflow
         published_by=version.published_by,
         created_at=version.created_at,
         published_at=version.published_at,
+        warnings=warnings or [],
     )
 
 
@@ -1157,10 +1159,22 @@ async def _to_workflow_detail_out(
     db: AsyncSession, version: WorkflowConfigVersion,
 ) -> schemas.WorkflowVersionDetailOut:
     rules = await config_service.list_version_rule_inputs(db, version.id)
+    rules = await config_service.list_version_rule_inputs(db, version.id)
+    version_out = _to_workflow_version_out(version).model_dump()
+    version_out.pop("warnings", None)
     return schemas.WorkflowVersionDetailOut(
-        **_to_workflow_version_out(version).model_dump(),
+        **version_out,
         rules=[_to_stage_rule_out(rule) for rule in rules],
+        warnings=_erp_pending_warnings(rules),
     )
+
+
+def _erp_pending_warnings(rules: list[config_service.StageRuleInput]) -> list[str]:
+    pending = config_service.erp_pending_stage_codes(rules)
+    if not pending:
+        return []
+    labels = "、".join(_stage_or_404(code).label for code in pending)
+    return [f"节点 {labels} 的完成方式依赖 ERP 同步，该能力尚未接入，当前仅管理员可代为完成这些节点。"]
 
 
 async def _validate_active_assignees(db: AsyncSession, user_ids: set[int]) -> None:
@@ -1249,12 +1263,14 @@ async def publish_workflow_draft(
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     rules = await config_service.list_version_rules(db, published.id)
+    rule_inputs = await config_service.list_version_rule_inputs(db, published.id)
     await _write_audit(db, admin, "workflow_publish", f"workflow_version:{published.version_no}", {
         "version_id": published.id,
         "version_no": published.version_no,
         "rule_count": len(rules),
+        "erp_pending_stages": config_service.erp_pending_stage_codes(rule_inputs),
     })
-    return _to_workflow_version_out(published)
+    return _to_workflow_version_out(published, warnings=_erp_pending_warnings(rule_inputs))
 
 
 @router.get("/workflow/versions/{version_id}", response_model=schemas.WorkflowVersionDetailOut)
@@ -1410,4 +1426,21 @@ async def get_wecom_status(
         trusted_domain_required=True,
         https_required=True,
         callback_path="/api/auth/wecom/callback",
+    )
+
+
+@router.get("/erp/config", response_model=schemas.ErpConfigOut)
+async def get_erp_config(
+    db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin),
+):
+    """Read-only ERP integration settings; credentials stay in environment variables."""
+    settings = get_settings()
+    return schemas.ErpConfigOut(
+        erp_enabled=settings.erp_enabled,
+        status_sync_interval_minutes=settings.erp_status_sync_interval_minutes,
+        material_sync_interval_minutes=settings.erp_material_sync_interval_minutes,
+        material_sync_scan_seconds=settings.erp_material_sync_scan_seconds,
+        kingdee_configured=bool(settings.kingdee_base_url and settings.kingdee_username),
+        kingdee_base_url=settings.kingdee_base_url,
+        hint="修改配置请编辑部署环境变量（.env）后重启 backend 容器生效；账号密码不在此显示。",
     )

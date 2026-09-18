@@ -52,6 +52,7 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
             routes.update_sla_rule,
             routes.list_reminder_logs,
             routes.get_wecom_status,
+            routes.get_erp_config,
         )
         for endpoint in endpoints:
             dependencies = [
@@ -67,6 +68,7 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
             draft = await routes.get_workflow_draft(db=db, admin=admin)
             self.assertEqual("draft", draft.status)
             self.assertGreater(len(draft.rules), 20)
+            self.assertTrue(draft.warnings, "默认规则包含待接入的 ERP 同步节点，应产生告警")
 
             first_rule = draft.rules[0]
             first_rule.complete_target_stage_codes = [draft.rules[1].stage_code]
@@ -78,11 +80,23 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
 
             published = await routes.publish_workflow_draft(db=db, admin=admin)
             self.assertEqual("published", published.status)
+            self.assertTrue(published.warnings)
             versions = await routes.list_workflow_versions(db=db, admin=admin)
             self.assertEqual("published", versions[0].status)
             snapshot = await routes.get_workflow_version(published.id, db=db, admin=admin)
             self.assertEqual(published.id, snapshot.id)
             self.assertEqual(len(draft.rules), len(snapshot.rules))
+
+    async def test_erp_config_is_read_only_and_hides_credentials(self):
+        async with self.sessions() as db:
+            status = await routes.get_erp_config(db=db, admin=await self._admin(db))
+            self.assertFalse(status.erp_enabled)
+            self.assertGreater(status.material_sync_interval_minutes, 0)
+            self.assertIsInstance(status.kingdee_configured, bool)
+            payload = status.model_dump_json().lower()
+            self.assertNotIn("password", payload)
+            self.assertNotIn("username", payload)
+            self.assertNotIn("acct", payload)
 
     async def test_sla_rules_are_global_and_reminder_logs_are_paginated(self):
         async with self.sessions() as db:

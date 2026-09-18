@@ -53,6 +53,7 @@ export function buildMenuOptions(store) {
         { label: '人员管理', key: '/users' },
         { label: '流程配置', key: '/workflow-config' },
         { label: '时限与提醒', key: '/reminder-config' },
+        { label: 'ERP 配置', key: '/erp-config' },
       ],
     })
   }

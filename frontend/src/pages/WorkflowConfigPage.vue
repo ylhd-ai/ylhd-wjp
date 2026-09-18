@@ -20,6 +20,10 @@
       {{ errorMessage }}
     </n-alert>
 
+    <n-alert v-for="warning in draftWarnings" :key="warning" type="info" :show-icon="true">
+      {{ warning }}
+    </n-alert>
+
     <n-card class="version-card" :bordered="false">
       <div class="version-summary">
         <div>
@@ -78,7 +82,7 @@
                 <n-checkbox-group v-model:value="currentRule.completion_modes">
                   <n-space>
                     <n-checkbox value="manual">人工确认</n-checkbox>
-                    <n-checkbox value="erp">ERP 同步</n-checkbox>
+                    <n-checkbox value="erp" :disabled="true">ERP 同步 <n-tag size="small" type="warning" :bordered="false">待接入</n-tag></n-checkbox>
                     <n-checkbox value="automatic">系统自动</n-checkbox>
                   </n-space>
                 </n-checkbox-group>
@@ -145,6 +149,7 @@ const saving = ref(false)
 const publishing = ref(false)
 const errorMessage = ref('')
 const draft = ref(null)
+const draftWarnings = computed(() => draft.value?.warnings || [])
 const versions = ref([])
 const users = ref([])
 const selectedStageCode = ref(null)

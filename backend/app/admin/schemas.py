@@ -218,10 +218,22 @@ class WorkflowVersionOut(BaseModel):
     published_by: int | None = None
     created_at: datetime | None = None
     published_at: datetime | None = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class WorkflowVersionDetailOut(WorkflowVersionOut):
     rules: list[WorkflowStageRuleOut] = Field(default_factory=list)
+
+
+class ErpConfigOut(BaseModel):
+    """Read-only ERP integration status; secrets never leave environment variables."""
+    erp_enabled: bool
+    status_sync_interval_minutes: int
+    material_sync_interval_minutes: int
+    material_sync_scan_seconds: int
+    kingdee_configured: bool
+    kingdee_base_url: str = ""
+    hint: str
 
 
 class WorkflowDraftRulesUpdate(BaseModel):

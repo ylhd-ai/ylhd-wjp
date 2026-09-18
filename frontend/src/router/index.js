@@ -14,6 +14,7 @@ const routes = [
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { role: 'admin' } },
       { path: 'workflow-config', name: 'WorkflowConfig', component: () => import('../pages/WorkflowConfigPage.vue'), meta: { role: 'admin' } },
       { path: 'reminder-config', name: 'ReminderConfig', component: () => import('../pages/ReminderConfigPage.vue'), meta: { role: 'admin' } },
+      { path: 'erp-config', name: 'ErpConfig', component: () => import('../pages/ErpConfigPage.vue'), meta: { role: 'admin' } },
       { path: 'transition-history', name: 'TransitionHistory', component: () => import('../pages/TransitionHistoryPage.vue') },
     ]
   },
