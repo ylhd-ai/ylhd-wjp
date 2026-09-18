@@ -9,7 +9,6 @@ from app.dashboard.routes import router as dashboard_router
 from app.admin.routes import router as admin_router
 from app.erp.routes import router as erp_router
 from app.db.session import async_session
-from app.orders import service as order_service
 from app.dashboard.retention import initialize_recent_activity, run_cleanup_loop
 from app.erp.sync_scheduler import run_erp_sync_loop
 from app.workflow.reminder_service import run_stage_sla_reminder_loop
@@ -44,12 +43,9 @@ erp_sync_task: asyncio.Task | None = None
 
 
 @app.on_event("startup")
-async def repair_orphan_approval_states():
-    """Repair pending orders created before approval-state initialization existed."""
+async def initialize_runtime_state():
+    """Initialize runtime state required by dashboard and background jobs."""
     async with async_session() as db:
-        await order_service.clear_stale_inquiry_material_approval_levels(db)
-        await order_service.reconcile_all_orphan_orders(db)
-        await order_service.backfill_approval_history(db)
         await initialize_recent_activity(db)
         await db.commit()
     global activity_cleanup_task, stage_sla_reminder_task, erp_sync_task

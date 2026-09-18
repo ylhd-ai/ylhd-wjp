@@ -69,10 +69,3 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员权限")
     return current_user
-
-
-async def require_approver(current_user: User = Depends(get_current_user)) -> User:
-    """Approver and viewer accounts may enter approval endpoints; admins may not."""
-    if current_user.role not in ("approver", "viewer"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前角色不能执行审批")
-    return current_user

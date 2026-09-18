@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, text
-from app.orders.models import Order, OrderHistory, Approval
+from app.orders.models import Order, OrderHistory
 
 
 async def export_orders_csv(db: AsyncSession) -> str:

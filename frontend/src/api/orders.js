@@ -3,9 +3,6 @@ import api from './index'
 export function listOrders(params) {
   return api.get('/orders', { params })
 }
-export function myWorkflowTasks() {
-  return api.get('/orders/tasks/my')
-}
 export function entryHistory(params = {}) {
   return api.get('/orders/entry-history', { params })
 }
@@ -38,7 +35,4 @@ export function getInquiryEditorConfig(id, fileId) { return api.get(`/orders/${i
 export function getInquiryEditorSessions(id) { return api.get(`/orders/${id}/editor-sessions`) }
 export function getOrderHistory(id) {
   return api.get(`/orders/${id}/history`)
-}
-export function getAllowedTargets(id) {
-  return api.get(`/orders/${id}/targets`)
 }

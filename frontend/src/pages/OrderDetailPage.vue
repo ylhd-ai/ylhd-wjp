@@ -117,7 +117,7 @@ const materialStages = new Set(['inquiry_start','bom_supplement','finance_refere
 const stages = [
   ['inquiry_start','询案发起',1], ['bom_supplement','项目可行性评估/报价 BOM 补充',1], ['finance_reference_price','财务提供参考报价',1], ['final_price_confirm','客户确认报价',1], ['product_drawing','产品出图',1], ['contract_confirm','合同确认',1], ['customer_order','客户下单',1],
   ['project_form_submit','提交立项单',2], ['project_form_supplement','补充立项单',2], ['product_bom_created','产品 BOM 建立',2], ['project_materials_complete','产品立项资料已全部完善',2],
-  ['erp_order_submitted','已提交 ERP 订单',3], ['erp_order_reviewed','ERP 订单已审核通过',3,'erp'], ['pmc_calculation_complete','PMC 运算完成',3,'erp'], ['plan_order_approved','审批下推计划订单完成',3], ['supply_orders_released','采购/委外/自制单下发',3,'erp'], ['material_kitting_confirmed','物料齐套确认',3], ['pmc_production_plan_released','PMC 生产计划已下发',3],
+  ['erp_order_submitted','已提交 ERP 订单',3], ['erp_order_reviewed','ERP 订单已审核通过',3,'erp'], ['pmc_calculation_complete','PMC 运算完成',3,'erp'], ['plan_order_approved','计划订单下推完成',3], ['supply_orders_released','采购/委外/自制单物料详情',3,'erp'], ['material_kitting_confirmed','物料齐套确认',3], ['pmc_production_plan_released','PMC 生产计划已下发',3],
   ['material_picking','物料领料',4], ['product_manufacturing','产品制造',4], ['wip_inspection','在制品检验',4], ['fqc_sampling','FQC 抽检',4], ['inner_packaging','产品内包装',4], ['finished_goods_stored','成品入库',4], ['outer_packaging','产品外包装',4],
   ['shipment_application','出货申请',5], ['shipment_finance_review','出货申请财务复核',5], ['oqc_sampling','OQC 抽检',5], ['finished_goods_shipped','成品发货',5], ['case_closed','结案完成',6]
 ].map(([code, label, node, source]) => ({ code, label, node, source }))

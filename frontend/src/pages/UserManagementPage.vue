@@ -68,14 +68,13 @@ const editUser = ref(null)
 const newPassword = ref('')
 const roleOptions = [
   { label: '管理员', value: 'admin' },
-  { label: '业务处理人', value: 'approver' },
-  { label: '观察者', value: 'viewer' },
+  { label: '业务处理人', value: 'viewer' },
 ]
 
 const columns = [
   { title: '系统账号', key: 'wecom_userid', minWidth: 150 },
   { title: '姓名', key: 'display_name', width: 120 },
-  { title: '角色', key: 'role', width: 120, render: row => ({ admin: '管理员', approver: '业务处理人', viewer: '观察者' }[row.role] || row.role) },
+  { title: '角色', key: 'role', width: 120, render: row => ({ admin: '管理员', viewer: '业务处理人' }[row.role] || row.role) },
   { title: '状态', key: 'is_active', width: 100, render: row => h(NTag, { type: row.is_active ? 'success' : 'default', size: 'small' }, { default: () => row.is_active ? '已启用' : '已停用' }) },
   { title: '录入权限', key: 'can_create_orders', width: 110, render: row => row.can_create_orders ? '允许' : '禁止' },
   { title: '当前已发布版本负责节点', key: 'assigned_stage_codes', minWidth: 240, render: row => stageSummary(row) || '（未分配）' },

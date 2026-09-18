@@ -1,4 +1,4 @@
-﻿"""Order and workflow history models."""
+"""Order and workflow history models."""
 from sqlalchemy import Column, Integer, String, DateTime, Float, ForeignKey, Text
 from sqlalchemy.sql import func
 from app.db.session import Base
@@ -19,7 +19,7 @@ class Order(Base):
     current_stage_code = Column(String(64), nullable=True, index=True)
     workflow_version_id = Column(Integer, ForeignKey("workflow_config_versions.id"), nullable=False, default=1, index=True)
     current_stage_entered_at = Column(DateTime, nullable=False, server_default=func.now())
-    status = Column(String(20), default="pending")      # pending/approved/rejected/completed
+    status = Column(String(20), default="pending")      # pending/in_progress/paused/terminated/completed
     version = Column(Integer, default=1)                 # 乐观锁
     created_by = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime, server_default=func.now())
@@ -36,20 +36,8 @@ class OrderHistory(Base):
     from_stage_code = Column(String(64), nullable=True)
     to_stage_code = Column(String(64), nullable=True)
     workflow_version_id = Column(Integer, ForeignKey("workflow_config_versions.id"), nullable=True, index=True)
-    action = Column(String(20), nullable=False)          # submit / approve / reject / skip
+    action = Column(String(20), nullable=False)          # submit / stage_complete / stage_reject / skip / lifecycle_*
     operator_id = Column(Integer, ForeignKey("users.id"))
-    comment = Column(Text)
-    created_at = Column(DateTime, server_default=func.now())
-
-
-class Approval(Base):
-    __tablename__ = "approvals"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False, index=True)
-    node_id = Column(Integer, nullable=False)
-    approver_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    action = Column(String(20), nullable=False)          # approve / reject
     comment = Column(Text)
     created_at = Column(DateTime, server_default=func.now())
 

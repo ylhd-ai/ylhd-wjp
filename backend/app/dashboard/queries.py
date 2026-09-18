@@ -34,7 +34,7 @@ async def get_summary(db: AsyncSession) -> dict:
         select(func.count(Order.id)).where(Order.status == "rejected")
     )
     in_progress = await db.scalar(
-        select(func.count(Order.id)).where(Order.status.in_(("pending", "approved", "in_progress")))
+        select(func.count(Order.id)).where(Order.status.in_(("pending", "in_progress")))
     )
     week_completed = await db.scalar(
         select(func.count(Order.id)).where(Order.status == "completed", week_cond(Order.updated_at))
@@ -43,7 +43,7 @@ async def get_summary(db: AsyncSession) -> dict:
         select(func.count(Order.id)).where(Order.status == "completed", month_cond(Order.updated_at))
     )
 
-    pending_approval = await db.scalar(
+    pending_tasks = await db.scalar(
         select(func.count(Order.id)).where(Order.status == "pending")
     )
     paused_orders = await db.scalar(
@@ -68,7 +68,7 @@ async def get_summary(db: AsyncSession) -> dict:
         "week_completed": week_completed or 0,
         "in_progress": in_progress or 0,
         "month_completed": month_completed or 0,
-        "pending_approval": pending_approval or 0,
+        "pending_tasks": pending_tasks or 0,
         "paused_orders": paused_orders or 0,
         "today_completed": today_completed or 0,
         # Kept as an explicit placeholder until the real ERP adapter is enabled.
@@ -143,8 +143,8 @@ async def get_avg_node_time(db: AsyncSession) -> list[dict]:
 async def get_status_distribution(db: AsyncSession) -> list[dict]:
     """Return all user-facing order statuses, including zero counts."""
     labels = {
-        "pending": "待审批",
-        "approved": "审批中",
+        "pending": "待处理",
+        "in_progress": "处理中",
         "completed": "已完成",
         "rejected": "已驳回",
     }
@@ -249,7 +249,7 @@ async def get_recent_activity_page(db: AsyncSession, page: int = 1, page_size: i
         elif history.to_node and history.to_node != history.from_node:
             event_label = f"流转至{NODES.get(history.to_node, {}).get('label', f'节点{history.to_node}')}"
         else:
-            event_label = "节点审批通过"
+            event_label = "节点处理完成"
         activities.append({
             "id": history.id,
             "order_id": order.id,

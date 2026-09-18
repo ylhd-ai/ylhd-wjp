@@ -6,9 +6,9 @@ from sqlalchemy import select, and_, desc
 from fastapi.responses import FileResponse
 from app.db.session import get_db
 from app.auth.models import User
-from app.auth.middleware import get_current_user, require_admin, require_approver
+from app.auth.middleware import get_current_user, require_admin
 from app.orders import schemas, service
-from app.orders.models import InquiryFile, InquiryFileVersion, Order, Approval
+from app.orders.models import InquiryFile, InquiryFileVersion, Order
 from app.orders import files as inquiry_files
 from app.orders import onlyoffice
 from app.workflow import config_service
@@ -20,29 +20,13 @@ router = APIRouter(prefix="/api/orders", tags=["订单管理"])
 async def _get_order_detail_access(
     db: AsyncSession, order_id: int, current_user: User
 ) -> Order:
-    """Return an order only when the user may access its detail page."""
+    """Return an order only when the user owns or handles its current stage."""
     order = await service.get_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="订单不存在")
-
-    if current_user.role == "approver":
-        approver_nodes = await service._get_user_approver_node_ids(db, current_user.id)
-        result = await db.execute(
-            select(Approval).where(
-                and_(Approval.order_id == order_id, Approval.approver_id == current_user.id)
-            ).limit(1)
-        )
-        has_approved = result.scalar_one_or_none() is not None
-        can_see = (
-            order.current_node_id in approver_nodes
-            or order.created_by == current_user.id
-            or has_approved
-            or await service.can_handle_current_inquiry_stage(db, order, current_user)
-        )
-        if not can_see:
-            raise HTTPException(status_code=404, detail="订单不存在")
+    if not await service._can_access_order(db, order, current_user):
+        raise HTTPException(status_code=404, detail="订单不存在")
     return order
-
 
 @router.post("", response_model=schemas.OrderResponse)
 async def create_order(
@@ -83,16 +67,14 @@ async def list_orders(
     node: int | None = Query(default=None, ge=1, le=6),
     search: str | None = Query(default=None),
     filter_type: str | None = Query(default=None,
-        description="dashboard card filter: today_new/in_progress/pending_approval/paused/abnormal/today_completed/week_completed/month_completed"),
-    my_approvals: bool = Query(default=False),
+        description="dashboard card filter: today_new/in_progress/pending_tasks/paused/abnormal/today_completed/week_completed/month_completed"),
     my_nodes_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """List orders with role-based filtering and pagination."""
-    approver_node_ids = await service._get_user_approver_node_ids(db, current_user.id)
     items, total = await service.list_orders(
-        db, current_user, approver_node_ids, page, page_size, status, node, search, filter_type, my_approvals, my_nodes_only
+        db, current_user, page, page_size, status, node, search, filter_type, my_nodes_only
     )
     return schemas.OrderListResponse(
         items=[schemas.OrderResponse.model_validate(o) for o in items],
@@ -142,7 +124,7 @@ async def my_workflow_tasks(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return the current user's approval and material tasks."""
+    """Return the current user's workflow handling tasks."""
     return schemas.WorkflowTaskListResponse(items=await service.get_my_tasks(db, current_user))
 
 @router.get("/{order_id}", response_model=schemas.OrderResponse)
@@ -151,11 +133,10 @@ async def get_order(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get order detail. Approvers only see orders in their scope."""
+    """Get order detail within the current user's workflow scope."""
     order = await _get_order_detail_access(db, order_id, current_user)
 
     resp = schemas.OrderResponse.model_validate(order)
-    resp.can_user_approve = await service.can_approve(db, current_user, order)
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
     resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)
@@ -172,92 +153,6 @@ async def get_order(
     return resp
 
 
-@router.post("/{order_id}/approve", response_model=schemas.OrderResponse)
-async def approve_order(
-    order_id: int,
-    body: schemas.ApprovalRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_approver),
-):
-    """Approve or reject an order, dispatching to the multi-level system when applicable."""
-    order = await service.get_order(db, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="订单不存在")
-
-    # Check permission
-    if not await service.can_approve(db, current_user, order):
-        raise HTTPException(status_code=403, detail="您无权审批该订单")
-
-    # Execute approval (multi-level aware; falls back to legacy for old orders)
-    try:
-        updated = await service.approve_order_at_level(
-            db, order, current_user,
-            action=body.action,
-            target_node_id=body.target_node_id,
-            reject_target=body.reject_target,
-            comment=body.comment,
-        )
-        await db.refresh(updated)
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-
-    return updated
-
-
-@router.get("/{order_id}/level", response_model=schemas.OrderLevelInfo | None)
-async def get_order_level(
-    order_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Return the order's current level info (None for legacy orders without
-    an entry in order_current_levels)."""
-    await _get_order_detail_access(db, order_id, current_user)
-    return await service.get_order_level_info(db, order_id)
-
-
-@router.get("/{order_id}/approval-flow", response_model=schemas.ApprovalFlowResponse)
-async def get_approval_flow(
-    order_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    await _get_order_detail_access(db, order_id, current_user)
-    flow = await service.get_order_approval_flow(db, order_id)
-    if flow is None:
-        raise HTTPException(status_code=404, detail="订单不存在")
-    approver_nodes = set()
-    if current_user.role == "approver":
-        approver_nodes = set(await service._get_user_approver_node_ids(db, current_user.id))
-    for node in flow["nodes"]:
-        can_view = current_user.role in ("admin", "viewer") or node["node_id"] in approver_nodes
-        node["can_view_detail"] = can_view
-        node["detail_denied_reason"] = None if can_view else "无权查看该节点审批明细"
-    return flow
-
-
-@router.get(
-    "/{order_id}/approval-flow/nodes/{node_id}/detail",
-    response_model=schemas.ApprovalFlowNodeDetailResponse,
-)
-async def get_approval_node_detail(
-    order_id: int,
-    node_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Return one approval node's detail after enforcing node-level access."""
-    await _get_order_detail_access(db, order_id, current_user)
-    if current_user.role == "approver":
-        approver_nodes = await service._get_user_approver_node_ids(db, current_user.id)
-        if node_id not in approver_nodes:
-            raise HTTPException(status_code=403, detail="无权查看该节点审批明细")
-    detail = await service.get_order_approval_node_detail(db, order_id, node_id)
-    if detail is None:
-        raise HTTPException(status_code=404, detail="审批节点不存在")
-    return detail
-
-
 @router.get(
     "/{order_id}/history",
     response_model=list[schemas.OrderHistoryResponse],
@@ -271,25 +166,6 @@ async def get_history(
     await _get_order_detail_access(db, order_id, current_user)
     items = await service.get_order_history(db, order_id)
     return [schemas.OrderHistoryResponse.model_validate(h) for h in items]
-
-
-@router.get("/approvals/my", response_model=schemas.ApprovalHistoryResponse)
-async def my_approval_records(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Return current user's legacy and multi-level approval records."""
-    records, total = await service.get_my_approval_history(
-        db, current_user, page=page, page_size=page_size
-    )
-    return schemas.ApprovalHistoryResponse(
-        items=[schemas.ApprovalRecord.model_validate(record) for record in records],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
 
 
 @router.get("/transitions/my", response_model=schemas.TransitionHistoryResponse)
@@ -547,16 +423,3 @@ async def update_project_no(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@router.get("/{order_id}/targets", response_model=list[int])
-async def get_allowed_targets(
-    order_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_approver),
-):
-    """Get valid jump targets for an order at its current node."""
-    order = await service.get_order(db, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="订单不存在")
-    return await service._get_allowed_transitions(db, order.current_node_id)

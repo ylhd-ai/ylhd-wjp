@@ -51,7 +51,7 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             overview = await queries.get_overview(db)
 
             self.assertEqual(3, overview["summary"]["total_orders"])
-            self.assertEqual(1, overview["summary"]["pending_approval"])
+            self.assertEqual(1, overview["summary"]["pending_tasks"])
             self.assertEqual(0, overview["summary"]["paused_orders"])
             self.assertEqual(1, overview["summary"]["today_completed"])
             self.assertEqual(0, overview["summary"]["erp_sync_abnormal"])

@@ -31,8 +31,8 @@ export const stageLabels = {
   erp_order_submitted: '已提交 ERP 订单',
   erp_order_reviewed: 'ERP 订单已审核通过',
   pmc_calculation_complete: 'PMC 运算完成',
-  plan_order_approved: '审批下推计划订单完成',
-  supply_orders_released: '采购/委外/自制单下发',
+  plan_order_approved: '计划订单下推完成',
+  supply_orders_released: '采购/委外/自制单物料详情',
   material_kitting_confirmed: '物料齐套确认',
   pmc_production_plan_released: 'PMC 生产计划已下发',
   material_picking: '物料领料',
@@ -50,7 +50,7 @@ export const stageLabels = {
 }
 
 export const filterTypeMap = {
-  pending_approval: { label: '当前待处理' },
+  pending_tasks: { label: '当前待处理' },
   today_new:       { label: '今日新增' },
   in_progress:     { label: '进行中' },
   paused:          { label: '已暂停' },

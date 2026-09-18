@@ -6,10 +6,12 @@ import layoutSource from '../components/Layout.vue?raw'
 import workflowConfigSource from '../pages/WorkflowConfigPage.vue?raw'
 import userManagementSource from '../pages/UserManagementPage.vue?raw'
 import dashboardSource from '../pages/DashboardPage.vue?raw'
+import ordersApiSource from '../api/orders.js?raw'
+import constantsSource from '../utils/constants.js?raw'
 
 describe('continuous-flow order detail', () => {
   it('does not expose approval navigation or routes', () => {
-    const keys = buildMenuOptions({ role: 'approver', canCreateOrders: false }).map(item => item.key)
+    const keys = buildMenuOptions({ role: 'viewer', canCreateOrders: false }).map(item => item.key)
     expect(keys).not.toContain('/approval')
     expect(keys).not.toContain('/approval-history')
     expect(keys).toContain('/transition-history')
@@ -29,6 +31,15 @@ describe('continuous-flow order detail', () => {
     expect(dashboardSource).not.toContain("${item.inquiry_no || '订单'} ${item.event_label || '状态更新'}")
   })
 
+  it('does not retain approval API wrappers, approval role values, or pending-approval contract names', () => {
+    expect(ordersApiSource).not.toContain('myWorkflowTasks')
+    expect(ordersApiSource).not.toContain('getAllowedTargets')
+    expect(userManagementSource).not.toContain("value: 'approver'")
+    expect(dashboardSource).not.toContain('pending_approval')
+    expect(constantsSource).not.toContain('pending_approval')
+    expect(dashboardSource).toContain('pending_tasks')
+    expect(constantsSource).toContain('pending_tasks')
+  })
   it('uses the approved dark shell for the production application', () => {
     expect(layoutSource).toContain('app-sider-dark')
     expect(layoutSource).toContain('订单协同中心')

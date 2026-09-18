@@ -61,11 +61,6 @@ class StageDefinition:
     allow_skip: bool = False
     project_no_required: bool = False
 
-    @property
-    def is_approval(self) -> bool:
-        """Kept for legacy callers; new order flow contains no approval stages."""
-        return False
-
 
 STAGES = (
     StageDefinition(INQUIRY_START, "询案发起", 1, BOM_SUPPLEMENT, allows_material_files=True),
@@ -82,8 +77,8 @@ STAGES = (
     StageDefinition(ERP_ORDER_SUBMITTED, "已提交 ERP 订单", 3, ERP_ORDER_REVIEWED),
     StageDefinition(ERP_ORDER_REVIEWED, "ERP 订单已审核通过", 3, PMC_CALCULATION_COMPLETE, status_source="erp_placeholder"),
     StageDefinition(PMC_CALCULATION_COMPLETE, "PMC 运算完成", 3, PLAN_ORDER_APPROVED, status_source="erp_placeholder", allow_skip=True),
-    StageDefinition(PLAN_ORDER_APPROVED, "审批下推计划订单完成", 3, SUPPLY_ORDERS_RELEASED),
-    StageDefinition(SUPPLY_ORDERS_RELEASED, "采购/委外/自制单下发", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp_placeholder"),
+    StageDefinition(PLAN_ORDER_APPROVED, "计划订单下推完成", 3, SUPPLY_ORDERS_RELEASED),
+    StageDefinition(SUPPLY_ORDERS_RELEASED, "采购/委外/自制单物料详情", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp_placeholder"),
     StageDefinition(MATERIAL_KITTING_CONFIRMED, "物料齐套确认", 3, PMC_PRODUCTION_PLAN_RELEASED),
     StageDefinition(PMC_PRODUCTION_PLAN_RELEASED, "PMC 生产计划已下发", 3, MATERIAL_PICKING),
     StageDefinition(MATERIAL_PICKING, "物料领料", 4, PRODUCT_MANUFACTURING),

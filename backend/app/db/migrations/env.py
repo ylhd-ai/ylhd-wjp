@@ -9,14 +9,14 @@ from alembic import context
 from app.db.session import Base
 from app.auth.models import User, NodeTransition
 from app.orders.models import (
-    Order, OrderHistory, Approval, NotificationOutbox,
+    Order, OrderHistory, NotificationOutbox,
     InquiryEditorSession, InquiryFile, InquiryFileVersion, InquiryFileEvent, OrderArchive,
 )
 from app.erp.models import (
     ErpOrderBinding, ErpOrderSnapshot, ErpPlanOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun,
 )
 from app.workflow.level_models import (
-    NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,
+    OrderStageAssignee, OrderStageConfig,
 )
 from app.workflow.config_models import (
     WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog,

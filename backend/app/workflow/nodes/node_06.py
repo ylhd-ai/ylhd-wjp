@@ -6,5 +6,5 @@ async def node_06_final_payment(state: OrderState) -> OrderState:
     """Calculate final payment, close order."""
     state["current_node"] = 6
     state["status"] = "pending"
-    state["agent_output"] = "[尾款结清] auto-processing complete, awaiting human approval"
+    state["agent_output"] = "[尾款结清] auto-processing complete, awaiting responsible handler"
     return state

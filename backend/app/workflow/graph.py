@@ -1,8 +1,7 @@
 """LangGraph workflow builder with 6 nodes and conditional routing.
 
 The conditional routing (add_conditional_edges) is applied at the application
-layer in orders/service.py via the approve_order function, which sets
-target_node on the state before invoking the graph.
+layer in orders/service.py via configured stage transitions.
 """
 from langgraph.graph import StateGraph, END
 from app.workflow.state import OrderState
@@ -28,7 +27,7 @@ def build_workflow() -> StateGraph:
     """Build and compile the 6-node order processing workflow.
 
     Uses simple add_edge for verification. Conditional routing
-    (approver choosing target node) is handled at the API layer.
+    (the responsible handler selecting a target stage) is handled at the API layer.
     """
     workflow = StateGraph(OrderState)
 

@@ -17,7 +17,7 @@ describe('frontend regression fixes', () => {
     const route = { meta: { role: 'admin' } }
 
     expect(canAccessRoute(route, { role: 'viewer' })).toBe(false)
-    expect(canAccessRoute(route, { role: 'approver' })).toBe(false)
+    expect(canAccessRoute(route, { role: 'unknown' })).toBe(false)
     expect(canAccessRoute(route, { role: 'admin' })).toBe(true)
   })
 

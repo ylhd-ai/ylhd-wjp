@@ -8,60 +8,6 @@ import json
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from app.orders.models import NotificationOutbox, Order
-from app.notifications import templates
-
-
-async def enqueue_approval_notice(
-    db: AsyncSession, order: Order, approver_userids: list[str]
-) -> None:
-    """Insert outbox records to notify approvers of a pending order.
-
-    Called inside the same transaction as order state update.
-    """
-    notice = templates.approval_notice(
-        inquiry_no=order.inquiry_no,
-        order_id=order.id,
-        node_id=order.current_node_id,
-        customer=order.customer_name,
-        amount=order.amount,
-        wait_minutes=0,
-    )
-    content = json.dumps(notice, ensure_ascii=False)
-    touser = "|".join(approver_userids)
-
-    record = NotificationOutbox(
-        order_id=order.id,
-        touser=touser,
-        msg_type="textcard",
-        content=content,
-        status="pending",
-    )
-    db.add(record)
-
-
-async def enqueue_timeout_reminder(
-    db: AsyncSession, order: Order, approver_userids: list[str],
-    wait_minutes: int, reminder_count: int,
-) -> None:
-    """Insert outbox records for a timeout reminder."""
-    notice = templates.timeout_reminder(
-        inquiry_no=order.inquiry_no,
-        order_id=order.id,
-        node_id=order.current_node_id,
-        wait_minutes=wait_minutes,
-        reminder_count=reminder_count,
-    )
-    content = json.dumps(notice, ensure_ascii=False)
-    touser = "|".join(approver_userids)
-
-    record = NotificationOutbox(
-        order_id=order.id,
-        touser=touser,
-        msg_type="textcard",
-        content=content,
-        status="pending",
-    )
-    db.add(record)
 
 
 async def enqueue_stage_sla_reminder(
@@ -138,7 +84,7 @@ async def mark_failed(db: AsyncSession, record_id: int) -> None:
 
 
 async def clear_pending(db: AsyncSession, order_id: int) -> None:
-    """Delete all pending outbox records for an order (on approval)."""
+    """Delete all pending outbox records for an order after it is handled."""
     from sqlalchemy import delete
     await db.execute(
         delete(NotificationOutbox).where(

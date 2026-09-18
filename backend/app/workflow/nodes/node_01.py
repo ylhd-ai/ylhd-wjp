@@ -6,5 +6,5 @@ async def node_01_order_input(state: OrderState) -> OrderState:
     """Validate order data, generate order number, prepare for review."""
     state["current_node"] = 1
     state["status"] = "pending"
-    state["agent_output"] = "[订单初审] auto-processing complete, awaiting human approval"
+    state["agent_output"] = "[订单初审] auto-processing complete, awaiting responsible handler"
     return state

@@ -85,7 +85,7 @@ const loading = ref(false)
 const errorMessage = ref('')
 const summary = ref({
   in_progress: 0,
-  pending_approval: 0,
+  pending_tasks: 0,
   paused_orders: 0,
   erp_sync_abnormal: 0,
   today_completed: 0,
@@ -104,7 +104,7 @@ const phaseDefinitions = [
 
 const summaryCards = computed(() => [
   { key: 'in_progress', label: '进行中订单', value: summary.value.in_progress || 0, helper: '当前运行中', tone: 'green', filterKey: 'in_progress' },
-  { key: 'pending_approval', label: '当前待处理', value: summary.value.pending_approval || 0, helper: '等待节点处理', tone: 'blue', filterKey: 'pending_approval' },
+  { key: 'pending_tasks', label: '当前待处理', value: summary.value.pending_tasks || 0, helper: '等待节点处理', tone: 'blue', filterKey: 'pending_tasks' },
   { key: 'pmc', label: 'PMC 阶段', value: countForNode(3), helper: '按阶段汇总', tone: 'purple', filterKey: 'node:3' },
   { key: 'paused_orders', label: '已暂停订单', value: summary.value.paused_orders || 0, helper: '等待恢复处理', tone: 'orange', filterKey: 'paused' },
   { key: 'erp_sync_abnormal', label: 'ERP 同步异常', value: summary.value.erp_sync_abnormal || 0, helper: '当前未接入真实 ERP', tone: 'red', filterKey: 'abnormal' },
@@ -131,9 +131,6 @@ const activityRows = computed(() => recentActivity.value.slice(0, 4).map(item =>
 
 function normalizeActivityLabel(label) {
   return String(label || '状态更新')
-    .replaceAll('节点审批通过', '节点完成')
-    .replaceAll('审批通过', '节点完成')
-    .replaceAll('审批', '处理')
 }
 
 function countForNode(nodeId) {

@@ -78,7 +78,7 @@ const store = useUserStore()
 const { doLogout } = useAuth()
 
 const activeKey = computed(() => route.path)
-const roleLabel = computed(() => ({ admin: '管理员', approver: '业务处理人', viewer: '观察者' }[store.role] || store.role))
+const roleLabel = computed(() => ({ admin: '管理员', viewer: '业务处理人' }[store.role] || store.role))
 const menuOptions = computed(() => buildMenuOptions(store))
 
 function handleMenu(key) { router.push(key) }

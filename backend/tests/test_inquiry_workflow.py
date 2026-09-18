@@ -28,7 +28,7 @@ from app.workflow.inquiry_stages import (
     STAGES,
     get_previous_material_stage,
 )
-from app.workflow.level_models import LevelApprover, NodeApprovalLevel, OrderCurrentLevel, OrderStageAssignee
+
 
 
 class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
@@ -83,9 +83,9 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_bom_supplement_flows_through_finance_reference_price_before_customer_price(self):
         async with self.sessions() as db:
-            creator = User(wecom_userid="price-creator", display_name="Creator", password_hash="", role="approver")
-            bom_user = User(wecom_userid="price-bom", display_name="BOM", password_hash="", role="approver")
-            finance_user = User(wecom_userid="price-finance", display_name="Finance", password_hash="", role="approver")
+            creator = User(wecom_userid="price-creator", display_name="Creator", password_hash="", role="viewer")
+            bom_user = User(wecom_userid="price-bom", display_name="BOM", password_hash="", role="viewer")
+            finance_user = User(wecom_userid="price-finance", display_name="Finance", password_hash="", role="viewer")
             db.add_all([creator, bom_user, finance_user])
             await db.flush()
             order = Order(order_no="PRICE-STAGE-001", inquiry_no="XJ-PRICE-001", customer_name="Price Customer", current_node_id=1, current_stage_code=BOM_SUPPLEMENT, status="pending", created_by=creator.id)
@@ -100,9 +100,9 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(FINAL_PRICE_CONFIRM, updated.current_stage_code)
     async def _seed(self):
         async with self.sessions() as db:
-            uploader = User(wecom_userid="uploader", display_name="上传人", password_hash="", role="approver")
-            assignee = User(wecom_userid="assignee", display_name="处理人", password_hash="", role="approver")
-            outsider = User(wecom_userid="outsider", display_name="其他人", password_hash="", role="approver")
+            uploader = User(wecom_userid="uploader", display_name="上传人", password_hash="", role="viewer")
+            assignee = User(wecom_userid="assignee", display_name="处理人", password_hash="", role="viewer")
+            outsider = User(wecom_userid="outsider", display_name="其他人", password_hash="", role="viewer")
             db.add_all([uploader, assignee, outsider])
             await db.flush()
             order = Order(
@@ -116,8 +116,6 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             )
             db.add(order)
             await db.flush()
-            # OrderStageAssignee drives "my tasks"; the rule assignee drives authorization.
-            db.add(OrderStageAssignee(stage_code=PROJECT_FORM_SUPPLEMENT, user_id=assignee.id))
             await self._assign_stage(db, PROJECT_FORM_SUPPLEMENT, assignee.id)
             attachment = InquiryFile(
                 order_id=order.id,
@@ -221,76 +219,10 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             outsider_tasks = await service.get_my_tasks(db, outsider)
 
             self.assertEqual(1, len(tasks))
-            self.assertEqual("material", tasks[0]["task_type"])
+            self.assertEqual("stage", tasks[0]["task_type"])
             self.assertEqual(order_id, tasks[0]["order_id"])
             self.assertEqual(PROJECT_FORM_SUPPLEMENT, tasks[0]["stage_code"])
             self.assertEqual([], outsider_tasks)
-
-    async def test_material_stage_cannot_be_approved_even_with_a_stale_approval_level(self):
-        order_id, _, _, outsider_id, _ = await self._seed()
-        async with self.sessions() as db:
-            order = await db.get(Order, order_id)
-            outsider = await db.get(User, outsider_id)
-            level = NodeApprovalLevel(
-                node_id=2,
-                level_order=1,
-                version=1,
-                name="ERP review",
-                approval_mode="sequential",
-                required_count=1,
-                is_active=1,
-            )
-            db.add(level)
-            await db.flush()
-            db.add_all([
-                LevelApprover(level_id=level.id, user_id=outsider.id, version=1),
-                OrderCurrentLevel(
-                    order_id=order.id,
-                    node_id=2,
-                    current_level_id=level.id,
-                    level_version=1,
-                    level_status="in_progress",
-                    approved_count=0,
-                ),
-            ])
-            await db.flush()
-
-            self.assertFalse(await service.can_approve(db, outsider, order))
-            self.assertEqual([], await service.get_my_tasks(db, outsider))
-            with self.assertRaisesRegex(ValueError, "资料节点"):
-                await service.approve_order_at_level(db, order, outsider, action="approve")
-
-    async def test_cleanup_removes_stale_approval_level_from_material_stage(self):
-        order_id, _, _, outsider_id, _ = await self._seed()
-        async with self.sessions() as db:
-            order = await db.get(Order, order_id)
-            outsider = await db.get(User, outsider_id)
-            level = NodeApprovalLevel(
-                node_id=2,
-                level_order=1,
-                version=1,
-                name="ERP review",
-                approval_mode="sequential",
-                required_count=1,
-                is_active=1,
-            )
-            db.add(level)
-            await db.flush()
-            db.add_all([
-                LevelApprover(level_id=level.id, user_id=outsider.id, version=1),
-                OrderCurrentLevel(
-                    order_id=order.id,
-                    node_id=2,
-                    current_level_id=level.id,
-                    level_version=1,
-                    level_status="in_progress",
-                    approved_count=0,
-                ),
-            ])
-            await db.flush()
-
-            self.assertEqual(1, await service.clear_stale_inquiry_material_approval_levels(db))
-            self.assertIsNone(await db.get(OrderCurrentLevel, order.id))
 
     async def test_material_stage_cannot_flow_while_an_online_editor_is_open(self):
         order_id, _, assignee_id, _, attachment_id = await self._seed()
@@ -321,25 +253,9 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
     async def test_inquiry_creation_requires_number_customer_and_attachment(self):
         async with self.sessions() as db:
             creator = User(
-                wecom_userid="creator", display_name="发起人", password_hash="", role="approver", can_create_orders=True
+                wecom_userid="creator", display_name="发起人", password_hash="", role="viewer", can_create_orders=True
             )
-            approver = User(
-                wecom_userid="inquiry-approver", display_name="Inquiry Approver", password_hash="", role="approver"
-            )
-            db.add_all([creator, approver])
-            await db.flush()
-            level = NodeApprovalLevel(
-                node_id=1,
-                level_order=1,
-                version=1,
-                name="Customer order review",
-                approval_mode="sequential",
-                required_count=1,
-                is_active=1,
-            )
-            db.add(level)
-            await db.flush()
-            db.add(LevelApprover(level_id=level.id, user_id=approver.id, version=1))
+            db.add(creator)
             await db.flush()
             upload = UploadFile(filename="报价单.xlsx", file=BytesIO(b"xlsx-content"))
             with TemporaryDirectory() as temp_dir, patch(
@@ -361,7 +277,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
                 wecom_userid="self-review-inquiry",
                 display_name="Self Review Inquiry",
                 password_hash="",
-                role="approver",
+                role="viewer",
                 can_create_orders=True,
             )
             db.add(creator)

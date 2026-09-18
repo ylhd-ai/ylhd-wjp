@@ -39,10 +39,6 @@ class OrderResponse(BaseModel):
     created_by: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    approval_node_id: Optional[int] = None
-    approval_action: Optional[str] = None
-    approval_at: Optional[datetime] = None
-    can_user_approve: bool = False
     can_edit_files: bool = False
     can_complete_stage: bool = False
     can_reject_stage: bool = False
@@ -74,17 +70,6 @@ class EntryHistoryResponse(BaseModel):
     page: int
     page_size: int
 
-class ApprovalRequest(BaseModel):
-    """Request body for approving/rejecting an order."""
-    action: str = Field(..., pattern="^(approve|reject)$")   # approve / reject
-    target_node_id: Optional[int] = Field(default=None, ge=0, le=6)
-    comment: Optional[str] = None
-    reject_target: Optional[str] = Field(
-        default=None,
-        description="current_node_start | prev_level | prev_node (only for reject)"
-    )
-
-
 class MaterialRejectRequest(BaseModel):
     comment: str = Field(..., min_length=1, max_length=2000)
 
@@ -102,51 +87,6 @@ class StageRejectRequest(BaseModel):
 class OrderLifecycleRequest(BaseModel):
     action: str = Field(..., pattern="^(pause|resume|terminate|restore)$")
     comment: Optional[str] = Field(default=None, max_length=2000)
-
-
-class OrderLevelInfo(BaseModel):
-    """Current level info for an order (None for legacy orders)."""
-    order_id: int
-    node_id: int
-    level_id: int
-    level_version: int = 1
-    level_order: int
-    level_name: str
-    approval_mode: str
-    required_count: int
-    approved_count: int
-    level_status: str
-    reject_target: Optional[str] = None
-
-    model_config = {"from_attributes": True}
-
-
-class ApprovalRecord(BaseModel):
-    """Single approval record with order summary."""
-    id: int
-    order_id: int
-    project_no: Optional[str] = None
-    inquiry_no: Optional[str] = None
-    customer_name: str
-    amount: float
-    node_id: int
-    node_name: Optional[str] = None
-    level_order: Optional[int] = None
-    level_name: Optional[str] = None
-    approver_name: Optional[str] = None
-    action: str
-    comment: Optional[str] = None
-    created_at: Optional[datetime] = None
-
-    model_config = {"from_attributes": True}
-
-
-class ApprovalHistoryResponse(BaseModel):
-    """Paginated approval history."""
-    items: list[ApprovalRecord]
-    total: int
-    page: int
-    page_size: int
 
 
 class TransitionRecord(BaseModel):
@@ -171,7 +111,7 @@ class TransitionHistoryResponse(BaseModel):
 
 
 class WorkflowTaskResponse(BaseModel):
-    """A task that needs either approval or material handling."""
+    """A task that requires current-stage handling."""
     id: str
     task_type: str
     order_id: int
@@ -202,58 +142,3 @@ class OrderHistoryResponse(BaseModel):
     created_at: Optional[datetime]
 
     model_config = {"from_attributes": True}
-class ApprovalFlowApprover(BaseModel):
-    id: int
-    name: str
-
-
-class ApprovalFlowRecord(BaseModel):
-    id: int
-    user_id: int
-    user_name: str
-    action: str
-    comment: Optional[str] = None
-    created_at: Optional[datetime] = None
-
-
-class ApprovalFlowLevel(BaseModel):
-    id: int
-    level_order: int
-    name: str
-    approval_mode: str
-    required_count: int
-    approved_count: int
-    status: str
-    approvers: list[ApprovalFlowApprover]
-    records: list[ApprovalFlowRecord]
-
-
-class ApprovalFlowNode(BaseModel):
-    node_id: int
-    name: str
-    status: str
-    version: Optional[int] = None
-    can_view_detail: bool = False
-    detail_denied_reason: Optional[str] = None
-
-
-class ApprovalFlowNodeDetailResponse(BaseModel):
-    order_id: int
-    node_id: int
-    name: str
-    status: str
-    version: Optional[int] = None
-    levels: list[ApprovalFlowLevel]
-    rounds: list["ApprovalFlowRound"]
-
-
-class ApprovalFlowRound(BaseModel):
-    round_number: int
-    started_at: Optional[datetime] = None
-    levels: list[ApprovalFlowLevel]
-
-
-class ApprovalFlowResponse(BaseModel):
-    order_id: int
-    status: str
-    nodes: list[ApprovalFlowNode]
