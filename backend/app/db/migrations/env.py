@@ -1,4 +1,4 @@
-﻿"""Alembic migration environment (async)."""
+"""Alembic migration environment (async)."""
 import asyncio
 from logging.config import fileConfig
 from sqlalchemy import pool
@@ -11,6 +11,9 @@ from app.auth.models import User, NodeTransition
 from app.orders.models import (
     Order, OrderHistory, Approval, NotificationOutbox,
     InquiryEditorSession, InquiryFile, InquiryFileVersion, InquiryFileEvent, OrderArchive,
+)
+from app.erp.models import (
+    ErpOrderBinding, ErpOrderSnapshot, ErpPlanOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun,
 )
 from app.workflow.level_models import (
     NodeApprovalLevel, LevelApprover, OrderCurrentLevel, LevelApprovalRecord, OrderStageAssignee,

@@ -39,6 +39,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: damo-jwt-secret-prod
       DEBUG: "false"
+      KINGDEE_BASE_URL: "${KINGDEE_BASE_URL:-}"
+      KINGDEE_ACCT_ID: "${KINGDEE_ACCT_ID:-}"
+      KINGDEE_USERNAME: "${KINGDEE_USERNAME:-}"
+      KINGDEE_PASSWORD: "${KINGDEE_PASSWORD:-}"
       # Set DEV=1 to enable uvicorn --reload with host source mounted
       DEV: "${DEV:-0}"
       APP_BASE_URL: http://10.0.0.176

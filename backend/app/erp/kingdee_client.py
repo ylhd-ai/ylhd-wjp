@@ -1,0 +1,598 @@
+"""Asynchronous read-only client for Kingdee K3Cloud bill queries."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections.abc import Mapping, Sequence
+from typing import Protocol
+
+import httpx
+
+from app.erp.contracts import PlanOrderRecord, SalesOrderCandidate, SupplyDocumentRecord
+
+
+LOGIN_PATH = "/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"
+QUERY_PATH = "/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"
+
+SALES_ORDER_FORM_ID = "SAL_SaleOrder"
+PLAN_ORDER_FORM_ID = "PLN_PLANORDER"
+PURCHASE_REQUISITION_FORM_ID = "PUR_Requisition"
+PURCHASE_ORDER_FORM_ID = "PUR_PurchaseOrder"
+OUTSOURCE_ORDER_FORM_ID = "SUB_SUBREQORDER"
+PRODUCTION_ORDER_FORM_ID = "PRD_MO"
+
+SALES_ORDER_FIELDS = (
+    "FID",
+    "FSaleOrderEntry_FEntryID",
+    "FBillNo",
+    "FSaleDeptId.FName",
+    "FSalerId.FName",
+    "FDate",
+    "FCustId.FNumber",
+    "FCustId.FGroup",
+    "F_ZSNA_xmbh",
+    "FMaterialId.FSpecification",
+    "FMaterialId.FName",
+    "FMaterialId.FNumber",
+    "FQty",
+    "FStockOutQty",
+    "FRemainOutQty",
+    "FDeliveryDate",
+    "FISMRP",
+    "FDocumentStatus",
+)
+PLAN_ORDER_FIELDS = (
+    "FID",
+    "FBillNo",
+    "FSaleOrderEntryId",
+    "FSaleOrderNo",
+    "F_ZSNA_xmbh",
+    "FMaterialId.FNumber",
+    "FQty",
+    "FDataSource",
+    "FDocumentStatus",
+)
+PURCHASE_REQUISITION_FIELDS = (
+    "FID",
+    "FBillNo",
+    "FCreateDate",
+    "FDocumentStatus",
+    "FApplicantId.FName",
+    "FMaterialId.FNumber",
+    "FMaterialId.FName",
+    "F_UNW_xqdh",
+    "FReqQty",
+    "FArrivalDate",
+)
+# The purchase-order creator field must be verified against the target tenant
+# before it is queried or used as a reminder recipient.
+PURCHASE_ORDER_FIELDS = (
+    "FID",
+    "FBillNo",
+    "FCreateDate",
+    "FDocumentStatus",
+    "FMaterialId.FNumber",
+    "FMaterialId.FName",
+    "FQty",
+    "FDeliveryDate",
+    "FStockInQty",
+)
+OUTSOURCE_ORDER_FIELDS = (
+    "FID",
+    "FBillNo",
+    "FCreateDate",
+    "FDocumentStatus",
+    "FMaterialId.FNumber",
+    "FMaterialId.FName",
+    "FQty",
+    "FReceiveQty",
+    "FDeliveryDate",
+)
+PRODUCTION_ORDER_FIELDS = (
+    "FID",
+    "FBillNo",
+    "FCreateDate",
+    "FDocumentStatus",
+    "FMaterialId.FNumber",
+    "FMaterialId.FName",
+    "FQty",
+    "FStockInQuaQty",
+    "FPlanFinishDate",
+)
+
+
+class KingdeeSettings(Protocol):
+    kingdee_base_url: str
+    kingdee_acct_id: str
+    kingdee_username: str
+    kingdee_password: str
+    kingdee_lcid: int
+    kingdee_timeout_seconds: int
+    kingdee_page_size: int
+    kingdee_max_retries: int
+    kingdee_purchase_order_creator_field: str
+
+
+class KingdeeApiError(RuntimeError):
+    """Raised when Kingdee login, transport, or business validation fails."""
+
+
+class KingdeeClient:
+    """Read-only K3Cloud client using one cookie-preserving async session."""
+
+    def __init__(
+        self,
+        settings: KingdeeSettings,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._settings = settings
+        self._base_url = str(settings.kingdee_base_url).rstrip("/")
+        self._http = httpx.AsyncClient(
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            timeout=float(settings.kingdee_timeout_seconds),
+            transport=transport,
+        )
+        self._logged_in = False
+        self._login_lock = asyncio.Lock()
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def query_all(
+        self,
+        form_id: str,
+        field_keys: tuple[str, ...],
+        filter_string: str,
+        order_string: str = "",
+    ) -> list[dict[str, object]]:
+        """Query all pages and map every returned row to its requested fields."""
+
+        if not form_id:
+            raise ValueError("form_id must not be empty")
+        if not field_keys:
+            raise ValueError("field_keys must not be empty")
+
+        await self._ensure_login()
+        page_size = max(int(self._settings.kingdee_page_size), 1)
+        start_row = 0
+        result: list[dict[str, object]] = []
+
+        while True:
+            payload = {
+                "data": {
+                    "FormId": form_id,
+                    "FieldKeys": ",".join(field_keys),
+                    "FilterString": filter_string,
+                    "OrderString": order_string,
+                    "TopRowCount": 0,
+                    "StartRow": start_row,
+                    "Limit": page_size,
+                }
+            }
+            response = await self._post(QUERY_PATH, payload)
+            rows = _query_rows(response)
+            if not rows:
+                break
+            for row in rows:
+                if len(row) != len(field_keys):
+                    raise KingdeeApiError(
+                        f"金蝶查询返回字段数量不匹配：期望 {len(field_keys)}，实际 {len(row)}"
+                    )
+                result.append(dict(zip(field_keys, row, strict=True)))
+            start_row += page_size
+
+        return result
+
+    async def find_sales_order_candidates(
+        self,
+        project_no: str,
+    ) -> list[SalesOrderCandidate]:
+        project_no = project_no.strip()
+        if not project_no:
+            return []
+        rows = await self.query_all(
+            SALES_ORDER_FORM_ID,
+            SALES_ORDER_FIELDS,
+            f"F_ZSNA_xmbh={_quote(project_no)}",
+            "FID ASC",
+        )
+        return [_sales_order_candidate(row) for row in rows]
+
+    async def get_sales_order(
+        self,
+        fid: str,
+        entry_id: str,
+    ) -> SalesOrderCandidate | None:
+        if not fid.strip() or not entry_id.strip():
+            return None
+        rows = await self.query_all(
+            SALES_ORDER_FORM_ID,
+            SALES_ORDER_FIELDS,
+            (
+                f"FID={_number_or_quote(fid)} and "
+                f"FSaleOrderEntry_FEntryID={_number_or_quote(entry_id)}"
+            ),
+            "FID ASC",
+        )
+        return _sales_order_candidate(rows[0]) if rows else None
+
+    async def find_plan_orders(
+        self,
+        sales_entry_id: str,
+        project_no: str,
+        material_code: str,
+    ) -> list[PlanOrderRecord]:
+        if sales_entry_id.strip():
+            rows = await self.query_all(
+                PLAN_ORDER_FORM_ID,
+                PLAN_ORDER_FIELDS,
+                f"FSaleOrderEntryId={_number_or_quote(sales_entry_id)}",
+                "FID ASC",
+            )
+            if rows:
+                return [_plan_order(row, "sales_entry") for row in rows]
+
+        if not project_no.strip() or not material_code.strip():
+            return []
+        rows = await self.query_all(
+            PLAN_ORDER_FORM_ID,
+            PLAN_ORDER_FIELDS,
+            (
+                f"F_ZSNA_xmbh={_quote(project_no.strip())} and "
+                f"FMaterialId.FNumber={_quote(material_code.strip())}"
+            ),
+            "FID ASC",
+        )
+        return [_plan_order(row, "project_material_fallback") for row in rows]
+
+    async def find_supply_documents(
+        self,
+        plan_orders: list[PlanOrderRecord],
+    ) -> list[SupplyDocumentRecord]:
+        if not plan_orders:
+            return []
+
+        requisitions = await self._query_supply_form(
+            PURCHASE_REQUISITION_FORM_ID,
+            PURCHASE_REQUISITION_FIELDS,
+            "F_UNW_xqdh",
+            plan_orders,
+        )
+        purchase_order_creator_field = _configured_field_name(
+            getattr(self._settings, "kingdee_purchase_order_creator_field", "")
+        )
+        purchase_order_fields = (
+            (*PURCHASE_ORDER_FIELDS, purchase_order_creator_field)
+            if purchase_order_creator_field
+            else PURCHASE_ORDER_FIELDS
+        )
+        purchase_orders = await self._query_supply_form(
+            PURCHASE_ORDER_FORM_ID,
+            purchase_order_fields,
+            "F_UNW_xqdh",
+            plan_orders,
+        )
+        outsource_orders = await self._query_supply_form(
+            OUTSOURCE_ORDER_FORM_ID,
+            OUTSOURCE_ORDER_FIELDS,
+            "F_UNW_xmbh",
+            plan_orders,
+        )
+        production_orders = await self._query_supply_form(
+            PRODUCTION_ORDER_FORM_ID,
+            PRODUCTION_ORDER_FIELDS,
+            "F_UNW_xmbh",
+            plan_orders,
+        )
+
+        return [
+            *(_supply_requisition(row) for row in requisitions),
+            *(_supply_purchase_order(row, purchase_order_creator_field) for row in purchase_orders),
+            *(_supply_execution(row, "outsource_order") for row in outsource_orders),
+            *(_supply_execution(row, "production_order") for row in production_orders),
+        ]
+
+    async def _query_supply_form(
+        self,
+        form_id: str,
+        fields: tuple[str, ...],
+        project_field: str,
+        plan_orders: list[PlanOrderRecord],
+    ) -> list[dict[str, object]]:
+        clauses = {
+            (
+                f"({project_field}={_quote(item.project_no)} and "
+                f"FMaterialId.FNumber={_quote(item.material_code)})"
+            )
+            for item in plan_orders
+            if item.project_no and item.material_code
+        }
+        if not clauses:
+            return []
+        return await self.query_all(
+            form_id,
+            fields,
+            " or ".join(sorted(clauses)),
+            "FID ASC",
+        )
+
+    async def _ensure_login(self) -> None:
+        if self._logged_in:
+            return
+        async with self._login_lock:
+            if self._logged_in:
+                return
+            missing = [
+                name
+                for name, value in (
+                    ("KINGDEE_BASE_URL", self._base_url),
+                    ("KINGDEE_ACCT_ID", self._settings.kingdee_acct_id),
+                    ("KINGDEE_USERNAME", self._settings.kingdee_username),
+                    ("KINGDEE_PASSWORD", self._settings.kingdee_password),
+                )
+                if not str(value).strip()
+            ]
+            if missing:
+                raise KingdeeApiError(f"金蝶连接配置不完整：缺少 {', '.join(missing)}")
+            response = await self._post(
+                LOGIN_PATH,
+                {
+                    "acctid": self._settings.kingdee_acct_id,
+                    "username": self._settings.kingdee_username,
+                    "password": self._settings.kingdee_password,
+                    "lcid": int(self._settings.kingdee_lcid),
+                },
+            )
+            status = _response_status(response)
+            if (
+                str(_nested_value(response, "LoginResultType")) != "1"
+                or (status is not None and not bool(status.get("IsSuccess", False)))
+            ):
+                raise KingdeeApiError(_error_message(response) or "金蝶登录失败")
+            self._logged_in = True
+
+    async def _post(self, path: str, payload: Mapping[str, object]) -> object:
+        attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
+        last_error: Exception | None = None
+        url = f"{self._base_url}{path}"
+        for attempt in range(attempts):
+            try:
+                response = await self._http.post(url, json=payload)
+                response.raise_for_status()
+                return response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                last_error = exc
+                if attempt + 1 == attempts:
+                    break
+        raise KingdeeApiError(f"金蝶接口请求失败：{last_error}") from last_error
+
+
+def _query_rows(payload: object) -> list[list[object]]:
+    status = _response_status(payload)
+    if status is not None and not bool(status.get("IsSuccess", False)):
+        raise KingdeeApiError(_error_message(payload) or "金蝶查询失败")
+
+    rows: object
+    if isinstance(payload, list):
+        rows = payload
+    elif isinstance(payload, Mapping):
+        rows = payload.get("Result")
+        if isinstance(rows, Mapping):
+            nested_status = _response_status(rows)
+            if nested_status is not None and not bool(nested_status.get("IsSuccess", False)):
+                raise KingdeeApiError(_error_message(rows) or "金蝶查询失败")
+            rows = rows.get("Result")
+    else:
+        rows = None
+
+    if not isinstance(rows, list):
+        raise KingdeeApiError("金蝶查询返回格式不正确")
+
+    valid_rows: list[list[object]] = []
+    for row in rows:
+        if not isinstance(row, list):
+            raise KingdeeApiError("Kingdee query row format is invalid")
+        for item in row:
+            item_status = _response_status(item)
+            if item_status is not None and not bool(item_status.get("IsSuccess", False)):
+                raise KingdeeApiError(_error_message(item) or "金蝶查询失败")
+        valid_rows.append(row)
+    return valid_rows
+
+
+def _sales_order_candidate(row: Mapping[str, object]) -> SalesOrderCandidate:
+    return SalesOrderCandidate(
+        fid=_text(row.get("FID")),
+        entry_id=_text(row.get("FSaleOrderEntry_FEntryID")),
+        bill_no=_text(row.get("FBillNo")),
+        business_unit=_text(row.get("FSaleDeptId.FName")),
+        salesperson=_text(row.get("FSalerId.FName")),
+        order_date=_text(row.get("FDate")),
+        customer_code=_text(row.get("FCustId.FNumber")),
+        customer_name=None,
+        customer_grade=_text(row.get("FCustId.FGroup")),
+        project_no=_text(row.get("F_ZSNA_xmbh")),
+        specification=_text(row.get("FMaterialId.FSpecification")),
+        product_name=_text(row.get("FMaterialId.FName")),
+        product_type=None,
+        material_code=_text(row.get("FMaterialId.FNumber")),
+        quantity=_text(row.get("FQty")),
+        shipped_quantity=_text(row.get("FStockOutQty")),
+        remaining_quantity=_text(row.get("FRemainOutQty")),
+        delivery_date=_text(row.get("FDeliveryDate")),
+        mrp_status=_text(row.get("FISMRP")),
+        document_status=_text(row.get("FDocumentStatus")),
+    )
+
+
+def _plan_order(row: Mapping[str, object], association_method: str) -> PlanOrderRecord:
+    return PlanOrderRecord(
+        fid=_text(row.get("FID")),
+        bill_no=_text(row.get("FBillNo")),
+        sales_entry_id=_text(row.get("FSaleOrderEntryId")),
+        sales_order_no=_text(row.get("FSaleOrderNo")),
+        project_no=_text(row.get("F_ZSNA_xmbh")),
+        material_code=_text(row.get("FMaterialId.FNumber")),
+        quantity=_text(row.get("FQty")),
+        data_source=_text(row.get("FDataSource")),
+        document_status=_text(row.get("FDocumentStatus")),
+        association_method=association_method,
+        association_verified=association_method == "sales_entry",
+    )
+
+
+def _supply_requisition(row: Mapping[str, object]) -> SupplyDocumentRecord:
+    return SupplyDocumentRecord(
+        document_type="purchase_requisition",
+        fid=_text(row.get("FID")),
+        bill_no=_text(row.get("FBillNo")),
+        created_at=_text(row.get("FCreateDate")),
+        document_status=_text(row.get("FDocumentStatus")),
+        creator=_optional_text(row.get("FApplicantId.FName")),
+        creator_field_verified=True,
+        material_code=_text(row.get("FMaterialId.FNumber")),
+        material_name=_text(row.get("FMaterialId.FName")),
+        project_no=_text(row.get("F_UNW_xqdh")),
+        requested_quantity=_optional_text(row.get("FReqQty")),
+        quantity=None,
+        received_quantity=None,
+        expected_date=_optional_text(row.get("FArrivalDate")),
+        association_method="unverified_project_material",
+        association_verified=False,
+        eligible_for_auto_transition=False,
+    )
+
+
+def _supply_purchase_order(
+    row: Mapping[str, object],
+    creator_field: str | None,
+) -> SupplyDocumentRecord:
+    return SupplyDocumentRecord(
+        document_type="purchase_order",
+        fid=_text(row.get("FID")),
+        bill_no=_text(row.get("FBillNo")),
+        created_at=_text(row.get("FCreateDate")),
+        document_status=_text(row.get("FDocumentStatus")),
+        creator=_optional_text(row.get(creator_field)) if creator_field else None,
+        creator_field_verified=creator_field is not None,
+        material_code=_text(row.get("FMaterialId.FNumber")),
+        material_name=_text(row.get("FMaterialId.FName")),
+        project_no="",
+        requested_quantity=None,
+        quantity=_optional_text(row.get("FQty")),
+        received_quantity=_optional_text(row.get("FStockInQty")),
+        expected_date=_optional_text(row.get("FDeliveryDate")),
+        association_method="unverified_project_material",
+        association_verified=False,
+        eligible_for_auto_transition=False,
+    )
+
+
+def _supply_execution(
+    row: Mapping[str, object],
+    document_type: str,
+) -> SupplyDocumentRecord:
+    project_field = "F_UNW_xmbh"
+    received_field = (
+        "FReceiveQty" if document_type == "outsource_order" else "FStockInQuaQty"
+    )
+    expected_field = (
+        "FDeliveryDate" if document_type == "outsource_order" else "FPlanFinishDate"
+    )
+    return SupplyDocumentRecord(
+        document_type=document_type,
+        fid=_text(row.get("FID")),
+        bill_no=_text(row.get("FBillNo")),
+        created_at=_text(row.get("FCreateDate")),
+        document_status=_text(row.get("FDocumentStatus")),
+        creator=None,
+        creator_field_verified=False,
+        material_code=_text(row.get("FMaterialId.FNumber")),
+        material_name=_text(row.get("FMaterialId.FName")),
+        project_no=_text(row.get(project_field)),
+        requested_quantity=None,
+        quantity=_optional_text(row.get("FQty")),
+        received_quantity=_optional_text(row.get(received_field)),
+        expected_date=_optional_text(row.get(expected_field)),
+        association_method="unverified_project_material",
+        association_verified=False,
+        eligible_for_auto_transition=False,
+    )
+
+
+def _configured_field_name(value: object) -> str | None:
+    field_name = _optional_text(value)
+    if field_name is None:
+        return None
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", field_name):
+        raise KingdeeApiError("Kingdee configured field name is invalid")
+    return field_name
+
+def _quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _number_or_quote(value: str) -> str:
+    normalized = value.strip()
+    return normalized if normalized.isdigit() else _quote(normalized)
+
+
+def _text(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def _optional_text(value: object) -> str | None:
+    text = _text(value).strip()
+    return text or None
+
+
+def _nested_value(payload: object, key: str) -> object | None:
+    if not isinstance(payload, Mapping):
+        return None
+    if key in payload:
+        return payload[key]
+    for parent in ("Result", "Data", "data"):
+        nested = payload.get(parent)
+        if isinstance(nested, Mapping) and key in nested:
+            return nested[key]
+    return None
+
+
+def _response_status(payload: object) -> Mapping[str, object] | None:
+    if not isinstance(payload, Mapping):
+        return None
+    status = payload.get("ResponseStatus")
+    if isinstance(status, Mapping):
+        return status
+    result = payload.get("Result")
+    if isinstance(result, Mapping):
+        nested = result.get("ResponseStatus")
+        if isinstance(nested, Mapping):
+            return nested
+    return None
+
+
+def _error_message(payload: object) -> str:
+    status = _response_status(payload)
+    if status is not None:
+        errors = status.get("Errors")
+        if isinstance(errors, Sequence) and not isinstance(errors, (str, bytes)):
+            messages = [
+                _text(error.get("Message") or error.get("Detail"))
+                for error in errors
+                if isinstance(error, Mapping)
+            ]
+            combined = "；".join(message for message in messages if message)
+            if combined:
+                return combined
+    if isinstance(payload, Mapping):
+        direct = payload.get("Message") or payload.get("message")
+        if direct:
+            return _text(direct)
+        result = payload.get("Result")
+        if isinstance(result, Mapping):
+            nested = result.get("Message") or result.get("message")
+            if nested:
+                return _text(nested)
+    return ""

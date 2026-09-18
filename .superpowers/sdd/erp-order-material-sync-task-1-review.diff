@@ -1,0 +1,943 @@
+Task 1 review package; base=84b64bc; uncommitted task files only.
+git.exe : warning: in the working copy of 'backend/app/config.py', CRLF will be replaced by LF the next time Git touche
+s it
+At line:2 char:382
++ ...  $parts += (& $git diff --no-ext-diff -- 'backend/app/config.py' 2>&1 ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+diff --git a/backend/app/config.py b/backend/app/config.py
+index 5714020..f7fffb5 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -1,4 +1,4 @@
+-﻿"""Application configuration using pydantic-settings."""
++"""Application configuration using pydantic-settings."""
+ from pydantic_settings import BaseSettings
+ from functools import lru_cache
+
+@@ -19,6 +19,17 @@ class Settings(BaseSettings):
+     app_name: str = "Industrial Flow Multi-Agent System"
+     debug: bool = True
+
++    # Kingdee read-only integration
++    kingdee_base_url: str = ""
++    kingdee_acct_id: str = ""
++    kingdee_username: str = ""
++    kingdee_password: str = ""
++    kingdee_lcid: int = 2052
++    kingdee_timeout_seconds: int = 30
++    kingdee_page_size: int = 100
++    kingdee_max_retries: int = 2
++    erp_material_sync_interval_minutes: int = 15
++    erp_material_sync_scan_seconds: int = 30
+     # WeChat Work
+     wecom_corpid: str = ""
+     wecom_agentid: int = 1000002
+
+diff --git a/backend/app/erp/__init__.py b/backend/app/erp/__init__.py
+new file mode 100644
+index 0000000..96848af
+--- /dev/null
++++ b/backend/app/erp/__init__.py
+@@ -0,0 +1,12 @@
++"""ERP read-only integration contracts and client."""
++
++from app.erp.contracts import PlanOrderRecord, SalesOrderCandidate, SupplyDocumentRecord
++from app.erp.kingdee_client import KingdeeApiError, KingdeeClient
++
++__all__ = [
++    "KingdeeApiError",
++    "KingdeeClient",
++    "PlanOrderRecord",
++    "SalesOrderCandidate",
++    "SupplyDocumentRecord",
++]
+
+diff --git a/backend/app/erp/contracts.py b/backend/app/erp/contracts.py
+new file mode 100644
+index 0000000..bfb39a7
+--- /dev/null
++++ b/backend/app/erp/contracts.py
+@@ -0,0 +1,64 @@
++"""Typed records returned by the read-only Kingdee client."""
++
++from dataclasses import dataclass
++
++
++@dataclass(frozen=True, slots=True)
++class SalesOrderCandidate:
++    """A sales-order entry that can be bound to a local order."""
++
++    fid: str
++    entry_id: str
++    bill_no: str
++    business_unit: str
++    salesperson: str
++    order_date: str
++    customer_name: str
++    customer_grade: str
++    project_no: str
++    specification: str
++    product_type: str
++    material_code: str
++    quantity: str
++    completed_quantity: str
++    remaining_quantity: str
++    delivery_date: str
++    mrp_status: str
++    document_status: str
++
++
++@dataclass(frozen=True, slots=True)
++class PlanOrderRecord:
++    """A plan-order entry associated with a selected sales-order entry."""
++
++    fid: str
++    bill_no: str
++    sales_entry_id: str
++    sales_order_no: str
++    project_no: str
++    material_code: str
++    quantity: str
++    data_source: str
++    document_status: str
++    association_method: str
++
++
++@dataclass(frozen=True, slots=True)
++class SupplyDocumentRecord:
++    """A procurement, outsource, or production document entry."""
++
++    document_type: str
++    fid: str
++    bill_no: str
++    created_at: str
++    document_status: str
++    creator: str | None
++    creator_field_verified: bool
++    material_code: str
++    material_name: str
++    project_no: str
++    requested_quantity: str | None
++    quantity: str | None
++    received_quantity: str | None
++    expected_date: str | None
++    association_method: str
+
+diff --git a/backend/app/erp/kingdee_client.py b/backend/app/erp/kingdee_client.py
+new file mode 100644
+index 0000000..715c76a
+--- /dev/null
++++ b/backend/app/erp/kingdee_client.py
+@@ -0,0 +1,563 @@
++"""Asynchronous read-only client for Kingdee K3Cloud bill queries."""
++
++from __future__ import annotations
++
++import asyncio
++from collections.abc import Iterable, Mapping, Sequence
++from typing import Any, Protocol
++
++import httpx
++
++from app.erp.contracts import PlanOrderRecord, SalesOrderCandidate, SupplyDocumentRecord
++
++
++LOGIN_PATH = "/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"
++QUERY_PATH = "/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"
++
++SALES_ORDER_FORM_ID = "SAL_SaleOrder"
++PLAN_ORDER_FORM_ID = "PLN_PLANORDER"
++PURCHASE_REQUISITION_FORM_ID = "PUR_Requisition"
++PURCHASE_ORDER_FORM_ID = "PUR_PurchaseOrder"
++OUTSOURCE_ORDER_FORM_ID = "SUB_SUBREQORDER"
++PRODUCTION_ORDER_FORM_ID = "PRD_MO"
++
++SALES_ORDER_FIELDS = (
++    "FID",
++    "FSaleOrderEntry_FEntryID",
++    "FBillNo",
++    "FSaleDeptId.FName",
++    "FSalerId.FName",
++    "FDate",
++    "FCustId.FNumber",
++    "FCustId.FGroup",
++    "F_ZSNA_xmbh",
++    "FMaterialId.FSpecification",
++    "FMaterialId.FName",
++    "FMaterialId.FNumber",
++    "FQty",
++    "FStockOutQty",
++    "FRemainOutQty",
++    "FDeliveryDate",
++    "FISMRP",
++    "FDocumentStatus",
++)
++PLAN_ORDER_FIELDS = (
++    "FID",
++    "FBillNo",
++    "FSaleOrderEntryId",
++    "FSaleOrderNo",
++    "F_ZSNA_xmbh",
++    "FMaterialId.FNumber",
++    "FQty",
++    "FDataSource",
++    "FDocumentStatus",
++)
++PURCHASE_REQUISITION_FIELDS = (
++    "FID",
++    "FBillNo",
++    "FCreateDate",
++    "FDocumentStatus",
++    "FApplicantId.FName",
++    "FMaterialId.FNumber",
++    "FMaterialId.FName",
++    "F_UNW_xqdh",
++    "FReqQty",
++    "FArrivalDate",
++)
++# The purchase-order creator field must be verified against the target tenant
++# before it is queried or used as a reminder recipient.
++PURCHASE_ORDER_FIELDS = (
++    "FID",
++    "FBillNo",
++    "FCreateDate",
++    "FDocumentStatus",
++    "FMaterialId.FNumber",
++    "FMaterialId.FName",
++    "FQty",
++    "FDeliveryDate",
++    "FStockInQty",
++)
++OUTSOURCE_ORDER_FIELDS = (
++    "FID",
++    "FBillNo",
++    "FCreateDate",
++    "FDocumentStatus",
++    "FMaterialId.FNumber",
++    "FMaterialId.FName",
++    "FQty",
++    "FReceiveQty",
++    "FDeliveryDate",
++)
++PRODUCTION_ORDER_FIELDS = (
++    "FID",
++    "FBillNo",
++    "FCreateDate",
++    "FDocumentStatus",
++    "FMaterialId.FNumber",
++    "FMaterialId.FName",
++    "FQty",
++    "FStockInQuaQty",
++    "FPlanFinishDate",
++)
++
++
++class KingdeeSettings(Protocol):
++    kingdee_base_url: str
++    kingdee_acct_id: str
++    kingdee_username: str
++    kingdee_password: str
++    kingdee_lcid: int
++    kingdee_timeout_seconds: int
++    kingdee_page_size: int
++    kingdee_max_retries: int
++
++
++class KingdeeApiError(RuntimeError):
++    """Raised when Kingdee login, transport, or business validation fails."""
++
++
++class KingdeeClient:
++    """Read-only K3Cloud client using one cookie-preserving async session."""
++
++    def __init__(
++        self,
++        settings: KingdeeSettings,
++        transport: httpx.AsyncBaseTransport | None = None,
++    ) -> None:
++        self._settings = settings
++        self._base_url = str(settings.kingdee_base_url).rstrip("/")
++        self._http = httpx.AsyncClient(
++            headers={"Accept": "application/json", "Content-Type": "application/json"},
++            timeout=float(settings.kingdee_timeout_seconds),
++            transport=transport,
++        )
++        self._logged_in = False
++        self._login_lock = asyncio.Lock()
++
++    async def aclose(self) -> None:
++        await self._http.aclose()
++
++    async def query_all(
++        self,
++        form_id: str,
++        field_keys: tuple[str, ...],
++        filter_string: str,
++        order_string: str = "",
++    ) -> list[dict[str, object]]:
++        """Query all pages and map every returned row to its requested fields."""
++
++        if not form_id:
++            raise ValueError("form_id must not be empty")
++        if not field_keys:
++            raise ValueError("field_keys must not be empty")
++
++        await self._ensure_login()
++        page_size = max(int(self._settings.kingdee_page_size), 1)
++        start_row = 0
++        result: list[dict[str, object]] = []
++
++        while True:
++            payload = {
++                "data": {
++                    "FormId": form_id,
++                    "FieldKeys": ",".join(field_keys),
++                    "FilterString": filter_string,
++                    "OrderString": order_string,
++                    "TopRowCount": 0,
++                    "StartRow": start_row,
++                    "Limit": page_size,
++                }
++            }
++            response = await self._post(QUERY_PATH, payload)
++            rows = _query_rows(response)
++            if not rows:
++                break
++            for row in rows:
++                if len(row) != len(field_keys):
++                    raise KingdeeApiError(
++                        f"金蝶查询返回字段数量不匹配：期望 {len(field_keys)}，实际 {len(row)}"
++                    )
++                result.append(dict(zip(field_keys, row, strict=True)))
++            start_row += page_size
++
++        return result
++
++    async def find_sales_order_candidates(
++        self,
++        project_no: str,
++    ) -> list[SalesOrderCandidate]:
++        project_no = project_no.strip()
++        if not project_no:
++            return []
++        rows = await self.query_all(
++            SALES_ORDER_FORM_ID,
++            SALES_ORDER_FIELDS,
++            f"F_ZSNA_xmbh={_quote(project_no)}",
++            "FID ASC",
++        )
++        return [_sales_order_candidate(row) for row in rows]
++
++    async def get_sales_order(
++        self,
++        fid: str,
++        entry_id: str,
++    ) -> SalesOrderCandidate | None:
++        if not fid.strip() or not entry_id.strip():
++            return None
++        rows = await self.query_all(
++            SALES_ORDER_FORM_ID,
++            SALES_ORDER_FIELDS,
++            (
++                f"FID={_number_or_quote(fid)} and "
++                f"FSaleOrderEntry_FEntryID={_number_or_quote(entry_id)}"
++            ),
++            "FID ASC",
++        )
++        return _sales_order_candidate(rows[0]) if rows else None
++
++    async def find_plan_orders(
++        self,
++        sales_entry_id: str,
++        project_no: str,
++        material_code: str,
++    ) -> list[PlanOrderRecord]:
++        if sales_entry_id.strip():
++            rows = await self.query_all(
++                PLAN_ORDER_FORM_ID,
++                PLAN_ORDER_FIELDS,
++                f"FSaleOrderEntryId={_number_or_quote(sales_entry_id)}",
++                "FID ASC",
++            )
++            if rows:
++                return [_plan_order(row, "sales_entry") for row in rows]
++
++        if not project_no.strip() or not material_code.strip():
++            return []
++        rows = await self.query_all(
++            PLAN_ORDER_FORM_ID,
++            PLAN_ORDER_FIELDS,
++            (
++                f"F_ZSNA_xmbh={_quote(project_no.strip())} and "
++                f"FMaterialId.FNumber={_quote(material_code.strip())}"
++            ),
++            "FID ASC",
++        )
++        return [_plan_order(row, "project_material_fallback") for row in rows]
++
++    async def find_supply_documents(
++        self,
++        plan_orders: list[PlanOrderRecord],
++    ) -> list[SupplyDocumentRecord]:
++        if not plan_orders:
++            return []
++
++        requisitions = await self._query_supply_form(
++            PURCHASE_REQUISITION_FORM_ID,
++            PURCHASE_REQUISITION_FIELDS,
++            "F_UNW_xqdh",
++            plan_orders,
++        )
++        purchase_orders = await self._query_supply_form(
++            PURCHASE_ORDER_FORM_ID,
++            PURCHASE_ORDER_FIELDS,
++            "F_UNW_xqdh",
++            plan_orders,
++        )
++        outsource_orders = await self._query_supply_form(
++            OUTSOURCE_ORDER_FORM_ID,
++            OUTSOURCE_ORDER_FIELDS,
++            "F_UNW_xmbh",
++            plan_orders,
++        )
++        production_orders = await self._query_supply_form(
++            PRODUCTION_ORDER_FORM_ID,
++            PRODUCTION_ORDER_FIELDS,
++            "F_UNW_xmbh",
++            plan_orders,
++        )
++
++        return [
++            *(_supply_requisition(row) for row in requisitions),
++            *(_supply_purchase_order(row) for row in purchase_orders),
++            *(_supply_execution(row, "outsource_order") for row in outsource_orders),
++            *(_supply_execution(row, "production_order") for row in production_orders),
++        ]
++
++    async def _query_supply_form(
++        self,
++        form_id: str,
++        fields: tuple[str, ...],
++        project_field: str,
++        plan_orders: list[PlanOrderRecord],
++    ) -> list[dict[str, object]]:
++        clauses = {
++            (
++                f"({project_field}={_quote(item.project_no)} and "
++                f"FMaterialId.FNumber={_quote(item.material_code)})"
++            )
++            for item in plan_orders
++            if item.project_no and item.material_code
++        }
++        if not clauses:
++            return []
++        return await self.query_all(
++            form_id,
++            fields,
++            " or ".join(sorted(clauses)),
++            "FID ASC",
++        )
++
++    async def _ensure_login(self) -> None:
++        if self._logged_in:
++            return
++        async with self._login_lock:
++            if self._logged_in:
++                return
++            missing = [
++                name
++                for name, value in (
++                    ("KINGDEE_BASE_URL", self._base_url),
++                    ("KINGDEE_ACCT_ID", self._settings.kingdee_acct_id),
++                    ("KINGDEE_USERNAME", self._settings.kingdee_username),
++                    ("KINGDEE_PASSWORD", self._settings.kingdee_password),
++                )
++                if not str(value).strip()
++            ]
++            if missing:
++                raise KingdeeApiError(f"金蝶连接配置不完整：缺少 {', '.join(missing)}")
++            response = await self._post(
++                LOGIN_PATH,
++                {
++                    "acctid": self._settings.kingdee_acct_id,
++                    "username": self._settings.kingdee_username,
++                    "password": self._settings.kingdee_password,
++                    "lcid": int(self._settings.kingdee_lcid),
++                },
++            )
++            if str(_nested_value(response, "LoginResultType")) != "1":
++                raise KingdeeApiError(_error_message(response) or "金蝶登录失败")
++            self._logged_in = True
++
++    async def _post(self, path: str, payload: Mapping[str, object]) -> object:
++        attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
++        last_error: Exception | None = None
++        url = f"{self._base_url}{path}"
++        for attempt in range(attempts):
++            try:
++                response = await self._http.post(url, json=payload)
++                response.raise_for_status()
++                return response.json()
++            except (httpx.HTTPError, ValueError) as exc:
++                last_error = exc
++                if attempt + 1 == attempts:
++                    break
++        raise KingdeeApiError(f"金蝶接口请求失败：{last_error}") from last_error
++
++
++def _query_rows(payload: object) -> list[list[object]]:
++    status = _response_status(payload)
++    if status is not None and not bool(status.get("IsSuccess", False)):
++        raise KingdeeApiError(_error_message(payload) or "金蝶查询失败")
++
++    rows: object
++    if isinstance(payload, list):
++        rows = payload
++    elif isinstance(payload, Mapping):
++        rows = payload.get("Result")
++        if isinstance(rows, Mapping):
++            nested_status = _response_status(rows)
++            if nested_status is not None and not bool(nested_status.get("IsSuccess", False)):
++                raise KingdeeApiError(_error_message(rows) or "金蝶查询失败")
++            rows = rows.get("Result")
++    else:
++        rows = None
++
++    if not isinstance(rows, list):
++        raise KingdeeApiError("金蝶查询返回格式不正确")
++
++    valid_rows: list[list[object]] = []
++    for row in rows:
++        if isinstance(row, list):
++            for item in row:
++                item_status = _response_status(item)
++                if item_status is not None and not bool(item_status.get("IsSuccess", False)):
++                    raise KingdeeApiError(_error_message(item) or "金蝶查询失败")
++            valid_rows.append(row)
++    return valid_rows
++
++
++def _sales_order_candidate(row: Mapping[str, object]) -> SalesOrderCandidate:
++    return SalesOrderCandidate(
++        fid=_text(row.get("FID")),
++        entry_id=_text(row.get("FSaleOrderEntry_FEntryID")),
++        bill_no=_text(row.get("FBillNo")),
++        business_unit=_text(row.get("FSaleDeptId.FName")),
++        salesperson=_text(row.get("FSalerId.FName")),
++        order_date=_text(row.get("FDate")),
++        customer_name=_text(row.get("FCustId.FNumber")),
++        customer_grade=_text(row.get("FCustId.FGroup")),
++        project_no=_text(row.get("F_ZSNA_xmbh")),
++        specification=_text(row.get("FMaterialId.FSpecification")),
++        product_type=_text(row.get("FMaterialId.FName")),
++        material_code=_text(row.get("FMaterialId.FNumber")),
++        quantity=_text(row.get("FQty")),
++        completed_quantity=_text(row.get("FStockOutQty")),
++        remaining_quantity=_text(row.get("FRemainOutQty")),
++        delivery_date=_text(row.get("FDeliveryDate")),
++        mrp_status=_text(row.get("FISMRP")),
++        document_status=_text(row.get("FDocumentStatus")),
++    )
++
++
++def _plan_order(row: Mapping[str, object], association_method: str) -> PlanOrderRecord:
++    return PlanOrderRecord(
++        fid=_text(row.get("FID")),
++        bill_no=_text(row.get("FBillNo")),
++        sales_entry_id=_text(row.get("FSaleOrderEntryId")),
++        sales_order_no=_text(row.get("FSaleOrderNo")),
++        project_no=_text(row.get("F_ZSNA_xmbh")),
++        material_code=_text(row.get("FMaterialId.FNumber")),
++        quantity=_text(row.get("FQty")),
++        data_source=_text(row.get("FDataSource")),
++        document_status=_text(row.get("FDocumentStatus")),
++        association_method=association_method,
++    )
++
++
++def _supply_requisition(row: Mapping[str, object]) -> SupplyDocumentRecord:
++    return SupplyDocumentRecord(
++        document_type="purchase_requisition",
++        fid=_text(row.get("FID")),
++        bill_no=_text(row.get("FBillNo")),
++        created_at=_text(row.get("FCreateDate")),
++        document_status=_text(row.get("FDocumentStatus")),
++        creator=_optional_text(row.get("FApplicantId.FName")),
++        creator_field_verified=True,
++        material_code=_text(row.get("FMaterialId.FNumber")),
++        material_name=_text(row.get("FMaterialId.FName")),
++        project_no=_text(row.get("F_UNW_xqdh")),
++        requested_quantity=_optional_text(row.get("FReqQty")),
++        quantity=None,
++        received_quantity=None,
++        expected_date=_optional_text(row.get("FArrivalDate")),
++        association_method="project_material_fallback",
++    )
++
++
++def _supply_purchase_order(row: Mapping[str, object]) -> SupplyDocumentRecord:
++    return SupplyDocumentRecord(
++        document_type="purchase_order",
++        fid=_text(row.get("FID")),
++        bill_no=_text(row.get("FBillNo")),
++        created_at=_text(row.get("FCreateDate")),
++        document_status=_text(row.get("FDocumentStatus")),
++        creator=None,
++        creator_field_verified=False,
++        material_code=_text(row.get("FMaterialId.FNumber")),
++        material_name=_text(row.get("FMaterialId.FName")),
++        project_no="",
++        requested_quantity=None,
++        quantity=_optional_text(row.get("FQty")),
++        received_quantity=_optional_text(row.get("FStockInQty")),
++        expected_date=_optional_text(row.get("FDeliveryDate")),
++        association_method="project_material_fallback",
++    )
++
++
++def _supply_execution(
++    row: Mapping[str, object],
++    document_type: str,
++) -> SupplyDocumentRecord:
++    project_field = "F_UNW_xmbh"
++    received_field = (
++        "FReceiveQty" if document_type == "outsource_order" else "FStockInQuaQty"
++    )
++    expected_field = (
++        "FDeliveryDate" if document_type == "outsource_order" else "FPlanFinishDate"
++    )
++    return SupplyDocumentRecord(
++        document_type=document_type,
++        fid=_text(row.get("FID")),
++        bill_no=_text(row.get("FBillNo")),
++        created_at=_text(row.get("FCreateDate")),
++        document_status=_text(row.get("FDocumentStatus")),
++        creator=None,
++        creator_field_verified=False,
++        material_code=_text(row.get("FMaterialId.FNumber")),
++        material_name=_text(row.get("FMaterialId.FName")),
++        project_no=_text(row.get(project_field)),
++        requested_quantity=None,
++        quantity=_optional_text(row.get("FQty")),
++        received_quantity=_optional_text(row.get(received_field)),
++        expected_date=_optional_text(row.get(expected_field)),
++        association_method="project_material_fallback",
++    )
++
++
++def _quote(value: str) -> str:
++    return "'" + value.replace("'", "''") + "'"
++
++
++def _number_or_quote(value: str) -> str:
++    normalized = value.strip()
++    return normalized if normalized.isdigit() else _quote(normalized)
++
++
++def _text(value: object) -> str:
++    return "" if value is None else str(value)
++
++
++def _optional_text(value: object) -> str | None:
++    text = _text(value).strip()
++    return text or None
++
++
++def _nested_value(payload: object, key: str) -> object | None:
++    if not isinstance(payload, Mapping):
++        return None
++    if key in payload:
++        return payload[key]
++    for parent in ("Result", "Data", "data"):
++        nested = payload.get(parent)
++        if isinstance(nested, Mapping) and key in nested:
++            return nested[key]
++    return None
++
++
++def _response_status(payload: object) -> Mapping[str, object] | None:
++    if not isinstance(payload, Mapping):
++        return None
++    status = payload.get("ResponseStatus")
++    if isinstance(status, Mapping):
++        return status
++    result = payload.get("Result")
++    if isinstance(result, Mapping):
++        nested = result.get("ResponseStatus")
++        if isinstance(nested, Mapping):
++            return nested
++    return None
++
++
++def _error_message(payload: object) -> str:
++    status = _response_status(payload)
++    if status is not None:
++        errors = status.get("Errors")
++        if isinstance(errors, Sequence) and not isinstance(errors, (str, bytes)):
++            messages = [
++                _text(error.get("Message") or error.get("Detail"))
++                for error in errors
++                if isinstance(error, Mapping)
++            ]
++            combined = "；".join(message for message in messages if message)
++            if combined:
++                return combined
++    if isinstance(payload, Mapping):
++        direct = payload.get("Message") or payload.get("message")
++        if direct:
++            return _text(direct)
++        result = payload.get("Result")
++        if isinstance(result, Mapping):
++            nested = result.get("Message") or result.get("message")
++            if nested:
++                return _text(nested)
++    return ""
+
+git.exe : warning: in the working copy of 'backend/tests/test_erp_kingdee_client.py', CRLF will be replaced by LF the n
+ext time Git touches it
+At line:2 char:514
++ ...  $parts += (& $git diff --no-index --no-ext-diff -- /dev/null $path 2 ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+diff --git a/backend/tests/test_erp_kingdee_client.py b/backend/tests/test_erp_kingdee_client.py
+new file mode 100644
+index 0000000..5aa3fd9
+--- /dev/null
++++ b/backend/tests/test_erp_kingdee_client.py
+@@ -0,0 +1,231 @@
++import json
++import os
++import unittest
++from types import SimpleNamespace
++
++import httpx
++
++os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
++
++from app.erp.contracts import PlanOrderRecord
++from app.erp.kingdee_client import KingdeeApiError, KingdeeClient
++from app.config import Settings
++
++
++def kingdee_settings(**overrides: object) -> SimpleNamespace:
++    values = {
++        "kingdee_base_url": "http://kingdee.test/k3cloud",
++        "kingdee_acct_id": "account",
++        "kingdee_username": "api-user",
++        "kingdee_password": "secret",
++        "kingdee_lcid": 2052,
++        "kingdee_timeout_seconds": 5,
++        "kingdee_page_size": 100,
++        "kingdee_max_retries": 0,
++    }
++    values.update(overrides)
++    return SimpleNamespace(**values)
++
++
++class RecordingTransport(httpx.AsyncBaseTransport):
++    def __init__(self, responses: list[dict[str, object]]) -> None:
++        self.responses = responses
++        self.login_call_count = 0
++        self.query_call_count = 0
++        self.query_payloads: list[dict[str, object]] = []
++        self.query_cookies: list[str | None] = []
++
++    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
++        if request.url.path.endswith("ValidateUser.common.kdsvc"):
++            self.login_call_count += 1
++            payload = self.responses.pop(0)
++            return httpx.Response(200, json=payload, headers={"set-cookie": "sid=erp-session; Path=/"})
++
++        self.query_call_count += 1
++        self.query_cookies.append(request.headers.get("cookie"))
++        self.query_payloads.append(json.loads(request.content)["data"])
++        return httpx.Response(200, json=self.responses.pop(0))
++
++
++class KingdeeClientTest(unittest.IsolatedAsyncioTestCase):
++    async def asyncTearDown(self) -> None:
++        client = getattr(self, "client", None)
++        if client is not None:
++            await client.aclose()
++
++    async def test_query_all_reuses_login_cookie_and_paginates(self) -> None:
++        transport = RecordingTransport(
++            [
++                {"LoginResultType": 1},
++                {"Result": [["101", "1001"]]},
++                {"Result": []},
++            ]
++        )
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++
++        rows = await self.client.query_all(
++            "SAL_SaleOrder",
++            ("FID", "FSaleOrderEntry_FEntryID"),
++            "F_ZSNA_xmbh='P-1'",
++        )
++
++        self.assertEqual([{"FID": "101", "FSaleOrderEntry_FEntryID": "1001"}], rows)
++        self.assertEqual(1, transport.login_call_count)
++        self.assertEqual(2, transport.query_call_count)
++        self.assertEqual(["sid=erp-session", "sid=erp-session"], transport.query_cookies)
++        self.assertEqual(0, transport.query_payloads[0]["StartRow"])
++        self.assertEqual(100, transport.query_payloads[1]["StartRow"])
++
++    async def test_query_raises_business_error_when_response_status_is_not_success(self) -> None:
++        transport = RecordingTransport(
++            [
++                {"LoginResultType": 1},
++                {
++                    "Result": {
++                        "ResponseStatus": {
++                            "IsSuccess": False,
++                            "Errors": [{"Message": "字段不存在"}],
++                        }
++                    }
++                },
++            ]
++        )
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++
++        with self.assertRaisesRegex(KingdeeApiError, "字段不存在"):
++            await self.client.query_all("SAL_SaleOrder", ("FID",), "")
++
++    async def test_query_raises_login_error_before_querying(self) -> None:
++        transport = RecordingTransport(
++            [{"LoginResultType": 0, "Message": "账号或密码错误"}]
++        )
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++
++        with self.assertRaisesRegex(KingdeeApiError, "账号或密码错误"):
++            await self.client.query_all("SAL_SaleOrder", ("FID",), "")
++
++        self.assertEqual(0, transport.query_call_count)
++
++    async def test_find_sales_order_candidates_returns_binding_keys_and_erp_fields(self) -> None:
++        transport = RecordingTransport(
++            [
++                {"LoginResultType": 1},
++                {
++                    "Result": [
++                        [
++                            "101", "1001", "SO-101", "民用部", "张三", "2026-09-18",
++                            "CUS001", "A", "P-1", "规格A", "整机", "MAT-1", "10", "3",
++                            "7", "2026-10-01", "1", "C",
++                        ]
++                    ]
++                },
++                {"Result": []},
++            ]
++        )
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++
++        candidates = await self.client.find_sales_order_candidates("P-1")
++
++        self.assertEqual(1, len(candidates))
++        candidate = candidates[0]
++        self.assertEqual("101", candidate.fid)
++        self.assertEqual("1001", candidate.entry_id)
++        self.assertEqual("MAT-1", candidate.material_code)
++        self.assertEqual("7", candidate.remaining_quantity)
++        self.assertEqual("C", candidate.document_status)
++        self.assertIn("F_ZSNA_xmbh='P-1'", transport.query_payloads[0]["FilterString"])
++
++    async def test_find_plan_orders_falls_back_to_project_and_material_when_sales_entry_has_no_result(self) -> None:
++        transport = RecordingTransport(
++            [
++                {"LoginResultType": 1},
++                {"Result": []},
++                {
++                    "Result": [
++                        ["201", "PLN-201", "1001", "SO-101", "P-1", "MAT-1", "10", "1", "C"]
++                    ]
++                },
++                {"Result": []},
++            ]
++        )
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++
++        records = await self.client.find_plan_orders("1001", "P-1", "MAT-1")
++
++        self.assertEqual(1, len(records))
++        self.assertEqual("201", records[0].fid)
++        self.assertEqual("project_material_fallback", records[0].association_method)
++        self.assertIn("FSaleOrderEntryId=1001", transport.query_payloads[0]["FilterString"])
++        self.assertIn("F_ZSNA_xmbh='P-1'", transport.query_payloads[1]["FilterString"])
++
++    async def test_get_sales_order_returns_none_when_the_bound_entry_is_missing(self) -> None:
++        transport = RecordingTransport([{"LoginResultType": 1}, {"Result": []}])
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++
++        candidate = await self.client.get_sales_order("101", "1001")
++
++        self.assertIsNone(candidate)
++        self.assertIn("FID=101", transport.query_payloads[0]["FilterString"])
++        self.assertIn("FSaleOrderEntry_FEntryID=1001", transport.query_payloads[0]["FilterString"])
++
++    async def test_find_supply_documents_returns_status_and_creator_contracts(self) -> None:
++        transport = RecordingTransport(
++            [
++                {"LoginResultType": 1},
++                {"Result": [["301", "REQ-301", "2026-09-18", "C", "申请人A", "MAT-1", "物料A", "P-1", "10", "2026-10-01"]]},
++                {"Result": []},
++                {"Result": [["401", "PO-401", "2026-09-19", "C", "MAT-1", "物料A", "10", "2026-10-02", "10"]]},
++                {"Result": []},
++                {"Result": [["501", "SUB-501", "2026-09-19", "C", "MAT-1", "物料A", "5", "5", "2026-10-03"]]},
++                {"Result": []},
++                {"Result": [["601", "MO-601", "2026-09-19", "C", "MAT-1", "物料A", "8", "7", "2026-10-04"]]},
++                {"Result": []},
++            ]
++        )
++        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
++        plan_order = PlanOrderRecord(
++            fid="201",
++            bill_no="PLN-201",
++            sales_entry_id="1001",
++            sales_order_no="SO-101",
++            project_no="P-1",
++            material_code="MAT-1",
++            quantity="10",
++            data_source="1",
++            document_status="C",
++            association_method="sales_entry",
++        )
++
++        documents = await self.client.find_supply_documents([plan_order])
++
++        self.assertEqual(
++            ["purchase_requisition", "purchase_order", "outsource_order", "production_order"],
++            [record.document_type for record in documents],
++        )
++        requisition, purchase_order, outsource_order, production_order = documents
++        self.assertEqual("申请人A", requisition.creator)
++        self.assertTrue(requisition.creator_field_verified)
++        self.assertIsNone(purchase_order.creator)
++        self.assertFalse(purchase_order.creator_field_verified)
++        self.assertEqual("C", outsource_order.document_status)
++        self.assertEqual("7", production_order.received_quantity)
++        requisition_query = next(payload for payload in transport.query_payloads if payload["FormId"] == "PUR_Requisition")
++        purchase_query = next(payload for payload in transport.query_payloads if payload["FormId"] == "PUR_PurchaseOrder")
++        self.assertIn("FApplicantId", requisition_query["FieldKeys"])
++        self.assertNotIn("FCreatorId", purchase_query["FieldKeys"])
++
++
++class ErpSettingsTest(unittest.TestCase):
++    def test_kingdee_and_material_sync_defaults_are_read_only_safe(self) -> None:
++        settings = Settings(_env_file=None)
++
++        self.assertEqual("", settings.kingdee_base_url)
++        self.assertEqual("", settings.kingdee_acct_id)
++        self.assertEqual("", settings.kingdee_username)
++        self.assertEqual("", settings.kingdee_password)
++        self.assertEqual(2052, settings.kingdee_lcid)
++        self.assertEqual(30, settings.kingdee_timeout_seconds)
++        self.assertEqual(100, settings.kingdee_page_size)
++        self.assertEqual(2, settings.kingdee_max_retries)
++        self.assertEqual(15, settings.erp_material_sync_interval_minutes)
++        self.assertEqual(30, settings.erp_material_sync_scan_seconds)

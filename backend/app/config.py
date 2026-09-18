@@ -19,6 +19,18 @@ class Settings(BaseSettings):
     app_name: str = "Industrial Flow Multi-Agent System"
     debug: bool = True
 
+    # Kingdee read-only integration
+    kingdee_base_url: str = ""
+    kingdee_acct_id: str = ""
+    kingdee_username: str = ""
+    kingdee_password: str = ""
+    kingdee_lcid: int = 2052
+    kingdee_timeout_seconds: int = 30
+    kingdee_page_size: int = 100
+    kingdee_max_retries: int = 2
+    kingdee_purchase_order_creator_field: str = "FCreatorId.FName"
+    erp_material_sync_interval_minutes: int = 15
+    erp_material_sync_scan_seconds: int = 30
     # WeChat Work
     wecom_corpid: str = ""
     wecom_agentid: int = 1000002
@@ -47,6 +59,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
+        extra = "ignore"
 
 
 @lru_cache()
