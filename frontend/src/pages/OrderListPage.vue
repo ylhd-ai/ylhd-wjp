@@ -55,7 +55,7 @@
 <script setup>
 import { computed, h, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NCard, NInput, NSelect, NTag } from 'naive-ui'
+import { NButton, NCard, NInput, NSelect, NTag, useMessage } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
 import { listOrders } from '../api/orders'
 import { formatDateTime } from '../utils/time'
@@ -64,6 +64,7 @@ import { orderDetailLocation, orderListReturnPath } from '../utils/order-navigat
 
 const router = useRouter()
 const route = useRoute()
+const message = useMessage()
 const orders = ref([])
 const loading = ref(false)
 const search = ref('')
@@ -225,6 +226,11 @@ async function fetchData() {
     orders.value = response.data.items
     total.value = response.data.total
     pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: total.value }
+  } catch (error) {
+    orders.value = []
+    total.value = 0
+    pagination.value = { ...pagination.value, page: page.value, pageSize: pageSize.value, itemCount: 0 }
+    message.error(error.response?.data?.detail || '订单查询失败，请检查数据库迁移状态')
   } finally {
     loading.value = false
   }

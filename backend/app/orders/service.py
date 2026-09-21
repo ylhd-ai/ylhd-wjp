@@ -286,6 +286,7 @@ async def create_inquiry(
         customer_name=customer_name,
         current_node_id=1,
         current_stage_code="inquiry_start",
+        current_stage_entered_at=datetime.now(timezone.utc).replace(tzinfo=None),
         workflow_version_id=published_version.id,
         status="in_progress",
         created_by=user.id,
@@ -441,6 +442,7 @@ async def create_order(db: AsyncSession, data: dict, user: User) -> Order:
         amount=data.get("amount", 0.0),
         delivery_date=data.get("delivery_date"),
         current_node_id=1,
+        current_stage_entered_at=datetime.now(timezone.utc).replace(tzinfo=None),
         status="in_progress",
         created_by=user.id,
     )
@@ -602,7 +604,14 @@ async def list_orders(
     if node_filter:
         stmt = stmt.where(Order.current_node_id == node_filter)
     if search:
-        stmt = stmt.where(or_(Order.inquiry_no.ilike(f"%{search}%"), Order.customer_name.ilike(f"%{search}%")))
+        pattern = f"%{search}%"
+        stmt = stmt.where(
+            or_(
+                Order.inquiry_no.ilike(pattern),
+                Order.project_no.ilike(pattern),
+                Order.customer_name.ilike(pattern),
+            )
+        )
     if filter_type == "pending_tasks":
         stmt = stmt.where(Order.status.in_(("pending", "in_progress")))
     elif filter_type == "today_new":
