@@ -11,7 +11,7 @@
           <div class="detail-headline"><h2>立项号 {{ order.project_no || '待补充立项号' }}</h2></div>
           <div class="detail-status-tags" aria-label="订单状态标签">
             <span class="detail-status-tag phase">当前阶段：<strong>{{ phaseName }}</strong></span>
-            <span class="detail-status-tag node">当前节点：<strong>{{ currentStageName }}</strong></span>
+            <span class="detail-status-tag stage-node">当前节点：<strong>{{ currentStageName }}</strong></span>
             <span class="detail-status-tag state">状态：<strong>{{ statusText }}</strong></span>
           </div>
         </div>
@@ -212,7 +212,7 @@ onBeforeUnmount(stopErpPolling)
  .detail-status-tag { padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 1.5; font-weight: 500; }
  .detail-status-tag strong { font-weight: 600; }
  .detail-status-tag.phase { color: #2563a8; background: #eef5ff; }
- .detail-status-tag.node { color: #7551a1; background: #f4efff; }
+  .detail-status-tag.stage-node { color: #7551a1; background: #f4efff; }
  .detail-status-tag.state { color: #17845d; background: #e8f8f0; }
  .detail-hero .detail-summary-grid { grid-column: 1 / -1; margin-top: 2px; }
 </style>

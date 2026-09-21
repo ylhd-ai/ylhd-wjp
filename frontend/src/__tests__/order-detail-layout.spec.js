@@ -12,6 +12,8 @@ describe('order detail layout', () => {
     expect(pageSource).toContain('当前阶段：')
     expect(pageSource).toContain('当前节点：')
     expect(pageSource).toContain('状态：')
+    expect(pageSource).toContain('detail-status-tag stage-node')
+    expect(pageSource).not.toContain('detail-status-tag node')
   })
 
   it('keeps the detail fields in one card without the duplicated overview banner', () => {
