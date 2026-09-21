@@ -19,6 +19,12 @@ describe('inquiry file collaboration', () => {
     expect(orderDetailSource).toContain('完成并流转')
     expect(orderDetailSource).toContain('资料汇总')
   })
+  it('provides a project number editor on the project supplement stage', () => {
+    expect(orderDetailSource).toContain('project_form_supplement')
+    expect(orderDetailSource).toContain('updateProjectNo')
+    expect(orderDetailSource).toContain('projectNoDraft')
+    expect(orderDetailSource).toContain('保存立项号')
+  })
   it('keeps the order-list return action at the top', () => {
     expect(orderDetailSource).toContain('返回订单列表')
     expect(orderDetailSource.indexOf('返回订单列表')).toBeLessThan(orderDetailSource.indexOf('detail-hero'))

@@ -144,6 +144,13 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(updated.project_no, "LX-202608-001")
         self.assertEqual(updated.current_stage_code, "product_bom_created")
 
+    async def test_project_number_cannot_be_saved_as_blank(self):
+        order_id, _, assignee_id, _, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            assignee = await db.get(User, assignee_id)
+            with self.assertRaisesRegex(ValueError, "立项号不能为空"):
+                await service.update_project_no(db, order, assignee, "  ")
     async def test_only_current_stage_assignee_can_complete_the_stage(self):
         order_id, _, _, outsider_id, _ = await self._seed()
         async with self.sessions() as db:
