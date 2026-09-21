@@ -8,8 +8,12 @@
 
       <section class="detail-hero panel">
         <div class="detail-hero-main">
-          <div class="detail-headline"><h2>立项号 {{ order.project_no || '待补充立项号' }}</h2><n-tag :type="statusType" round>{{ statusText }}</n-tag></div>
-          <div class="detail-meta">询案号：{{ order.inquiry_no || '—' }}　·　客户：{{ order.customer_name || '待补充' }}　·　发起人：{{ order.created_by || '—' }}　·　创建于 {{ formatTime(order.created_at) }}</div>
+          <div class="detail-headline"><h2>立项号 {{ order.project_no || '待补充立项号' }}</h2></div>
+          <div class="detail-status-tags" aria-label="订单状态标签">
+            <span class="detail-status-tag phase">当前阶段：<strong>{{ phaseName }}</strong></span>
+            <span class="detail-status-tag node">当前节点：<strong>{{ currentStageName }}</strong></span>
+            <span class="detail-status-tag state">状态：<strong>{{ statusText }}</strong></span>
+          </div>
         </div>
         <div class="detail-actions">
           <n-button v-if="isMaterialStage" size="small" @click="scrollToWorkspace">查看资料</n-button>
@@ -18,20 +22,16 @@
           <n-button v-if="isActive || order.status === 'paused'" size="small" type="error" secondary @click="changeLifecycle('terminate')">终止</n-button>
           <n-button v-if="order.status === 'terminated' && userStore.role === 'admin'" size="small" type="warning" @click="changeLifecycle('restore')">管理员恢复</n-button>
         </div>
-        <div class="current-status-banner status-banner">
-          <span class="status-dot"></span>
-          <div><strong>当前待办：{{ currentStageName }}</strong><p>当前节点“{{ currentStageName }}”由处理人完成后，订单将继续流转。</p></div>
-        </div>
-      </section>
-
-      <section class="detail-summary-grid panel">
-        <div><span>客户</span><strong>{{ order.customer_name || '—' }}</strong></div>
-        <div><span>客户等级</span><strong>{{ order.customer_level || '—' }}</strong></div>
-        <div><span>数量</span><strong>{{ order.quantity ?? '—' }}</strong></div>
-        <div><span>当前处理人</span><strong>{{ order.current_handler_name || '待配置' }}</strong></div>
-        <div><span>创建人</span><strong>{{ order.creator_name || order.created_by || '—' }}</strong></div>
-        <div><span>创建时间</span><strong>{{ formatTime(order.created_at) }}</strong></div>
-        <div><span>更新时间</span><strong>{{ formatTime(order.updated_at) }}</strong></div>
+        <section class="detail-summary-grid" aria-label="订单基础信息">
+          <div><span>询案号</span><strong>{{ order.inquiry_no || '—' }}</strong></div>
+          <div><span>客户</span><strong>{{ order.customer_name || '—' }}</strong></div>
+          <div><span>客户等级</span><strong>{{ order.customer_level || '—' }}</strong></div>
+          <div><span>数量</span><strong>{{ order.quantity ?? '—' }}</strong></div>
+          <div><span>当前处理人</span><strong>{{ order.current_handler_name || '待配置' }}</strong></div>
+          <div><span>创建人</span><strong>{{ order.creator_name || order.created_by || '—' }}</strong></div>
+          <div><span>创建时间</span><strong>{{ formatTime(order.created_at) }}</strong></div>
+          <div><span>更新时间</span><strong>{{ formatTime(order.updated_at) }}</strong></div>
+        </section>
       </section>
 
       <section class="stage-rail stage-flow panel">
@@ -208,4 +208,11 @@ onBeforeUnmount(stopErpPolling)
 .detail-summary-grid span { margin-bottom: 4px; color: #8290a6; font-size: 12px; }
 .detail-summary-grid strong { color: #273a58; font-size: 14px; }
 @media (max-width: 640px) { .detail-summary-grid { grid-template-columns: 1fr 1fr; } }
+ .detail-status-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+ .detail-status-tag { padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 1.5; font-weight: 500; }
+ .detail-status-tag strong { font-weight: 600; }
+ .detail-status-tag.phase { color: #2563a8; background: #eef5ff; }
+ .detail-status-tag.node { color: #7551a1; background: #f4efff; }
+ .detail-status-tag.state { color: #17845d; background: #e8f8f0; }
+ .detail-hero .detail-summary-grid { grid-column: 1 / -1; margin-top: 2px; }
 </style>

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>订单列表与详情布局演示</title>
+  <style>
+    :root {
+      --ink: #172a46;
+      --muted: #71819a;
+      --line: #e2e8f0;
+      --soft: #f7f9fc;
+      --blue: #176bd0;
+      --green: #15966a;
+      --green-soft: #effbf5;
+      --shadow: 0 12px 30px rgba(30, 52, 82, .07);
+      --cell: 120px;
+      --time: 165px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #f5f7fa; font: 14px/1.5 "Microsoft YaHei", "PingFang SC", Arial, sans-serif; }
+    button { font: inherit; }
+    .demo-page { min-width: 1180px; padding: 30px 32px 48px; }
+    .demo-header { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
+    .eyebrow { margin: 0 0 5px; color: #7c8da6; font-size: 12px; letter-spacing: .08em; }
+    h1, h2, p { margin-top: 0; }
+    h1 { margin-bottom: 5px; font-size: 26px; letter-spacing: -.02em; }
+    .demo-header p { margin-bottom: 0; color: var(--muted); }
+    .tabs { display: flex; gap: 8px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: var(--shadow); }
+    .tab { border: 0; border-radius: 6px; padding: 8px 15px; color: var(--muted); background: transparent; cursor: pointer; }
+    .tab.active { color: #fff; background: var(--blue); }
+    .view { display: none; }
+    .view.active { display: block; }
+    .panel { border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: var(--shadow); }
+    .filter-row { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)) minmax(230px, 1.3fr); gap: 10px; margin-bottom: 16px; }
+    .filter { height: 38px; padding: 0 12px; border: 1px solid #dfe6ef; border-radius: 7px; color: #8491a5; background: #fff; display: flex; align-items: center; justify-content: space-between; }
+    .table-panel { overflow: hidden; padding: 20px; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; min-width: 1590px; border-collapse: collapse; table-layout: fixed; }
+    col.id { width: 220px; }
+    col.data { width: var(--cell); }
+    col.time { width: var(--time); }
+    col.action { width: 80px; }
+    th { height: 44px; padding: 0 12px; color: #677991; font-size: 12px; font-weight: 600; text-align: left; background: #f7f9fc; }
+    td { height: 84px; padding: 12px; color: #223047; border-bottom: 1px solid #e7edf4; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    th:not(:first-child), td:not(:first-child) { border-left: 1px solid #f0f3f7; }
+    .id-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .id-line + .id-line { margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .tag { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 4px; color: #2666a8; background: #eef4fb; font-size: 12px; }
+    .tag.green { color: #158260; background: #e7f7f0; }
+    .action { border: 0; border-radius: 4px; padding: 6px 12px; color: #fff; background: var(--green); cursor: pointer; }
+    .layout-note { display: flex; align-items: center; gap: 8px; margin: 13px 0 0; color: var(--muted); font-size: 12px; }
+    .layout-note i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+
+    .detail-wrap { max-width: 1450px; margin: 0 auto; }
+    .back { display: inline-block; margin-bottom: 12px; color: var(--blue); text-decoration: none; }
+    .merged-detail { padding: 30px 36px 32px; }
+    .detail-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: start; }
+    .detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+    .detail-title h2 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
+    .status { padding: 4px 10px; border: 1px solid #91c7ff; border-radius: 999px; color: #267bd9; background: #eef6ff; font-size: 12px; }
+    .detail-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .detail-tag { padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 1.5; font-weight: 500; }
+    .detail-tag strong { font-weight: 600; }
+    .detail-tag.phase { color: #2563a8; background: #eef5ff; }
+    .detail-tag.node { color: #7551a1; background: #f4efff; }
+    .detail-tag.state { color: #17845d; background: #e8f8f0; }
+    .detail-actions { display: flex; gap: 8px; }
+    .detail-actions button { padding: 7px 14px; border: 1px solid #d7e0eb; border-radius: 5px; color: #52657e; background: #fff; cursor: pointer; }
+    .detail-actions .danger { color: #d14b62; border-color: #f1d3da; background: #fff5f6; }
+    .info-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 22px; padding-top: 22px; border-top: 1px solid #edf1f6; }
+    .info-item { min-height: 66px; padding: 12px 14px; border-radius: 9px; background: var(--soft); }
+    .info-item span, .info-item strong { display: block; }
+    .info-item span { margin-bottom: 4px; color: #8290a6; font-size: 12px; }
+    .info-item strong { color: #273a58; font-size: 14px; }
+    .confirm-note { margin: 18px 0 0; padding: 10px 12px; border-radius: 6px; color: #5c6d84; background: #f8fafc; font-size: 12px; }
+    @media (max-width: 860px) { .demo-page { min-width: 0; padding: 20px; }.demo-header { align-items: flex-start; flex-direction: column; }.detail-top { grid-template-columns: 1fr; }.info-grid { grid-template-columns: repeat(2, 1fr); } }
+    /* Single detail presentation: keep one complete field grid only. */
+    .merged-detail .info-grid { margin-top: 26px; padding-top: 0; border-top: 0; }
+    .merged-detail .detail-meta,
+    .merged-detail .status-banner,
+    .merged-detail .flow-summary { display: none; }
+  </style>
+</head>
+<body>
+  <main class="demo-page">
+    <header class="demo-header">
+      <div>
+        <p class="eyebrow">LAYOUT DEMO · 2026-09-21</p>
+        <h1>订单协同页面布局演示</h1>
+        <p>请先确认列宽和详情合并方式，再应用到正式页面。</p>
+      </div>
+      <nav class="tabs" aria-label="演示页面切换">
+        <button class="tab active" data-view="list">订单列表</button>
+        <button class="tab" data-view="detail">订单详情</button>
+      </nav>
+    </header>
+
+    <section id="list" class="view active">
+      <div class="filter-row">
+        <div class="filter">全部阶段 <span>⌄</span></div>
+        <div class="filter">全部节点 <span>⌄</span></div>
+        <div class="filter">全部处理人 <span>⌄</span></div>
+        <div class="filter">生命周期：全部 <span>⌄</span></div>
+        <div class="filter">搜索询案号、立项号或客户</div>
+      </div>
+      <section class="panel table-panel">
+        <div class="table-scroll">
+          <table aria-label="订单列表宽度演示">
+            <colgroup>
+              <col class="id"><col class="data"><col class="data"><col class="data"><col class="data"><col class="data"><col class="data"><col class="data"><col class="data"><col class="time"><col class="time"><col class="action">
+            </colgroup>
+            <thead><tr><th>询案号 / 立项号</th><th>客户</th><th>客户等级</th><th>数量</th><th>当前阶段</th><th>当前节点</th><th>当前处理人</th><th>状态</th><th>创建人</th><th>创建时间</th><th>更新时间</th><th>操作</th></tr></thead>
+            <tbody><tr>
+              <td><span class="id-line">询案号：123123123</span><span class="id-line">立项号：ZD2025106-QTZJ-NM-260909-D</span></td>
+              <td>撒大声地</td><td>—</td><td>—</td><td><span class="tag">PMC 阶段</span></td><td>PMC 运算完成</td><td>待配置</td><td><span class="tag green">进行中</span></td><td>业助</td><td>2026-09-21 09:01</td><td>2026-09-21 15:17</td><td><button class="action">详情</button></td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p class="layout-note"><i></i>客户至创建人使用统一 120px 列宽；询案/立项列 220px；创建时间/更新时间各 165px。</p>
+      </section>
+    </section>
+
+    <section id="detail" class="view">
+      <div class="detail-wrap">
+        <a class="back" href="#list" data-view-link="list">← 返回订单列表</a>
+        <section class="panel merged-detail" aria-label="合并后的订单详情演示">
+          <div class="detail-top">
+            <div>
+              <div class="detail-title"><h2>立项号 ZD2025106-QTZJ-NM-260909-D</h2><span class="status">进行中</span></div>
+            </div>
+            <div class="detail-actions"><button>暂停</button><button class="danger">终止</button></div>
+          </div>
+          <div class="info-grid">
+            <div class="info-item"><span>客户</span><strong>撒大声地</strong></div>
+            <div class="info-item"><span>客户等级</span><strong>—</strong></div>
+            <div class="info-item"><span>数量</span><strong>—</strong></div>
+            <div class="info-item"><span>当前处理人</span><strong>待配置</strong></div>
+            <div class="info-item"><span>创建人</span><strong>业助</strong></div>
+            <div class="info-item"><span>创建时间</span><strong>2026-09-21 09:01</strong></div>
+            <div class="info-item"><span>更新时间</span><strong>2026-09-21 15:17</strong></div>
+          </div>
+          <p class="confirm-note">合并后的详情将把顶部概览和订单信息放在同一张卡片中，减少上下两块信息重复；当前节点只展示节点名称。</p>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script>
+    const tabs = [...document.querySelectorAll('[data-view]')]
+    const views = [...document.querySelectorAll('.view')]
+    function show(view) {
+      views.forEach(item => item.classList.toggle('active', item.id === view))
+      tabs.forEach(tab => tab.classList.toggle('active', tab.dataset.view === view))
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+    tabs.forEach(tab => tab.addEventListener('click', () => show(tab.dataset.view)))
+    document.querySelector('[data-view-link="list"]').addEventListener('click', event => { event.preventDefault(); show('list') })
+    const detailGrid = document.querySelector('#detail .info-grid')
+    if (detailGrid) {
+      detailGrid.insertAdjacentHTML('afterbegin', [
+        ['询案号', '123123123'],
+        ['当前阶段', 'PMC 阶段'],
+        ['当前节点', 'PMC 运算完成'],
+        ['状态', '进行中']
+      ].map(([label, value]) => `<div class="info-item"><span>${label}</span><strong>${value}</strong></div>`).join(''))
+      const summaryLabels = new Set(['当前阶段', '当前节点', '状态'])
+      detailGrid.querySelectorAll('.info-item').forEach(item => {
+        if (summaryLabels.has(item.querySelector('span')?.textContent.trim())) item.remove()
+      })
+    }
+    const detailTitle = document.querySelector('#detail .detail-title')
+    if (detailTitle) {
+      detailTitle.querySelector('.status')?.remove()
+      detailTitle.insertAdjacentHTML('afterend', '<div class="detail-tags" aria-label="订单状态标签"><span class="detail-tag phase">当前阶段：<strong>PMC 阶段</strong></span><span class="detail-tag node">当前节点：<strong>PMC 运算完成</strong></span><span class="detail-tag state">状态：<strong>进行中</strong></span></div>')
+    }
+    const confirmNote = document.querySelector('#detail .confirm-note')
+    if (confirmNote) confirmNote.textContent = '详情信息采用单一字段区展示，避免顶部概览与下方摘要重复；当前节点只显示节点名称。'
+  </script>
+</body>
+</html>
