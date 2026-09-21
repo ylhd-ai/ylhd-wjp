@@ -40,6 +40,8 @@ class OrderResponse(BaseModel):
     version: int
     created_by: Optional[int] = None
     creator_name: Optional[str] = None
+    current_handler_id: Optional[int] = None
+    current_handler_name: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     can_edit_files: bool = False
@@ -59,6 +61,15 @@ class OrderListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class OrderFilterHandler(BaseModel):
+    id: int
+    name: str
+
+
+class OrderFilterOptionsResponse(BaseModel):
+    handlers: list[OrderFilterHandler]
 
 
 class MaterialRejectRequest(BaseModel):

@@ -540,6 +540,8 @@ async def list_orders(
     search: Optional[str] = None,
     filter_type: Optional[str] = None,
     my_nodes_only: bool = False,
+    stage_filter: Optional[str] = None,
+    handler_filter: Optional[int] = None,
 ) -> tuple[list[Order], int]:
     """List orders within the current user's owner-or-stage-assignee scope."""
     stmt = select(Order, User.display_name.label("creator_name")).outerjoin(
@@ -549,6 +551,22 @@ async def list_orders(
         stmt = stmt.where(Order.status == status_filter)
     if node_filter:
         stmt = stmt.where(Order.current_node_id == node_filter)
+    if stage_filter:
+        stmt = stmt.where(Order.current_stage_code == stage_filter)
+    if handler_filter:
+        stmt = stmt.where(
+            exists(
+                select(1)
+                .select_from(WorkflowStageRuleAssignee)
+                .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
+                .where(
+                    WorkflowStageRuleAssignee.user_id == handler_filter,
+                    WorkflowStageRule.workflow_version_id == Order.workflow_version_id,
+                    WorkflowStageRule.stage_code == Order.current_stage_code,
+                    WorkflowStageRule.enabled.is_(True),
+                )
+            )
+        )
     if search:
         pattern = f"%{search}%"
         stmt = stmt.where(
@@ -587,7 +605,81 @@ async def list_orders(
     for order, creator_name in result.all():
         order.creator_name = creator_name
         orders.append(order)
+    handler_names = await _current_handler_names(db, orders)
+    for order in orders:
+        order.current_handler_name = handler_names.get(
+            (order.workflow_version_id, order.current_stage_code)
+        )
     return orders, total
+
+
+async def _current_handler_names(
+    db: AsyncSession, orders: list[Order]
+) -> dict[tuple[int, Optional[str]], str]:
+    """Resolve active assignees for the exact workflow version and stage of each order."""
+    keys = {
+        (order.workflow_version_id, order.current_stage_code)
+        for order in orders
+        if order.workflow_version_id and order.current_stage_code
+    }
+    if not keys:
+        return {}
+    conditions = [
+        and_(
+            WorkflowStageRule.workflow_version_id == version_id,
+            WorkflowStageRule.stage_code == stage_code,
+        )
+        for version_id, stage_code in keys
+    ]
+    result = await db.execute(
+        select(
+            WorkflowStageRule.workflow_version_id,
+            WorkflowStageRule.stage_code,
+            User.display_name,
+        )
+        .select_from(WorkflowStageRuleAssignee)
+        .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
+        .join(User, User.id == WorkflowStageRuleAssignee.user_id)
+        .where(
+            WorkflowStageRule.enabled.is_(True),
+            User.is_active.is_(True),
+            or_(*conditions),
+        )
+        .order_by(User.display_name, User.id)
+    )
+    names: dict[tuple[int, Optional[str]], list[str]] = {}
+    for version_id, stage_code, display_name in result.all():
+        names.setdefault((version_id, stage_code), []).append(display_name)
+    return {key: "、".join(values) for key, values in names.items()}
+
+
+async def get_current_handler_name(db: AsyncSession, order: Order) -> Optional[str]:
+    """Return the configured active handler name(s) for an order's current stage."""
+    return (await _current_handler_names(db, [order])).get(
+        (order.workflow_version_id, order.current_stage_code)
+    )
+
+
+async def list_order_filter_options(db: AsyncSession) -> list[dict[str, int | str]]:
+    """Return active handlers configured in the published workflow."""
+    try:
+        version = await get_published_version(db)
+    except LookupError:
+        return []
+    result = await db.execute(
+        select(User.id, User.display_name)
+        .select_from(WorkflowStageRuleAssignee)
+        .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
+        .join(User, User.id == WorkflowStageRuleAssignee.user_id)
+        .where(
+            WorkflowStageRule.workflow_version_id == version.id,
+            WorkflowStageRule.enabled.is_(True),
+            User.is_active.is_(True),
+        )
+        .distinct()
+        .order_by(User.display_name, User.id)
+    )
+    return [{"id": user_id, "name": display_name} for user_id, display_name in result.all()]
 
 async def get_order_history(
     db: AsyncSession, order_id: int

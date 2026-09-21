@@ -20,8 +20,20 @@
         clearable
         @update:value="(value) => updateListContext({ nodeFilter: value, page: 1 })"
       />
-      <n-select class="visual-filter" placeholder="全部节点" disabled />
-      <n-select class="visual-filter" placeholder="全部处理人" disabled />
+      <n-select
+        v-model:value="stageFilter"
+        :options="stageOpts"
+        placeholder="全部节点"
+        clearable
+        @update:value="(value) => updateListContext({ stageFilter: value, page: 1 })"
+      />
+      <n-select
+        v-model:value="handlerFilter"
+        :options="handlerOpts"
+        placeholder="全部处理人"
+        clearable
+        @update:value="(value) => updateListContext({ handlerFilter: value, page: 1 })"
+      />
       <n-select
         v-model:value="filterType"
         :options="lifecycleOpts"
@@ -29,7 +41,6 @@
         clearable
         @update:value="(value) => updateListContext({ filterType: value, page: 1 })"
       />
-      <n-select class="visual-filter" placeholder="ERP 状态：全部" disabled />
       <n-input
         v-model:value="search"
         class="search-filter"
@@ -53,11 +64,11 @@
 </template>
 
 <script setup>
-import { computed, h, ref, watch } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NInput, NSelect, NTag, useMessage } from 'naive-ui'
 import OrderTable from '../components/OrderTable.vue'
-import { listOrders } from '../api/orders'
+import { getOrderFilterOptions, listOrders } from '../api/orders'
 import { formatDateTime } from '../utils/time'
 import { filterTypeMap, nodeLabels, phaseLabels, stageLabels } from '../utils/constants'
 import { orderDetailLocation, orderListReturnPath } from '../utils/order-navigation'
@@ -69,12 +80,16 @@ const orders = ref([])
 const loading = ref(false)
 const search = ref('')
 const nodeFilter = ref(null)
+const stageFilter = ref(null)
+const handlerFilter = ref(null)
+const handlerOpts = ref([])
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const filterType = ref(null)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
 const nodeOpts = [1, 2, 3, 4, 5, 6].map((id) => ({ label: phaseLabels[id] || nodeLabels[id], value: id }))
+const stageOpts = Object.entries(stageLabels).map(([value, label]) => ({ label, value }))
 const lifecycleOpts = Object.entries(filterTypeMap).map(([value, item]) => ({ label: item.label, value }))
 
 const activeFilter = computed(() => {
@@ -86,32 +101,32 @@ const columns = [
   {
     title: '询案号 / 立项号',
     key: 'order_meta',
-    width: 210,
+    width: 220,
     render(row) {
       return h('div', { class: 'order-meta' }, [
-        h('strong', `询案：${row.inquiry_no || '待填写'}`),
-        h('span', `立项：${row.project_no || '待补充'}`),
+        h('div', { class: 'order-line inquiry' }, `询案号：${row.inquiry_no || '待填写'}`),
+        h('div', { class: 'order-line project' }, `立项号：${row.project_no || '待补充'}`),
       ])
     },
   },
-  { title: '客户', key: 'customer_name', width: 150, ellipsis: { tooltip: true } },
+  { title: '客户', key: 'customer_name', width: 120, ellipsis: { tooltip: true } },
   {
     title: '客户等级',
     key: 'customer_level',
-    width: 100,
+    width: 120,
     render: row => row.customer_level || '—',
   },
   {
     title: '数量',
     key: 'quantity',
-    width: 90,
+    width: 120,
     align: 'right',
     render: row => row.quantity ?? '—',
   },
   {
     title: '当前阶段',
     key: 'current_node_id',
-    width: 125,
+    width: 120,
     render(row) {
       return h(NTag, { class: ['phase-tag', phaseClass(row.current_node_id)], size: 'small', bordered: false }, { default: () => phaseLabels[row.current_node_id] || nodeLabels[row.current_node_id] || '未分配阶段' })
     },
@@ -119,14 +134,14 @@ const columns = [
   {
     title: '当前节点',
     key: 'current_stage_code',
-    width: 205,
+    width: 120,
     ellipsis: { tooltip: true },
     render: row => stageLabels[row.current_stage_code] || nodeLabels[row.current_node_id] || '待处理',
   },
   {
     title: '当前处理人',
     key: 'handler',
-    width: 130,
+    width: 120,
     render(row) {
       return row.current_handler_name || row.handler_name || '待配置'
     },
@@ -134,7 +149,7 @@ const columns = [
   {
     title: '状态',
     key: 'status',
-    width: 104,
+    width: 120,
     render(row) {
       return h(NTag, { class: 'lifecycle', type: lifecycleType(row.status), size: 'small', bordered: false }, { default: () => lifecycleLabel(row.status) })
     },
@@ -142,7 +157,7 @@ const columns = [
   {
     title: '创建人',
     key: 'creator_name',
-    width: 110,
+    width: 120,
     render: row => row.creator_name || '—',
   },
   {
@@ -150,6 +165,12 @@ const columns = [
     key: 'created_at',
     width: 165,
     render: row => formatDateTime(row.created_at),
+  },
+  {
+    title: '更新时间',
+    key: 'updated_at',
+    width: 165,
+    render: row => formatDateTime(row.updated_at),
   },
   {
     title: '操作',
@@ -187,6 +208,8 @@ function listQuery(state = {}) {
     filter_type: state.filterType,
     search: state.search,
     node: state.nodeFilter,
+    stage: state.stageFilter,
+    handler: state.handlerFilter,
     page: state.page,
     page_size: state.pageSize,
   }).filter(([, value]) => value !== undefined && value !== null && value !== ''))
@@ -197,6 +220,8 @@ function updateListContext(changes) {
     filterType: filterType.value,
     search: search.value,
     nodeFilter: nodeFilter.value,
+    stageFilter: stageFilter.value,
+    handlerFilter: handlerFilter.value,
     page: page.value,
     pageSize: pageSize.value,
     ...changes,
@@ -209,6 +234,8 @@ function openDetail(id) {
     filterType: filterType.value,
     search: search.value,
     nodeFilter: nodeFilter.value,
+    stageFilter: stageFilter.value,
+    handlerFilter: handlerFilter.value,
     page: page.value,
     pageSize: pageSize.value,
   })
@@ -222,6 +249,8 @@ async function fetchData() {
       page: page.value,
       page_size: pageSize.value,
       node: nodeFilter.value,
+      stage: stageFilter.value,
+      handler: handlerFilter.value,
       search: search.value || undefined,
       filter_type: filterType.value || undefined,
     })
@@ -246,10 +275,21 @@ watch(() => route.fullPath, () => {
   filterType.value = typeof route.query.filter_type === 'string' ? route.query.filter_type : null
   search.value = typeof route.query.search === 'string' ? route.query.search : ''
   nodeFilter.value = route.query.node ? asPositiveInteger(route.query.node, null) : null
+  stageFilter.value = typeof route.query.stage === 'string' ? route.query.stage : null
+  handlerFilter.value = route.query.handler ? asPositiveInteger(route.query.handler, null) : null
   page.value = asPositiveInteger(route.query.page, 1)
   pageSize.value = asPositiveInteger(route.query.page_size, 20)
   fetchData()
 }, { immediate: true })
+
+onMounted(async () => {
+  try {
+    const response = await getOrderFilterOptions()
+    handlerOpts.value = response.data.handlers.map((handler) => ({ label: handler.name, value: handler.id }))
+  } catch {
+    handlerOpts.value = []
+  }
+})
 </script>
 
 <style scoped>
@@ -258,10 +298,8 @@ watch(() => route.fullPath, () => {
 .page-heading h1 { margin: 0; color: #17253a; font-size: 26px; font-weight: 780; }
 .page-heading p { margin: 7px 0 0; color: #71819a; font-size: 13px; }
 .active-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: #71819a; font-size: 13px; }
-.filter-bar { display: grid; grid-template-columns: repeat(5, minmax(112px, 1fr)) minmax(190px, 1.45fr); gap: 10px; margin-bottom: 16px; }
+.filter-bar { display: grid; grid-template-columns: repeat(4, minmax(112px, 1fr)) minmax(190px, 1.45fr); gap: 10px; margin-bottom: 16px; }
 .filter-bar :deep(.n-base-selection) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
-.filter-bar :deep(.n-base-selection--disabled) { opacity: 1; background: #f8fafc; }
-.filter-bar :deep(.n-base-selection--disabled .n-base-selection-placeholder) { color: #8794a8; }
 .search-filter :deep(.n-input) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
 .order-list-card { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(30, 52, 82, .06); }
 .order-list-card :deep(.n-card__content) { padding: 20px; }
@@ -270,9 +308,9 @@ watch(() => route.fullPath, () => {
 .order-list-card :deep(.n-data-table-td) { padding-top: 13px; padding-bottom: 13px; color: #223047; font-size: 13px; border-bottom-color: #e7edf4; }
 .order-list-card :deep(.n-data-table-tr:hover .n-data-table-td) { background: #f7fbff; }
 .order-list-card :deep(.n-data-table-pagination) { margin-top: 18px; }
-.order-meta strong, .order-meta span { display: block; }
-.order-meta strong { color: #1d2d44; font-size: 13px; font-weight: 700; }
-.order-meta span { margin-top: 4px; color: #71819a; font-size: 12px; }
+.order-line { display: block; white-space: normal; line-height: 1.45; }
+.order-line.inquiry { color: #1d2d44; font-size: 13px; font-weight: 700; }
+.order-line.project { margin-top: 4px; color: #71819a; font-size: 12px; }
 .phase-tag { font-weight: 600; }.phase-tag.phase-1 { color: #158260; background: #e7f7f0; }.phase-tag.phase-2 { color: #2563eb; background: #e9f1ff; }.phase-tag.phase-3 { color: #7c3aed; background: #f1e9ff; }.phase-tag.phase-4 { color: #c46a08; background: #fff2df; }.phase-tag.phase-5 { color: #cf3e45; background: #ffebed; }.phase-tag.phase-6 { color: #167c61; background: #e7f7f0; }
 .lifecycle { font-weight: 600; }
 @media (max-width: 1050px) { .filter-bar { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }

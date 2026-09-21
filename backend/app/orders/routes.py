@@ -76,6 +76,8 @@ async def list_orders(
     status: str | None = Query(default=None),
     node: int | None = Query(default=None, ge=1, le=6),
     search: str | None = Query(default=None),
+    stage: str | None = Query(default=None),
+    handler: int | None = Query(default=None, ge=1),
     filter_type: str | None = Query(default=None,
         description="dashboard card filter: today_new/in_progress/pending_tasks/paused/abnormal/today_completed/week_completed/month_completed"),
     my_nodes_only: bool = Query(default=False),
@@ -84,13 +86,26 @@ async def list_orders(
 ):
     """List orders with role-based filtering and pagination."""
     items, total = await service.list_orders(
-        db, current_user, page, page_size, status, node, search, filter_type, my_nodes_only
+        db, current_user, page, page_size, status, node, search, filter_type, my_nodes_only,
+        stage_filter=stage, handler_filter=handler,
     )
     return schemas.OrderListResponse(
         items=[schemas.OrderResponse.model_validate(o) for o in items],
         total=total,
         page=page,
         page_size=page_size,
+    )
+
+@router.get("/filter-options", response_model=schemas.OrderFilterOptionsResponse)
+async def order_filter_options(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_business_user),
+):
+    """Return workflow-backed options for the order list filters."""
+    del current_user
+    handlers = await service.list_order_filter_options(db)
+    return schemas.OrderFilterOptionsResponse(
+        handlers=[schemas.OrderFilterHandler.model_validate(item) for item in handlers]
     )
 
 @router.get("/tasks/my", response_model=schemas.WorkflowTaskListResponse)
@@ -114,6 +129,7 @@ async def get_order(
     resp.creator_name = await db.scalar(
         select(User.display_name).where(User.id == order.created_by)
     )
+    resp.current_handler_name = await service.get_current_handler_name(db, order)
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
     resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)

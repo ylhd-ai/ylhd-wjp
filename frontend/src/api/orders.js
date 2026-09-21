@@ -3,6 +3,9 @@ import api from './index'
 export function listOrders(params) {
   return api.get('/orders', { params })
 }
+export function getOrderFilterOptions() {
+  return api.get('/orders/filter-options')
+}
 
 export function myTransitionHistory(params = {}) {
   return api.get('/orders/transitions/my', { params })

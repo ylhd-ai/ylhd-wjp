@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 const testDir = path.dirname(fileURLToPath(import.meta.url))
 const createSource = fs.readFileSync(path.resolve(testDir, '../pages/OrderCreatePage.vue'), 'utf8')
 const listSource = fs.readFileSync(path.resolve(testDir, '../pages/OrderListPage.vue'), 'utf8')
+const detailSource = fs.readFileSync(path.resolve(testDir, '../pages/OrderDetailPage.vue'), 'utf8')
 const layoutSource = fs.readFileSync(path.resolve(testDir, '../components/Layout.vue'), 'utf8')
 const routerSource = fs.readFileSync(path.resolve(testDir, '../router/index.js'), 'utf8')
 const orderApiSource = fs.readFileSync(path.resolve(testDir, '../api/orders.js'), 'utf8')
@@ -38,6 +39,29 @@ describe('inquiry and order list updates', () => {
     expect(listSource).not.toContain('分支进度')
     expect(listSource).not.toContain('人工节点')
     expect(listSource).not.toContain('ERP 数据待同步')
+  })
+
+  it('makes node and handler filters interactive and removes ERP filtering', () => {
+    expect(listSource).toContain('stageFilter')
+    expect(listSource).toContain('handlerFilter')
+    expect(listSource).toContain('getOrderFilterOptions')
+    expect(listSource).not.toContain('ERP 状态')
+    expect(listSource).not.toContain('disabled')
+  })
+
+  it('uses two identifier lines and balanced data columns with two time fields', () => {
+    expect(listSource).toContain('order-line')
+    expect(listSource).toContain("title: '更新时间'")
+    expect(listSource.match(/width: 120/g)).toHaveLength(8)
+    expect(listSource.match(/width: 165/g)).toHaveLength(2)
+  })
+
+  it('shows list data and the configured handler in order detail', () => {
+    for (const field of ['customer_level', 'quantity', 'current_handler_name', 'creator_name', 'updated_at']) {
+      expect(detailSource).toContain(field)
+    }
+    expect(detailSource).toContain('当前处理人')
+    expect(detailSource).not.toContain('人工节点')
   })
 
   it('keeps the detail action readable', () => {
