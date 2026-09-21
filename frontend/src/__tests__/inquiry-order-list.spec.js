@@ -24,6 +24,15 @@ describe('inquiry and order list updates', () => {
     expect(createSource).toContain("data.append('quantity'")
   })
 
+  it('places the inquiry number before the optional customer level', () => {
+    expect(createSource.indexOf('label="询案号"')).toBeLessThan(createSource.indexOf('label="客户等级"'))
+  })
+
+  it('clears the default input hints from every inquiry field', () => {
+    expect(createSource.match(/placeholder=""/g)).toHaveLength(4)
+    expect(createSource).not.toContain('Please Input')
+  })
+
   it('shows the requested order columns and removes branch progress copy', () => {
     for (const title of ['客户等级', '数量', '创建人', '创建时间']) expect(listSource).toContain(title)
     expect(listSource).not.toContain('分支进度')

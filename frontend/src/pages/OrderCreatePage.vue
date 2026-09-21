@@ -2,16 +2,16 @@
   <n-card title="询案发起" class="page-card order-create">
     <n-form ref="formRef" :model="form" :rules="rules" label-placement="left" label-width="90">
       <n-form-item label="客户名称" path="customer_name">
-        <n-input v-model:value="form.customer_name" maxlength="128" />
-      </n-form-item>
-      <n-form-item label="客户等级" path="customer_level">
-        <n-input v-model:value="form.customer_level" maxlength="64" />
+        <n-input v-model:value="form.customer_name" maxlength="128" placeholder="" />
       </n-form-item>
       <n-form-item label="询案号" path="inquiry_no">
-        <n-input v-model:value="form.inquiry_no" maxlength="64" />
+        <n-input v-model:value="form.inquiry_no" maxlength="64" placeholder="" />
+      </n-form-item>
+      <n-form-item label="客户等级" path="customer_level">
+        <n-input v-model:value="form.customer_level" maxlength="64" placeholder="" />
       </n-form-item>
       <n-form-item label="数量" path="quantity">
-        <n-input v-model:value="form.quantity" type="number" min="0" />
+        <n-input v-model:value="form.quantity" type="number" min="0" placeholder="" />
       </n-form-item>
       <n-form-item label="附件" path="files">
         <n-upload v-model:file-list="fileList" multiple :default-upload="false" :max="10" accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip">
