@@ -3,7 +3,7 @@
     <header class="page-heading">
       <div>
         <h1>订单列表</h1>
-        <p>当前阶段、节点、ERP 分支进度和处理人一屏可见。</p>
+        <p>当前阶段、节点、客户信息和处理人一屏可见。</p>
       </div>
     </header>
 
@@ -76,7 +76,6 @@ const filterType = ref(null)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
 const nodeOpts = [1, 2, 3, 4, 5, 6].map((id) => ({ label: phaseLabels[id] || nodeLabels[id], value: id }))
 const lifecycleOpts = Object.entries(filterTypeMap).map(([value, item]) => ({ label: item.label, value }))
-const erpStageCodes = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'supply_orders_released'])
 
 const activeFilter = computed(() => {
   if (!filterType.value) return null
@@ -97,6 +96,19 @@ const columns = [
   },
   { title: '客户', key: 'customer_name', width: 150, ellipsis: { tooltip: true } },
   {
+    title: '客户等级',
+    key: 'customer_level',
+    width: 100,
+    render: row => row.customer_level || '—',
+  },
+  {
+    title: '数量',
+    key: 'quantity',
+    width: 90,
+    align: 'right',
+    render: row => row.quantity ?? '—',
+  },
+  {
     title: '当前阶段',
     key: 'current_node_id',
     width: 125,
@@ -107,23 +119,9 @@ const columns = [
   {
     title: '当前节点',
     key: 'current_stage_code',
-    minWidth: 190,
-    render(row) {
-      const isErp = erpStageCodes.has(row.current_stage_code)
-      return h('div', { class: 'stage-cell' }, [
-        h('strong', stageLabels[row.current_stage_code] || nodeLabels[row.current_node_id] || '待处理'),
-        h('span', { class: isErp ? 'erp-note' : 'manual-note' }, isErp ? 'ERP 数据待同步' : '人工节点'),
-      ])
-    },
-  },
-  {
-    title: '分支进度',
-    key: 'branch_progress',
-    width: 125,
-    render(row) {
-      const isErp = erpStageCodes.has(row.current_stage_code)
-      return h('span', { class: ['branch-progress', isErp ? 'erp' : 'manual'] }, isErp ? 'ERP 待同步' : '—')
-    },
+    width: 205,
+    ellipsis: { tooltip: true },
+    render: row => stageLabels[row.current_stage_code] || nodeLabels[row.current_node_id] || '待处理',
   },
   {
     title: '当前处理人',
@@ -142,12 +140,16 @@ const columns = [
     },
   },
   {
-    title: '更新时间',
-    key: 'updated_at',
-    width: 155,
-    render(row) {
-      return formatDateTime(row.updated_at || row.created_at)
-    },
+    title: '创建人',
+    key: 'creator_name',
+    width: 110,
+    render: row => row.creator_name || '—',
+  },
+  {
+    title: '创建时间',
+    key: 'created_at',
+    width: 165,
+    render: row => formatDateTime(row.created_at),
   },
   {
     title: '操作',
@@ -155,7 +157,7 @@ const columns = [
     width: 80,
     fixed: 'right',
     render(row) {
-      return h(NButton, { size: 'small', type: 'primary', secondary: true, onClick: () => openDetail(row.id) }, { default: () => '详情' })
+      return h(NButton, { size: 'small', type: 'primary', onClick: () => openDetail(row.id) }, { default: () => '详情' })
     },
   },
 ]
@@ -268,12 +270,10 @@ watch(() => route.fullPath, () => {
 .order-list-card :deep(.n-data-table-td) { padding-top: 13px; padding-bottom: 13px; color: #223047; font-size: 13px; border-bottom-color: #e7edf4; }
 .order-list-card :deep(.n-data-table-tr:hover .n-data-table-td) { background: #f7fbff; }
 .order-list-card :deep(.n-data-table-pagination) { margin-top: 18px; }
-.order-meta strong, .order-meta span, .stage-cell strong, .stage-cell span { display: block; }
-.order-meta strong, .stage-cell strong { color: #1d2d44; font-size: 13px; font-weight: 700; }
-.order-meta span, .stage-cell span { margin-top: 4px; color: #71819a; font-size: 12px; }
-.manual-note { color: #71819a; }.erp-note { color: #2563eb; }
+.order-meta strong, .order-meta span { display: block; }
+.order-meta strong { color: #1d2d44; font-size: 13px; font-weight: 700; }
+.order-meta span { margin-top: 4px; color: #71819a; font-size: 12px; }
 .phase-tag { font-weight: 600; }.phase-tag.phase-1 { color: #158260; background: #e7f7f0; }.phase-tag.phase-2 { color: #2563eb; background: #e9f1ff; }.phase-tag.phase-3 { color: #7c3aed; background: #f1e9ff; }.phase-tag.phase-4 { color: #c46a08; background: #fff2df; }.phase-tag.phase-5 { color: #cf3e45; background: #ffebed; }.phase-tag.phase-6 { color: #167c61; background: #e7f7f0; }
-.branch-progress { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 15px; font-size: 12px; }.branch-progress.erp { color: #176e55; background: #e4f7ee; }.branch-progress.manual { color: #71819a; background: #f3f5f8; }
 .lifecycle { font-weight: 600; }
 @media (max-width: 1050px) { .filter-bar { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
 @media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; }.filter-bar { grid-template-columns: 1fr 1fr; }.search-filter { grid-column: 1 / -1; }.order-list-card :deep(.n-card__content) { padding: 12px; } }

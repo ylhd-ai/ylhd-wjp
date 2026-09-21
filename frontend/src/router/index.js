@@ -9,7 +9,6 @@ const routes = [
       { path: 'dashboard', name: 'Dashboard', component: () => import('../pages/DashboardPage.vue'), meta: { plane: 'business' } },
       { path: 'orders', name: 'OrderList', component: () => import('../pages/OrderListPage.vue'), meta: { plane: 'business' } },
       { path: 'orders/create', name: 'OrderCreate', component: () => import('../pages/OrderCreatePage.vue'), meta: { plane: 'business', canCreateOrders: true } },
-      { path: 'orders/entry-history', name: 'EntryHistory', component: () => import('../pages/EntryHistoryPage.vue'), meta: { plane: 'business', entryHistory: true } },
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true, meta: { plane: 'business' } },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { plane: 'business', role: 'admin' } },
       { path: 'workflow-config', name: 'WorkflowConfig', component: () => import('../pages/WorkflowConfigPage.vue'), meta: { plane: 'business', role: 'admin' } },
@@ -39,11 +38,6 @@ export function canAccessRoute(to, store) {
   if (to.meta?.plane === 'technical' && store.role !== 'developer_admin') return false
   if (to.meta?.canCreateOrders) {
     return store.canCreateOrders === true || store.canCreateOrders?.value === true
-  }
-  if (to.meta?.entryHistory) {
-    if (store.role === 'admin' || store.role === 'developer_admin') return false
-    return ['user', 'viewer', 'approver'].includes(store.role)
-      || store.canCreateOrders === true || store.canCreateOrders?.value === true
   }
   return true
 }

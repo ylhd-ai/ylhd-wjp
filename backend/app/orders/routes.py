@@ -46,12 +46,22 @@ async def create_order(
 async def create_inquiry(
     customer_name: str = Form(...),
     inquiry_no: str = Form(...),
+    customer_level: str | None = Form(default=None),
+    quantity: float | None = Form(default=None),
     files: list[UploadFile] = File(...),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
     try:
-        order = await service.create_inquiry(db, inquiry_no, customer_name, files, current_user)
+        order = await service.create_inquiry(
+            db,
+            inquiry_no,
+            customer_name,
+            files,
+            current_user,
+            customer_level=customer_level,
+            quantity=quantity,
+        )
         await db.refresh(order)
         return order
     except ValueError as exc:
@@ -83,42 +93,6 @@ async def list_orders(
         page_size=page_size,
     )
 
-
-
-@router.get("/entry-history", response_model=schemas.EntryHistoryResponse)
-async def entry_history(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
-    search: str | None = Query(default=None),
-    status: str | None = Query(default=None),
-    start_date: datetime | None = Query(default=None),
-    end_date: datetime | None = Query(default=None),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_business_user),
-):
-    """List order entry history within the role's allowed scope."""
-    if current_user.role == "admin":
-        raise HTTPException(status_code=403, detail="管理员不能查看录入历史")
-    if current_user.role != "viewer" and not current_user.can_create_orders:
-        raise HTTPException(status_code=403, detail="没有录入历史查看权限")
-    items, total = await service.get_entry_history(
-        db,
-        current_user,
-        page=page,
-        page_size=page_size,
-        search=search,
-        status_filter=status,
-        start_date=start_date,
-        end_date=end_date,
-    )
-    return schemas.EntryHistoryResponse(
-        items=[schemas.EntryHistoryItem.model_validate(item) for item in items],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
-
-
 @router.get("/tasks/my", response_model=schemas.WorkflowTaskListResponse)
 async def my_workflow_tasks(
     db: AsyncSession = Depends(get_db),
@@ -137,6 +111,9 @@ async def get_order(
     order = await _get_order_detail_access(db, order_id, current_user)
 
     resp = schemas.OrderResponse.model_validate(order)
+    resp.creator_name = await db.scalar(
+        select(User.display_name).where(User.id == order.created_by)
+    )
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
     resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)

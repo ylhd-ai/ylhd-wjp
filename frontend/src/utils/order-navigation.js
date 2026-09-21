@@ -1,6 +1,5 @@
 const allowedReturnPaths = new Set([
   '/orders',
-  '/orders/entry-history',
   '/transition-history',
 ])
 

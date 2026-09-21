@@ -264,19 +264,29 @@ def can_delete_inquiry_file(file: InquiryFile, user: User) -> bool:
 
 
 async def create_inquiry(
-    db: AsyncSession, inquiry_no: str, customer_name: str, uploads: list, user: User
+    db: AsyncSession,
+    inquiry_no: str,
+    customer_name: str,
+    uploads: list,
+    user: User,
+    *,
+    customer_level: Optional[str] = None,
+    quantity: Optional[float] = None,
 ) -> Order:
     """Create an inquiry and place it at the first material update stage."""
     if not user.can_create_orders:
         raise ValueError("没有询案发起权限")
     inquiry_no = (inquiry_no or "").strip()
     customer_name = (customer_name or "").strip()
+    customer_level = (customer_level or "").strip() or None
     if not inquiry_no:
         raise ValueError("询案号不能为空")
     if not customer_name:
         raise ValueError("客户名称不能为空")
     if not uploads:
         raise ValueError("至少上传一个附件")
+    if quantity is not None and quantity < 0:
+        raise ValueError("数量不能小于0")
     if await db.scalar(select(Order.id).where(Order.inquiry_no == inquiry_no).limit(1)):
         raise ValueError("询案号已存在")
     published_version = await get_published_version(db)
@@ -284,6 +294,8 @@ async def create_inquiry(
         order_no=_generate_order_no(),
         inquiry_no=inquiry_no,
         customer_name=customer_name,
+        customer_level=customer_level,
+        quantity=quantity,
         current_node_id=1,
         current_stage_code="inquiry_start",
         current_stage_entered_at=datetime.now(timezone.utc).replace(tzinfo=None),
@@ -452,74 +464,6 @@ async def create_order(db: AsyncSession, data: dict, user: User) -> Order:
     await db.refresh(order)
     return order
 
-async def get_entry_history(
-    db: AsyncSession,
-    user: User,
-    page: int = 1,
-    page_size: int = 20,
-    search: Optional[str] = None,
-    status_filter: Optional[str] = None,
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-) -> tuple[list[dict], int]:
-    """Return entry history within the user's allowed scope.
-
-    Viewers can inspect all entry records. Other non-admin users can inspect
-    only orders they created. Administrators are deliberately excluded from
-    this endpoint by policy, even though they can inspect orders elsewhere.
-    """
-    if user.role == "admin":
-        return [], 0
-
-    stmt = (
-        select(Order, User.display_name.label("creator_name"))
-        .outerjoin(User, Order.created_by == User.id)
-    )
-    if user.role != "viewer":
-        stmt = stmt.where(Order.created_by == user.id)
-    if search:
-        stmt = stmt.where(
-            or_(
-                Order.inquiry_no.ilike(f"%{search}%"),
-                Order.customer_name.ilike(f"%{search}%"),
-            )
-        )
-    if status_filter:
-        stmt = stmt.where(Order.status == status_filter)
-    if start_date:
-        stmt = stmt.where(Order.created_at >= start_date)
-    if end_date:
-        stmt = stmt.where(Order.created_at < end_date)
-
-    total = int((await db.execute(
-        select(func.count()).select_from(stmt.subquery())
-    )).scalar() or 0)
-    result = await db.execute(
-        stmt.order_by(Order.created_at.desc(), Order.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    )
-    items = []
-    for order, creator_name in result.all():
-        item = {
-            "id": order.id,
-            "inquiry_no": order.inquiry_no,
-            "customer_name": order.customer_name,
-            "product_desc": order.product_desc,
-            "amount": order.amount or 0,
-            "delivery_date": order.delivery_date,
-            "current_node_id": order.current_node_id,
-            "status": order.status,
-            "version": order.version,
-            "created_by": order.created_by,
-            "created_at": order.created_at,
-            "updated_at": order.updated_at,
-            "creator_name": creator_name,
-        }
-        items.append(item)
-    return items, total
-
-
 async def get_my_transition_history(
     db: AsyncSession,
     user: User,
@@ -598,7 +542,9 @@ async def list_orders(
     my_nodes_only: bool = False,
 ) -> tuple[list[Order], int]:
     """List orders within the current user's owner-or-stage-assignee scope."""
-    stmt = select(Order)
+    stmt = select(Order, User.display_name.label("creator_name")).outerjoin(
+        User, Order.created_by == User.id
+    )
     if status_filter:
         stmt = stmt.where(Order.status == status_filter)
     if node_filter:
@@ -632,8 +578,16 @@ async def list_orders(
     if my_nodes_only:
         stmt = stmt.where(Order.created_by != user.id)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
-    result = await db.execute(stmt.order_by(Order.created_at.desc()).offset((page - 1) * page_size).limit(page_size))
-    return list(result.scalars().all()), total
+    result = await db.execute(
+        stmt.order_by(Order.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    orders = []
+    for order, creator_name in result.all():
+        order.creator_name = creator_name
+        orders.append(order)
+    return orders, total
 
 async def get_order_history(
     db: AsyncSession, order_id: int

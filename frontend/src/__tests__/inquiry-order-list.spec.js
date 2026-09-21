@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const testDir = path.dirname(fileURLToPath(import.meta.url))
+const createSource = fs.readFileSync(path.resolve(testDir, '../pages/OrderCreatePage.vue'), 'utf8')
+const listSource = fs.readFileSync(path.resolve(testDir, '../pages/OrderListPage.vue'), 'utf8')
+const layoutSource = fs.readFileSync(path.resolve(testDir, '../components/Layout.vue'), 'utf8')
+const routerSource = fs.readFileSync(path.resolve(testDir, '../router/index.js'), 'utf8')
+const orderApiSource = fs.readFileSync(path.resolve(testDir, '../api/orders.js'), 'utf8')
+
+describe('inquiry and order list updates', () => {
+  it('adds optional customer level and quantity fields without input hints', () => {
+    expect(createSource).toContain('customer_level')
+    expect(createSource).toContain('quantity')
+    expect(createSource).toContain('type="number"')
+    expect(createSource).not.toContain('placeholder="请输入客户名称"')
+    expect(createSource).not.toContain('placeholder="例如：XJ-202608-001"')
+  })
+
+  it('submits optional customer fields only when they have values', () => {
+    expect(createSource).toContain("data.append('customer_level'")
+    expect(createSource).toContain("data.append('quantity'")
+  })
+
+  it('shows the requested order columns and removes branch progress copy', () => {
+    for (const title of ['客户等级', '数量', '创建人', '创建时间']) expect(listSource).toContain(title)
+    expect(listSource).not.toContain('分支进度')
+    expect(listSource).not.toContain('人工节点')
+    expect(listSource).not.toContain('ERP 数据待同步')
+  })
+
+  it('keeps the detail action readable', () => {
+    expect(listSource).toContain("type: 'primary'")
+    expect(listSource).not.toContain("secondary: true")
+  })
+
+  it('removes the duplicate inquiry entry history surface', () => {
+    expect(layoutSource).not.toContain('询案发起历史')
+    expect(routerSource).not.toContain('EntryHistory')
+    expect(orderApiSource).not.toContain('entryHistory')
+  })
+})

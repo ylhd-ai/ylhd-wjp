@@ -37,7 +37,6 @@ describe('order detail navigation', () => {
 
   it('allows exact internal list pages as return targets', () => {
     expect(resolveOrderDetailReturnTo('/orders?page=2')).toBe('/orders?page=2')
-    expect(resolveOrderDetailReturnTo('/orders/entry-history?status=pending')).toBe('/orders/entry-history?status=pending')
     expect(resolveOrderDetailReturnTo('/approval-history?page=2')).toBe('/orders')
   })
 

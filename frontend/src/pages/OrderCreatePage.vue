@@ -2,10 +2,16 @@
   <n-card title="询案发起" class="page-card order-create">
     <n-form ref="formRef" :model="form" :rules="rules" label-placement="left" label-width="90">
       <n-form-item label="客户名称" path="customer_name">
-        <n-input v-model:value="form.customer_name" maxlength="128" placeholder="请输入客户名称" />
+        <n-input v-model:value="form.customer_name" maxlength="128" />
+      </n-form-item>
+      <n-form-item label="客户等级" path="customer_level">
+        <n-input v-model:value="form.customer_level" maxlength="64" />
       </n-form-item>
       <n-form-item label="询案号" path="inquiry_no">
-        <n-input v-model:value="form.inquiry_no" maxlength="64" placeholder="例如：XJ-202608-001" />
+        <n-input v-model:value="form.inquiry_no" maxlength="64" />
+      </n-form-item>
+      <n-form-item label="数量" path="quantity">
+        <n-input v-model:value="form.quantity" type="number" min="0" />
       </n-form-item>
       <n-form-item label="附件" path="files">
         <n-upload v-model:file-list="fileList" multiple :default-upload="false" :max="10" accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip">
@@ -32,7 +38,7 @@ const message = useMessage()
 const formRef = ref(null)
 const submitting = ref(false)
 const fileList = ref([])
-const form = reactive({ customer_name: '', inquiry_no: '' })
+const form = reactive({ customer_name: '', customer_level: '', inquiry_no: '', quantity: '' })
 const rules = {
   customer_name: [{ required: true, message: '请输入客户名称', trigger: ['input', 'blur'] }],
   inquiry_no: [{ required: true, message: '请输入询案号', trigger: ['input', 'blur'] }],
@@ -45,7 +51,9 @@ async function submit() {
   try {
     const data = new FormData()
     data.append('customer_name', form.customer_name)
+    if (form.customer_level.trim()) data.append('customer_level', form.customer_level.trim())
     data.append('inquiry_no', form.inquiry_no)
+    if (form.quantity !== '') data.append('quantity', form.quantity)
     fileList.value.forEach(item => { if (item.file) data.append('files', item.file) })
     const response = await createInquiry(data)
     message.success('询案已发起')

@@ -87,18 +87,6 @@ describe('frontend regression fixes', () => {
     expect(readPage('OrderDetailPage.vue')).not.toContain('max-width:1160px')
   })
 
-  it('normalizes inquiry history statuses before showing business labels', () => {
-    const source = fs.readFileSync(
-      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/EntryHistoryPage.vue'),
-      'utf8',
-    )
-
-    expect(source).toContain('normalizeLifecycleStatus')
-    expect(source).toContain('entryStatusLabel')
-    expect(source).toContain("replace(/[\\s-]+/g, '_')")
-    expect(source).toContain('entryStatusLabel(normalizeLifecycleStatus(row.status))')
-  })
-
   it('surfaces order list query failures instead of silently showing an empty table', () => {
     const source = fs.readFileSync(
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/OrderListPage.vue'),

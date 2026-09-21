@@ -49,9 +49,6 @@ export function buildMenuOptions(store) {
     { label: '订单列表', key: '/orders' },
   ]
   if (canCreateOrders) items.push({ label: '询案发起', key: '/orders/create' })
-  if (!isAdmin && (role === 'user' || role === 'viewer' || role === 'approver' || canCreateOrders)) {
-    items.push({ label: '询案发起历史', key: '/orders/entry-history' })
-  }
   if (isAdmin) {
     items.push({
       label: '业务管理',

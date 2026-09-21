@@ -28,8 +28,10 @@ class OrderResponse(BaseModel):
     id: int
     inquiry_no: Optional[str] = None
     customer_name: str
+    customer_level: Optional[str] = None
     project_no: Optional[str] = None
     product_desc: Optional[str] = None
+    quantity: Optional[float] = None
     amount: float
     delivery_date: Optional[datetime] = None
     current_node_id: int
@@ -37,6 +39,7 @@ class OrderResponse(BaseModel):
     status: str
     version: int
     created_by: Optional[int] = None
+    creator_name: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     can_edit_files: bool = False
@@ -57,18 +60,6 @@ class OrderListResponse(BaseModel):
     page: int
     page_size: int
 
-
-class EntryHistoryItem(OrderResponse):
-    """Order entry history item with the creator display name."""
-    creator_name: Optional[str] = None
-
-
-class EntryHistoryResponse(BaseModel):
-    """Paginated order entry history."""
-    items: list[EntryHistoryItem]
-    total: int
-    page: int
-    page_size: int
 
 class MaterialRejectRequest(BaseModel):
     comment: str = Field(..., min_length=1, max_length=2000)

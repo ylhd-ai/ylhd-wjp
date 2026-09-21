@@ -3,9 +3,6 @@ import api from './index'
 export function listOrders(params) {
   return api.get('/orders', { params })
 }
-export function entryHistory(params = {}) {
-  return api.get('/orders/entry-history', { params })
-}
 
 export function myTransitionHistory(params = {}) {
   return api.get('/orders/transitions/my', { params })

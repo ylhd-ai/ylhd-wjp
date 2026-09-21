@@ -303,3 +303,98 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
                     db, "XJ-SELF-001", "Self Review Customer", [upload], creator
                 )
             self.assertEqual("inquiry_start", order.current_stage_code)
+
+    async def test_inquiry_creation_accepts_optional_customer_fields(self):
+        async with self.sessions() as db:
+            creator = User(
+                wecom_userid="optional-fields-creator",
+                display_name="Optional Fields",
+                password_hash="",
+                role="viewer",
+                can_create_orders=True,
+            )
+            db.add(creator)
+            await db.flush()
+            upload = UploadFile(filename="optional.xlsx", file=BytesIO(b"xlsx-content"))
+            with TemporaryDirectory() as temp_dir, patch(
+                "app.orders.files.get_settings",
+                return_value=SimpleNamespace(
+                    inquiry_staging_root=temp_dir,
+                    inquiry_archive_root=temp_dir,
+                    inquiry_max_file_bytes=20 * 1024 * 1024,
+                    inquiry_max_files=10,
+                ),
+            ):
+                order = await service.create_inquiry(
+                    db,
+                    "XJ-OPTIONAL-001",
+                    "可选字段客户",
+                    [upload],
+                    creator,
+                    customer_level="  A级客户 ",
+                    quantity=12.5,
+                )
+            self.assertEqual("A级客户", order.customer_level)
+            self.assertEqual(12.5, order.quantity)
+
+    async def test_inquiry_creation_allows_optional_customer_fields_to_be_omitted(self):
+        async with self.sessions() as db:
+            creator = User(
+                wecom_userid="optional-fields-omitted",
+                display_name="Optional Fields Omitted",
+                password_hash="",
+                role="viewer",
+                can_create_orders=True,
+            )
+            db.add(creator)
+            await db.flush()
+            upload = UploadFile(filename="omitted.xlsx", file=BytesIO(b"xlsx-content"))
+            with TemporaryDirectory() as temp_dir, patch(
+                "app.orders.files.get_settings",
+                return_value=SimpleNamespace(
+                    inquiry_staging_root=temp_dir,
+                    inquiry_archive_root=temp_dir,
+                    inquiry_max_file_bytes=20 * 1024 * 1024,
+                    inquiry_max_files=10,
+                ),
+            ):
+                order = await service.create_inquiry(
+                    db,
+                    "XJ-OPTIONAL-002",
+                    "未填写等级客户",
+                    [upload],
+                    creator,
+                )
+            self.assertIsNone(order.customer_level)
+            self.assertIsNone(order.quantity)
+
+    async def test_inquiry_creation_rejects_negative_quantity(self):
+        async with self.sessions() as db:
+            creator = User(
+                wecom_userid="negative-quantity-creator",
+                display_name="Negative Quantity",
+                password_hash="",
+                role="viewer",
+                can_create_orders=True,
+            )
+            db.add(creator)
+            await db.flush()
+            upload = UploadFile(filename="negative.xlsx", file=BytesIO(b"xlsx-content"))
+            with TemporaryDirectory() as temp_dir, patch(
+                "app.orders.files.get_settings",
+                return_value=SimpleNamespace(
+                    inquiry_staging_root=temp_dir,
+                    inquiry_archive_root=temp_dir,
+                    inquiry_max_file_bytes=20 * 1024 * 1024,
+                    inquiry_max_files=10,
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "数量不能小于0"):
+                    await service.create_inquiry(
+                        db,
+                        "XJ-NEGATIVE-001",
+                        "负数客户",
+                        [upload],
+                        creator,
+                        quantity=-1,
+                    )
