@@ -20,7 +20,7 @@ describe('continuous order flow', () => {
       'shipment_application', 'shipment_finance_review', 'oqc_sampling', 'finished_goods_shipped', 'case_closed',
     ])
     expect(stages.find(stage => stage.code === 'bom_supplement')).toMatchObject({ phase: '询案阶段', status: 'current' })
-    expect(stages.find(stage => stage.code === 'erp_order_reviewed')).toMatchObject({ statusSource: 'erp_placeholder' })
+    expect(stages.find(stage => stage.code === 'erp_order_reviewed')).toMatchObject({ statusSource: 'erp' })
   })
 
   it('states the destination after a material stage is completed', () => {

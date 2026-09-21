@@ -107,7 +107,7 @@ const summaryCards = computed(() => [
   { key: 'pending_tasks', label: '当前待处理', value: summary.value.pending_tasks || 0, helper: '等待节点处理', tone: 'blue', filterKey: 'pending_tasks' },
   { key: 'pmc', label: 'PMC 阶段', value: countForNode(3), helper: '按阶段汇总', tone: 'purple', filterKey: 'node:3' },
   { key: 'paused_orders', label: '已暂停订单', value: summary.value.paused_orders || 0, helper: '等待恢复处理', tone: 'orange', filterKey: 'paused' },
-  { key: 'erp_sync_abnormal', label: 'ERP 同步异常', value: summary.value.erp_sync_abnormal || 0, helper: '当前未接入真实 ERP', tone: 'red', filterKey: 'abnormal' },
+  { key: 'erp_sync_abnormal', label: 'ERP 同步异常', value: summary.value.erp_sync_abnormal || 0, helper: '来自已接入 ERP 的实际同步结果', tone: 'red', filterKey: 'abnormal' },
   { key: 'today_completed', label: '今日已结案', value: summary.value.today_completed || 0, helper: '结案完成后自动归档', tone: 'green', filterKey: 'today_completed' },
 ])
 

@@ -18,9 +18,7 @@ from app.erp.models import (
 from app.workflow.level_models import (
     OrderStageAssignee, OrderStageConfig,
 )
-from app.workflow.config_models import (
-    WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog,
-)
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog
 from app.admin.models import AdminAuditLog
 
 config = context.config

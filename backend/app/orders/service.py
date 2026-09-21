@@ -10,7 +10,7 @@ from app.orders.filters import week_cond, month_cond
 from app.auth.models import User, NodeTransition
 from app.workflow.level_models import OrderStageAssignee
 
-from app.workflow.config_service import get_order_stage_rule, get_published_version
+from app.workflow.config_service import get_order_stage_rule
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import get_stage
 from app.orders import files as inquiry_files
@@ -111,7 +111,6 @@ async def update_project_no(db: AsyncSession, order: Order, user: User, project_
         to_node=order.current_node_id,
         from_stage_code=order.current_stage_code,
         to_stage_code=order.current_stage_code,
-        workflow_version_id=order.workflow_version_id,
         action="project_update",
         operator_id=user.id,
         comment=f"更新立项号：{project_no}",
@@ -146,7 +145,6 @@ def _select_configured_target(targets: set[str], requested_target: str | None, a
 
 async def _get_rule_for_stage(db: AsyncSession, order: Order, stage_code: str):
     lookup_order = SimpleNamespace(
-        workflow_version_id=order.workflow_version_id,
         current_stage_code=stage_code,
     )
     try:
@@ -179,7 +177,7 @@ async def complete_inquiry_stage(
             raise ValueError("请先选择并绑定金蝶销售订单，再完成本节点")
     if not await _is_runtime_rule_assignee(rule, user):
         raise PermissionError("您不是当前资料节点的处理人")
-    if rule.file_policy == "edit":
+    if rule.file_policy in {"edit_existing", "edit"}:
         sessions = (await db.execute(
             select(InquiryEditorSession).where(InquiryEditorSession.order_id == order.id)
         )).scalars().all()
@@ -216,12 +214,11 @@ async def complete_inquiry_stage(
         to_node=next_stage.parent_node_id,
         from_stage_code=stage.code,
         to_stage_code=next_stage.code,
-        workflow_version_id=order.workflow_version_id,
         action=f"stage_{action_name}",
         operator_id=user.id,
         comment=f"{stage.label} -> {next_stage.label}",
     ))
-    if rule.file_policy in {"view", "upload", "edit"} and next_rule.file_policy == "none":
+    if rule.file_policy in {"view", "edit_existing", "upload", "edit"} and next_rule.file_policy == "none":
         await inquiry_files.archive_inquiry_folder(db, order, user)
     await db.flush()
     return order
@@ -230,7 +227,7 @@ async def complete_inquiry_stage(
 async def reject_inquiry_stage(
     db: AsyncSession, order: Order, user: User, comment: str, target_stage_code: str | None = None
 ) -> Order:
-    """Reject to an administrator-configured target in this order's version."""
+    """Reject to an administrator-configured target for the current node."""
     stage = get_stage(order.current_stage_code)
     if stage is None:
         raise ValueError("当前节点不在固定流程目录中")
@@ -258,7 +255,6 @@ async def reject_inquiry_stage(
         to_node=previous_stage.parent_node_id,
         from_stage_code=stage.code,
         to_stage_code=previous_stage.code,
-        workflow_version_id=order.workflow_version_id,
         action="stage_reject",
         operator_id=user.id,
         comment=comment,
@@ -297,7 +293,6 @@ async def create_inquiry(
         raise ValueError("数量不能小于0")
     if await db.scalar(select(Order.id).where(Order.inquiry_no == inquiry_no).limit(1)):
         raise ValueError("询案号已存在")
-    published_version = await get_published_version(db)
     order = Order(
         order_no=_generate_order_no(),
         inquiry_no=inquiry_no,
@@ -307,7 +302,6 @@ async def create_inquiry(
         current_node_id=1,
         current_stage_code="inquiry_start",
         current_stage_entered_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        workflow_version_id=published_version.id,
         status="in_progress",
         created_by=user.id,
     )
@@ -324,7 +318,6 @@ async def create_inquiry(
         to_node=1,
         from_stage_code="inquiry_start",
         to_stage_code="inquiry_start",
-        workflow_version_id=order.workflow_version_id,
         action="submit",
         operator_id=user.id,
         comment="询案发起",
@@ -340,7 +333,7 @@ async def can_edit_inquiry_files(db: AsyncSession, order: Order, user: User) -> 
         rule = await _get_current_runtime_rule(db, order)
     except ValueError:
         return False
-    return rule.enabled and rule.file_policy == "edit" and await _is_runtime_rule_assignee(rule, user)
+    return rule.enabled and rule.file_policy in {"edit_existing", "edit"} and await _is_runtime_rule_assignee(rule, user)
 
 
 async def can_upload_inquiry_files(db: AsyncSession, order: Order, user: User) -> bool:
@@ -445,7 +438,6 @@ def _apply_user_filter(stmt, user: User):
         .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
         .where(
             WorkflowStageRuleAssignee.user_id == user.id,
-            WorkflowStageRule.workflow_version_id == Order.workflow_version_id,
             WorkflowStageRule.stage_code == Order.current_stage_code,
         )
     )
@@ -569,7 +561,6 @@ async def list_orders(
                 .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
                 .where(
                     WorkflowStageRuleAssignee.user_id == handler_filter,
-                    WorkflowStageRule.workflow_version_id == Order.workflow_version_id,
                     WorkflowStageRule.stage_code == Order.current_stage_code,
                     WorkflowStageRule.enabled.is_(True),
                 )
@@ -615,72 +606,48 @@ async def list_orders(
         orders.append(order)
     handler_names = await _current_handler_names(db, orders)
     for order in orders:
-        order.current_handler_name = handler_names.get(
-            (order.workflow_version_id, order.current_stage_code)
-        )
+        order.current_handler_name = handler_names.get(order.current_stage_code)
     return orders, total
 
 
 async def _current_handler_names(
     db: AsyncSession, orders: list[Order]
-) -> dict[tuple[int, Optional[str]], str]:
-    """Resolve active assignees for the exact workflow version and stage of each order."""
-    keys = {
-        (order.workflow_version_id, order.current_stage_code)
-        for order in orders
-        if order.workflow_version_id and order.current_stage_code
-    }
-    if not keys:
+) -> dict[str, str]:
+    """Resolve active assignees for each order's current node."""
+    stage_codes = {order.current_stage_code for order in orders if order.current_stage_code}
+    if not stage_codes:
         return {}
-    conditions = [
-        and_(
-            WorkflowStageRule.workflow_version_id == version_id,
-            WorkflowStageRule.stage_code == stage_code,
-        )
-        for version_id, stage_code in keys
-    ]
     result = await db.execute(
-        select(
-            WorkflowStageRule.workflow_version_id,
-            WorkflowStageRule.stage_code,
-            User.display_name,
-        )
+        select(WorkflowStageRule.stage_code, User.display_name)
         .select_from(WorkflowStageRuleAssignee)
         .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
         .join(User, User.id == WorkflowStageRuleAssignee.user_id)
         .where(
             WorkflowStageRule.enabled.is_(True),
+            WorkflowStageRule.stage_code.in_(stage_codes),
             User.is_active.is_(True),
-            or_(*conditions),
         )
         .order_by(User.display_name, User.id)
     )
-    names: dict[tuple[int, Optional[str]], list[str]] = {}
-    for version_id, stage_code, display_name in result.all():
-        names.setdefault((version_id, stage_code), []).append(display_name)
+    names: dict[str, list[str]] = {}
+    for stage_code, display_name in result.all():
+        names.setdefault(stage_code, []).append(display_name)
     return {key: "、".join(values) for key, values in names.items()}
 
 
 async def get_current_handler_name(db: AsyncSession, order: Order) -> Optional[str]:
     """Return the configured active handler name(s) for an order's current stage."""
-    return (await _current_handler_names(db, [order])).get(
-        (order.workflow_version_id, order.current_stage_code)
-    )
+    return (await _current_handler_names(db, [order])).get(order.current_stage_code)
 
 
 async def list_order_filter_options(db: AsyncSession) -> list[dict[str, int | str]]:
-    """Return active handlers configured in the published workflow."""
-    try:
-        version = await get_published_version(db)
-    except LookupError:
-        return []
+    """Return active handlers configured on current node rules."""
     result = await db.execute(
         select(User.id, User.display_name)
         .select_from(WorkflowStageRuleAssignee)
         .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
         .join(User, User.id == WorkflowStageRuleAssignee.user_id)
         .where(
-            WorkflowStageRule.workflow_version_id == version.id,
             WorkflowStageRule.enabled.is_(True),
             User.is_active.is_(True),
         )

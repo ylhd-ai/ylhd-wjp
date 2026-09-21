@@ -18,13 +18,8 @@ from app.auth.models import User
 from app.db.session import Base
 from app.orders.models import NotificationOutbox, Order
 from app.workflow import reminder_service
-from app.workflow.config_models import (
-    StageReminderLog,
-    StageSlaRule,
-    WorkflowConfigVersion,
-    WorkflowStageRule,
-    WorkflowStageRuleAssignee,
-)
+from app.workflow.config_models import StageReminderLog, StageSlaRule
+from app.workflow import config_service
 
 
 class StageSlaReminderServiceTest(unittest.IsolatedAsyncioTestCase):
@@ -51,22 +46,10 @@ class StageSlaReminderServiceTest(unittest.IsolatedAsyncioTestCase):
             db.add_all([self.admin, self.assignee])
             await db.flush()
 
-            version = WorkflowConfigVersion(
-                version_no=1,
-                status="published",
-                created_by=self.admin.id,
-                published_by=self.admin.id,
-            )
-            db.add(version)
-            await db.flush()
-            rule = WorkflowStageRule(
-                workflow_version_id=version.id,
-                stage_code="inquiry_start",
-                completion_modes="manual",
-            )
-            db.add(rule)
-            await db.flush()
-            db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=self.assignee.id))
+            await config_service.ensure_stage_configs(db, self.admin)
+            rule = await config_service.get_stage_rule(db, "inquiry_start")
+            rule.assignee_user_ids.add(self.assignee.id)
+            await config_service.update_stage_rule(db, rule)
             self.order = Order(
                 order_no="REM-001",
                 inquiry_no="XJ-REM-001",
@@ -74,7 +57,6 @@ class StageSlaReminderServiceTest(unittest.IsolatedAsyncioTestCase):
                 current_node_id=1,
                 current_stage_code="inquiry_start",
                 current_stage_entered_at=self.now - timedelta(minutes=61),
-                workflow_version_id=version.id,
                 status="in_progress",
                 created_by=self.admin.id,
             )

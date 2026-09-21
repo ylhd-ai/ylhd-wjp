@@ -52,11 +52,11 @@ class NodeTransitionIn(BaseModel):
 
 
 # ============================================================
-# Versioned workflow administration (no ERP execution)
+# Node-level workflow administration
 # ============================================================
 
 class WorkflowStageRuleIn(BaseModel):
-    """The editable policy for one fixed stage in the global draft."""
+    """The editable policy for one fixed stage, saved independently."""
 
     stage_code: str
     enabled: bool = True
@@ -74,22 +74,6 @@ class WorkflowStageRuleOut(WorkflowStageRuleIn):
     stage_name: str
     parent_node_id: int
 
-
-class WorkflowVersionOut(BaseModel):
-    id: int
-    version_no: int
-    status: str
-    created_by: int
-    published_by: int | None = None
-    created_at: datetime | None = None
-    published_at: datetime | None = None
-    warnings: list[str] = Field(default_factory=list)
-
-
-class WorkflowVersionDetailOut(WorkflowVersionOut):
-    rules: list[WorkflowStageRuleOut] = Field(default_factory=list)
-
-
 class ErpConfigOut(BaseModel):
     """Read-only ERP integration status; secrets never leave environment variables."""
     erp_enabled: bool
@@ -99,10 +83,6 @@ class ErpConfigOut(BaseModel):
     kingdee_configured: bool
     kingdee_base_url: str = ""
     hint: str
-
-
-class WorkflowDraftRulesUpdate(BaseModel):
-    rules: list[WorkflowStageRuleIn]
 
 
 class StageSlaRuleUpdate(BaseModel):

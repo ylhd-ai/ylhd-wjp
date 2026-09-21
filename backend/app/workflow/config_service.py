@@ -1,21 +1,16 @@
-"""Workflow configuration snapshots and runtime rule lookup."""
+"""Node-level workflow configuration and runtime rule lookup."""
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.orders.models import Order
-from app.workflow.config_models import (
-    WorkflowConfigVersion,
-    WorkflowStageRule,
-    WorkflowStageRuleAssignee,
-)
-from app.workflow.inquiry_stages import STAGES, get_stage
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow.inquiry_stages import STAGES, get_previous_material_stage, get_stage
 
 
 @dataclass
@@ -32,7 +27,11 @@ class StageRuleInput:
     assignee_user_ids: set[int] = field(default_factory=set)
 
     @classmethod
-    def from_model(cls, rule: WorkflowStageRule, assignee_user_ids: set[int] | None = None) -> "StageRuleInput":
+    def from_model(
+        cls,
+        rule: WorkflowStageRule,
+        assignee_user_ids: set[int] | None = None,
+    ) -> "StageRuleInput":
         return cls(
             stage_code=rule.stage_code,
             enabled=rule.enabled,
@@ -49,7 +48,6 @@ class StageRuleInput:
 
 @dataclass(frozen=True)
 class RuntimeStageRule:
-    workflow_version_id: int
     stage_code: str
     enabled: bool
     completion_modes: set[str]
@@ -97,255 +95,175 @@ def _serialize_set(value: set[str]) -> str:
 
 
 def _serialize_targets(value: dict[str, set[str]]) -> str:
-    return json.dumps({key: sorted(targets) for key, targets in value.items()}, ensure_ascii=False, sort_keys=True)
+    return json.dumps(
+        {key: sorted(targets) for key, targets in value.items()},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
 
 
-def _default_rule(stage, admin_id: int) -> StageRuleInput:
-    if stage.status_source == "erp_placeholder":
+def default_rule_for_stage(stage, admin_id: int) -> StageRuleInput:
+    if stage is None:
+        raise ValueError("节点不存在")
+    if stage.status_source == "erp":
         completion_modes = {"erp"}
     elif stage.status_source == "system":
         completion_modes = {"auto"}
     else:
         completion_modes = {"manual"}
+    previous = get_previous_material_stage(stage.code)
+    file_policy = "edit" if stage.code == "inquiry_start" else ("edit_existing" if stage.allows_material_files else "none")
     return StageRuleInput(
         stage_code=stage.code,
         completion_modes=completion_modes,
-        file_policy="edit" if stage.allows_material_files else "none",
+        file_policy=file_policy,
         requires_project_no=stage.project_no_required,
         complete_targets={stage.next_code} if stage.next_code else set(),
+        reject_targets={previous.code} if previous is not None else set(),
         special_targets={"skip": {stage.next_code}} if stage.allow_skip and stage.next_code else {},
         assignee_user_ids={admin_id} if "manual" in completion_modes else set(),
     )
 
 
 def erp_pending_stage_codes(rules: list[StageRuleInput]) -> list[str]:
-    """Stages whose completion waits on the not-yet-wired Kingdee sync."""
-    return sorted(rule.stage_code for rule in rules if "erp" in rule.completion_modes)
+    """Compatibility helper; ERP is integrated and has no pending warning state."""
+    del rules
+    return []
 
 
-async def list_version_rules(db: AsyncSession, version_id: int) -> list[WorkflowStageRule]:
-    rows = (await db.execute(
-        select(WorkflowStageRule).where(WorkflowStageRule.workflow_version_id == version_id)
-    )).scalars().all()
-    order = {stage.code: index for index, stage in enumerate(STAGES)}
-    return sorted(rows, key=lambda rule: order.get(rule.stage_code, len(order)))
-
-
-async def _assignee_ids_for_rules(db: AsyncSession, rule_ids: set[int]) -> dict[int, set[int]]:
+async def _assignee_ids_for_rules(
+    db: AsyncSession,
+    rule_ids: set[int],
+) -> dict[int, set[int]]:
     if not rule_ids:
         return {}
-    rows = (await db.execute(
-        select(WorkflowStageRuleAssignee.stage_rule_id, WorkflowStageRuleAssignee.user_id)
-        .where(WorkflowStageRuleAssignee.stage_rule_id.in_(rule_ids))
-    )).all()
+    rows = (
+        await db.execute(
+            select(WorkflowStageRuleAssignee.stage_rule_id, WorkflowStageRuleAssignee.user_id)
+            .where(WorkflowStageRuleAssignee.stage_rule_id.in_(rule_ids))
+        )
+    ).all()
     result: dict[int, set[int]] = {}
     for rule_id, user_id in rows:
         result.setdefault(rule_id, set()).add(user_id)
     return result
 
 
-async def list_version_rule_inputs(db: AsyncSession, version_id: int) -> list[StageRuleInput]:
-    rules = await list_version_rules(db, version_id)
+async def list_stage_rules(db: AsyncSession) -> list[WorkflowStageRule]:
+    rows = (await db.execute(select(WorkflowStageRule))).scalars().all()
+    order = {stage.code: index for index, stage in enumerate(STAGES)}
+    return sorted(rows, key=lambda rule: order.get(rule.stage_code, len(order)))
+
+
+async def list_stage_rule_inputs(db: AsyncSession) -> list[StageRuleInput]:
+    rules = await list_stage_rules(db)
     assignee_map = await _assignee_ids_for_rules(db, {rule.id for rule in rules})
     return [StageRuleInput.from_model(rule, assignee_map.get(rule.id, set())) for rule in rules]
 
 
-async def ensure_initial_published_version(db: AsyncSession, admin: User) -> WorkflowConfigVersion:
-    existing = (await db.execute(
-        select(WorkflowConfigVersion).where(WorkflowConfigVersion.version_no == 1)
-    )).scalar_one_or_none()
-    if existing is not None:
-        return existing
-
-    version = WorkflowConfigVersion(
-        version_no=1,
-        status="published",
-        created_by=admin.id,
-        published_by=admin.id,
-        published_at=datetime.now(timezone.utc).replace(tzinfo=None),
+async def get_stage_rule(db: AsyncSession, stage_code: str) -> StageRuleInput:
+    rule = await db.scalar(
+        select(WorkflowStageRule).where(WorkflowStageRule.stage_code == stage_code)
     )
-    db.add(version)
+    if rule is None or get_stage(stage_code) is None:
+        raise LookupError("当前节点未配置流程规则")
+    assignees = await _assignee_ids_for_rules(db, {rule.id})
+    return StageRuleInput.from_model(rule, assignees.get(rule.id, set()))
+
+
+async def ensure_stage_configs(db: AsyncSession, admin: User) -> list[StageRuleInput]:
+    """Create missing node rules and fill only empty reject targets with defaults."""
+    existing = {rule.stage_code: rule for rule in await list_stage_rules(db)}
+    assignee_map = await _assignee_ids_for_rules(db, {rule.id for rule in existing.values()})
+    for stage in STAGES:
+        rule = existing.get(stage.code)
+        if rule is None:
+            default = default_rule_for_stage(stage, admin.id)
+            rule = _rule_model(default)
+            db.add(rule)
+            await db.flush()
+            for user_id in default.assignee_user_ids:
+                db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=user_id))
+        else:
+            if not assignee_map.get(rule.id) and "manual" in _json_set(rule.completion_modes):
+                db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=admin.id))
+            if not rule.reject_targets_configured and not _json_set(rule.reject_targets_json):
+                default = default_rule_for_stage(stage, admin.id)
+                rule.reject_targets_json = _serialize_set(default.reject_targets)
     await db.flush()
-    await _replace_rules(db, version, [_default_rule(stage, admin.id) for stage in STAGES])
-    return version
+    return await list_stage_rule_inputs(db)
 
 
-async def get_published_version(db: AsyncSession) -> WorkflowConfigVersion:
-    version = (await db.execute(
-        select(WorkflowConfigVersion)
-        .where(WorkflowConfigVersion.status == "published")
-        .order_by(WorkflowConfigVersion.version_no.desc())
-    )).scalars().first()
-    if version is None:
-        raise LookupError("尚未发布流程版本")
-    return version
-
-
-async def get_or_create_draft(db: AsyncSession, admin: User) -> WorkflowConfigVersion:
-    draft = (await db.execute(
-        select(WorkflowConfigVersion)
-        .where(WorkflowConfigVersion.status == "draft")
-        .order_by(WorkflowConfigVersion.version_no.desc())
-    )).scalars().first()
-    if draft is not None:
-        return draft
-
-    try:
-        published = await get_published_version(db)
-    except LookupError:
-        published = await ensure_initial_published_version(db, admin)
-
-    max_version = await db.scalar(select(func.max(WorkflowConfigVersion.version_no)))
-    draft = WorkflowConfigVersion(
-        version_no=(max_version or 0) + 1,
-        status="draft",
-        created_by=admin.id,
+def _rule_model(rule: StageRuleInput) -> WorkflowStageRule:
+    return WorkflowStageRule(
+        stage_code=rule.stage_code,
+        enabled=rule.enabled,
+        completion_modes=_serialize_set(rule.completion_modes),
+        file_policy=rule.file_policy,
+        requires_project_no=rule.requires_project_no,
+        complete_targets_json=_serialize_set(rule.complete_targets),
+        reject_targets_json=_serialize_set(rule.reject_targets),
+        # Newly created rows contain generated defaults.  Only an explicit
+        # node save should disable fallback filling for an empty target.
+        reject_targets_configured=False,
+        special_targets_json=_serialize_targets(rule.special_targets),
+        reminder_recipients_json=_serialize_set(rule.reminder_recipients),
     )
-    db.add(draft)
-    await db.flush()
-    # MySQL has no INSERT..RETURNING: refresh so server defaults (created_at)
-    # are loaded eagerly instead of triggering a lazy IO on attribute access.
-    await db.refresh(draft)
-    rules = await list_version_rule_inputs(db, published.id)
-    await _replace_rules(
-        db,
-        draft,
-        rules,
+
+
+async def update_stage_rule(db: AsyncSession, rule: StageRuleInput) -> StageRuleInput:
+    _validate_stage_rule(rule)
+    model = await db.scalar(
+        select(WorkflowStageRule).where(WorkflowStageRule.stage_code == rule.stage_code)
     )
-    return draft
-
-
-async def replace_draft_rules(
-    db: AsyncSession,
-    draft: WorkflowConfigVersion,
-    rules: list[StageRuleInput],
-) -> None:
-    if draft.status != "draft":
-        raise ValueError("只能修改流程草稿")
-    _validate_rule_directory(rules)
-    await _replace_rules(db, draft, rules)
-
-
-async def _replace_rules(db: AsyncSession, version: WorkflowConfigVersion, rules: list[StageRuleInput]) -> None:
-    current = await list_version_rules(db, version.id)
-    current_ids = [rule.id for rule in current]
-    if current_ids:
-        await db.execute(delete(WorkflowStageRuleAssignee).where(WorkflowStageRuleAssignee.stage_rule_id.in_(current_ids)))
-    await db.execute(delete(WorkflowStageRule).where(WorkflowStageRule.workflow_version_id == version.id))
+    if model is None:
+        raise LookupError("当前节点未配置流程规则")
+    model.enabled = rule.enabled
+    model.completion_modes = _serialize_set(rule.completion_modes)
+    model.file_policy = rule.file_policy
+    model.requires_project_no = rule.requires_project_no
+    model.complete_targets_json = _serialize_set(rule.complete_targets)
+    model.reject_targets_json = _serialize_set(rule.reject_targets)
+    model.reject_targets_configured = True
+    model.special_targets_json = _serialize_targets(rule.special_targets)
+    model.reminder_recipients_json = _serialize_set(rule.reminder_recipients)
     await db.flush()
-
-    created: list[tuple[WorkflowStageRule, StageRuleInput]] = []
-    for item in rules:
-        rule = WorkflowStageRule(
-            workflow_version_id=version.id,
-            stage_code=item.stage_code,
-            enabled=item.enabled,
-            completion_modes=_serialize_set(item.completion_modes),
-            file_policy=item.file_policy,
-            requires_project_no=item.requires_project_no,
-            complete_targets_json=_serialize_set(item.complete_targets),
-            reject_targets_json=_serialize_set(item.reject_targets),
-            special_targets_json=_serialize_targets(item.special_targets),
-            reminder_recipients_json=_serialize_set(item.reminder_recipients),
+    await db.execute(
+        delete(WorkflowStageRuleAssignee).where(
+            WorkflowStageRuleAssignee.stage_rule_id == model.id
         )
-        db.add(rule)
-        created.append((rule, item))
+    )
+    for user_id in rule.assignee_user_ids:
+        db.add(WorkflowStageRuleAssignee(stage_rule_id=model.id, user_id=user_id))
     await db.flush()
-    for rule, item in created:
-        db.add_all(
-            WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=user_id)
-            for user_id in item.assignee_user_ids
-        )
-    await db.flush()
+    return await get_stage_rule(db, rule.stage_code)
 
 
-def _validate_rule_directory(rules: list[StageRuleInput]) -> None:
+def _validate_stage_rule(rule: StageRuleInput) -> None:
     catalogue = {stage.code for stage in STAGES}
-    provided = {rule.stage_code for rule in rules}
-    if len(provided) != len(rules) or provided != catalogue:
-        raise ValueError("规则必须覆盖且仅覆盖现有固定节点")
-    for rule in rules:
-        if not rule.completion_modes <= {"manual", "erp", "auto"} or not rule.completion_modes:
-            raise ValueError(f"节点 {rule.stage_code} 的完成方式无效")
-        if rule.file_policy not in {"none", "view", "upload", "edit"}:
-            raise ValueError(f"节点 {rule.stage_code} 的文件权限无效")
-        targets = rule.complete_targets | rule.reject_targets | set().union(*rule.special_targets.values()) if rule.special_targets else rule.complete_targets | rule.reject_targets
-        if not targets <= catalogue:
-            raise ValueError(f"节点 {rule.stage_code} 的目标节点无效")
-
-
-async def publish_draft(db: AsyncSession, draft: WorkflowConfigVersion, admin: User) -> WorkflowConfigVersion:
-    if draft.status != "draft":
-        raise ValueError("只能发布流程草稿")
-    inputs = await list_version_rule_inputs(db, draft.id)
-    _validate_publishable_rules(inputs)
-
-    current = (await db.execute(
-        select(WorkflowConfigVersion).where(WorkflowConfigVersion.status == "published")
-    )).scalars().all()
-    for version in current:
-        version.status = "archived"
-    draft.status = "published"
-    draft.published_by = admin.id
-    draft.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    await db.flush()
-    return draft
-
-
-def _validate_publishable_rules(rules: list[StageRuleInput]) -> None:
-    _validate_rule_directory(rules)
-    by_code = {rule.stage_code: rule for rule in rules}
-    enabled = {rule.stage_code for rule in rules if rule.enabled}
-    for rule in rules:
-        if not rule.enabled:
-            continue
-        if rule.stage_code in rule.complete_targets | rule.reject_targets | set().union(*rule.special_targets.values()):
-            raise ValueError("目标节点不能为自身")
-        if rule.stage_code != "case_closed" and not rule.completion_modes:
-            raise ValueError(f"节点 {rule.stage_code} 必须配置完成方式")
-        if "manual" in rule.completion_modes and not rule.assignee_user_ids:
-            raise ValueError(f"人工节点 {rule.stage_code} 必须配置处理人")
-        targets = rule.complete_targets | rule.reject_targets | set().union(*rule.special_targets.values())
-        if not targets <= enabled:
-            raise ValueError(f"节点 {rule.stage_code} 的目标必须启用")
-
-    reachable = {"inquiry_start"} if "inquiry_start" in enabled else set()
-    changed = True
-    while changed:
-        changed = False
-        for code in list(reachable):
-            rule = by_code[code]
-            targets = rule.complete_targets | set().union(*rule.special_targets.values())
-            for target in targets:
-                if target in enabled and target not in reachable:
-                    reachable.add(target)
-                    changed = True
-    if enabled - reachable:
-        raise ValueError("存在不可达的启用节点")
+    stage = get_stage(rule.stage_code)
+    if stage is None:
+        raise ValueError("节点不存在")
+    if not rule.completion_modes <= {"manual", "erp", "auto"} or not rule.completion_modes:
+        raise ValueError("节点的完成方式无效")
+    if "auto" in rule.completion_modes and rule.stage_code != "case_closed":
+        raise ValueError("只有结案节点允许系统自动完成")
+    if rule.file_policy not in {"none", "view", "edit_existing", "upload", "edit"}:
+        raise ValueError("节点的文件权限无效")
+    targets = rule.complete_targets | rule.reject_targets
+    for values in rule.special_targets.values():
+        targets |= values
+    if not targets <= catalogue:
+        raise ValueError("目标节点无效")
+    if "manual" in rule.completion_modes and not rule.assignee_user_ids:
+        raise ValueError("人工节点必须配置处理人")
 
 
 async def get_order_stage_rule(db: AsyncSession, order: Order) -> RuntimeStageRule:
-    version_id = order.workflow_version_id
-    if version_id is None:
-        version_id = (await get_published_version(db)).id
-    rule = (await db.execute(
-        select(WorkflowStageRule).where(
-            WorkflowStageRule.workflow_version_id == version_id,
-            WorkflowStageRule.stage_code == order.current_stage_code,
-        )
-    )).scalar_one_or_none()
-    if rule is None or get_stage(order.current_stage_code) is None:
-        raise LookupError("当前订单节点未配置流程规则")
-    assignee_rows = (await db.execute(
-        select(WorkflowStageRuleAssignee.user_id)
-        .join(User, User.id == WorkflowStageRuleAssignee.user_id)
-        .where(WorkflowStageRuleAssignee.stage_rule_id == rule.id, User.is_active.is_(True))
-    )).scalars().all()
-    parsed = StageRuleInput.from_model(rule, set(assignee_rows))
+    parsed = await get_stage_rule(db, order.current_stage_code or "")
     return RuntimeStageRule(
-        workflow_version_id=version_id,
-        stage_code=rule.stage_code,
-        enabled=rule.enabled,
+        stage_code=parsed.stage_code,
+        enabled=parsed.enabled,
         completion_modes=parsed.completion_modes,
         file_policy=parsed.file_policy,
         requires_project_no=parsed.requires_project_no,

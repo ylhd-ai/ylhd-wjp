@@ -12,7 +12,6 @@ from app.orders.models import InquiryFile, InquiryFileVersion, Order
 from app.orders import files as inquiry_files
 from app.orders import onlyoffice
 from app.workflow import config_service
-from app.workflow.config_models import WorkflowConfigVersion
 
 router = APIRouter(prefix="/api/orders", tags=["订单管理"])
 
@@ -138,8 +137,6 @@ async def get_order(
     except LookupError:
         rule = None
     if rule is not None:
-        version = await db.get(WorkflowConfigVersion, rule.workflow_version_id)
-        resp.workflow_version_no = version.version_no if version else None
         resp.completion_target_stage_codes = sorted(rule.complete_targets)
         resp.reject_target_stage_codes = sorted(rule.reject_targets)
         resp.can_upload_files = rule.file_policy in ("upload", "edit")
@@ -317,6 +314,8 @@ async def onlyoffice_callback(file_id: int, payload: dict, token: str, db: Async
     if order is None or actor is None:
         raise HTTPException(status_code=404, detail="在线文档上下文不存在")
     attachment = await _get_attachment(db, order.id, file_id)
+    if onlyoffice.should_save_callback(payload) and not await service.can_edit_inquiry_files(db, order, actor):
+        raise HTTPException(status_code=403, detail="当前节点已不允许在线编辑该文件")
     return await onlyoffice.save_callback(db, order, attachment, actor, payload)
 
 

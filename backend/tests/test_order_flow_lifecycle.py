@@ -11,7 +11,8 @@ from app.auth.models import User
 from app.db.session import Base
 from app.orders import service
 from app.orders.models import Order, OrderHistory
-from app.workflow.config_models import WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow.config_models import WorkflowStageRule
+from app.workflow import config_service
 from app.workflow.inquiry_stages import BOM_SUPPLEMENT, FINANCE_REFERENCE_PRICE, INQUIRY_START
 
 
@@ -31,45 +32,15 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
             admin = User(wecom_userid="admin", display_name="Admin", password_hash="", role="admin")
             db.add_all([creator, admin])
             await db.flush()
-            version = WorkflowConfigVersion(
-                version_no=1,
-                status="published",
-                created_by=admin.id,
-                published_by=admin.id,
-            )
-            db.add(version)
-            await db.flush()
-            current_rule = WorkflowStageRule(
-                workflow_version_id=version.id,
-                stage_code=INQUIRY_START,
-                completion_modes='["manual"]',
-                file_policy="none",
-                complete_targets_json=f'["{FINANCE_REFERENCE_PRICE}"]',
-                reject_targets_json='[]',
-            )
-            db.add(current_rule)
-            await db.flush()
-            db.add(WorkflowStageRuleAssignee(stage_rule_id=current_rule.id, user_id=creator.id))
-            db.add(WorkflowStageRule(
-                workflow_version_id=version.id,
-                stage_code=FINANCE_REFERENCE_PRICE,
-                completion_modes='["manual"]',
-                file_policy="none",
-                complete_targets_json='[]',
-                reject_targets_json='[]',
-            ))
-            db.add(WorkflowStageRule(
-                workflow_version_id=version.id,
-                stage_code=BOM_SUPPLEMENT,
-                completion_modes='["manual"]',
-                file_policy="none",
-                complete_targets_json='[]',
-                reject_targets_json='[]',
-            ))
+            await config_service.ensure_stage_configs(db, admin)
+            current_rule = await config_service.get_stage_rule(db, INQUIRY_START)
+            current_rule.complete_targets = {FINANCE_REFERENCE_PRICE}
+            current_rule.assignee_user_ids = {creator.id}
+            await config_service.update_stage_rule(db, current_rule)
             order = Order(
                 order_no="FLOW-001", inquiry_no="XJ-FLOW-001", customer_name="Customer",
                 current_node_id=1, current_stage_code=INQUIRY_START,
-                workflow_version_id=version.id, status="in_progress", created_by=creator.id,
+                status="in_progress", created_by=creator.id,
             )
             db.add(order)
             await db.commit()
@@ -87,7 +58,6 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("in_progress", updated.status)
             self.assertIsNotNone(updated.current_stage_entered_at)
             history = (await db.execute(select(OrderHistory).where(OrderHistory.order_id == order.id))).scalars().all()
-            self.assertEqual(history[-1].workflow_version_id, order.workflow_version_id)
 
     async def test_rejection_uses_the_bound_version_target_and_records_reason(self):
         order_id, creator_id, _ = await self._seed()
@@ -96,7 +66,6 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
             creator = await db.get(User, creator_id)
             rule = (await db.execute(
                 select(WorkflowStageRule).where(
-                    WorkflowStageRule.workflow_version_id == order.workflow_version_id,
                     WorkflowStageRule.stage_code == INQUIRY_START,
                 )
             )).scalar_one()
@@ -107,7 +76,6 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(BOM_SUPPLEMENT, updated.current_stage_code)
             history = (await db.execute(select(OrderHistory).where(OrderHistory.order_id == order.id))).scalars().all()
             self.assertEqual(history[-1].comment, "资料缺少报价依据")
-            self.assertEqual(history[-1].workflow_version_id, order.workflow_version_id)
 
     async def test_erp_rule_cannot_be_completed_manually_even_when_user_is_assigned(self):
         order_id, creator_id, _ = await self._seed()
@@ -116,7 +84,6 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
             creator = await db.get(User, creator_id)
             rule = (await db.execute(
                 select(WorkflowStageRule).where(
-                    WorkflowStageRule.workflow_version_id == order.workflow_version_id,
                     WorkflowStageRule.stage_code == INQUIRY_START,
                 )
             )).scalar_one()
@@ -132,7 +99,6 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
             creator = await db.get(User, creator_id)
             rule = (await db.execute(
                 select(WorkflowStageRule).where(
-                    WorkflowStageRule.workflow_version_id == order.workflow_version_id,
                     WorkflowStageRule.stage_code == INQUIRY_START,
                 )
             )).scalar_one()

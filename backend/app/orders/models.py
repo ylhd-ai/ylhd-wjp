@@ -19,7 +19,6 @@ class Order(Base):
     delivery_date = Column(DateTime)
     current_node_id = Column(Integer, nullable=False, default=1)
     current_stage_code = Column(String(64), nullable=True, index=True)
-    workflow_version_id = Column(Integer, ForeignKey("workflow_config_versions.id"), nullable=False, default=1, index=True)
     current_stage_entered_at = Column(DateTime, nullable=False, server_default=func.now())
     status = Column(String(20), default="pending")      # pending/in_progress/paused/terminated/completed
     version = Column(Integer, default=1)                 # 乐观锁
@@ -37,7 +36,6 @@ class OrderHistory(Base):
     to_node = Column(Integer)
     from_stage_code = Column(String(64), nullable=True)
     to_stage_code = Column(String(64), nullable=True)
-    workflow_version_id = Column(Integer, ForeignKey("workflow_config_versions.id"), nullable=True, index=True)
     action = Column(String(20), nullable=False)          # submit / stage_complete / stage_reject / skip / lifecycle_*
     operator_id = Column(Integer, ForeignKey("users.id"))
     comment = Column(Text)

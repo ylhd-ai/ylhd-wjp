@@ -48,7 +48,6 @@ class OrderResponse(BaseModel):
     can_complete_stage: bool = False
     can_reject_stage: bool = False
     can_upload_files: bool = False
-    workflow_version_no: Optional[int] = None
     completion_target_stage_codes: list[str] = []
     reject_target_stage_codes: list[str] = []
 

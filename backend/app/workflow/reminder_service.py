@@ -80,7 +80,6 @@ async def _recipient_userids(
             .join(WorkflowStageRuleAssignee, WorkflowStageRuleAssignee.user_id == User.id)
             .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
             .where(
-                WorkflowStageRule.workflow_version_id == order.workflow_version_id,
                 WorkflowStageRule.stage_code == order.current_stage_code,
                 User.is_active.is_(True),
             )

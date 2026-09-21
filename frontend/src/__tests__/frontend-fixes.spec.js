@@ -103,8 +103,8 @@ describe('frontend regression fixes', () => {
       'utf8',
     )
 
-    expect(source).toContain('getWorkflowDraft')
-    expect(source).toContain('publishWorkflowDraft')
+    expect(source).toContain('getStageConfigs')
+    expect(source).toContain('updateStageConfig')
     expect(source).toContain('reject_target_stage_codes')
     expect(source).not.toContain('NodeTransitionsEditor')
     expect(source).not.toContain('pmcStageAssignees')
@@ -145,6 +145,10 @@ describe('frontend regression fixes', () => {
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/WorkflowConfigPage.vue'),
       'utf8',
     )
+    const dashboardSource = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/DashboardPage.vue'),
+      'utf8',
+    )
 
     expect(userSource).not.toContain('syncUsersApi')
     expect(userSource).not.toContain('同步企微用户')
@@ -158,10 +162,13 @@ describe('frontend regression fixes', () => {
     expect(layoutSource).not.toContain('企微接入')
     expect(layoutSource).toContain("label: '业务管理'")
     expect(layoutSource).not.toContain("type: 'group'")
-    expect(workflowSource).toContain('企业微信提醒尚未真实接入')
-    expect(workflowSource).toContain(':disabled="true"')
-    expect(workflowSource).toContain('待接入')
-    expect(workflowSource).toContain('draftWarnings')
+    expect(workflowSource).toContain('ERP 状态已接入系统')
+    expect(workflowSource).toContain('不显示')
+    expect(workflowSource).not.toContain('待接入')
+    expect(workflowSource).not.toContain('系统自动')
+    expect(workflowSource).not.toContain('仅查看')
+    expect(workflowSource).toContain('允许在线编辑')
+    expect(dashboardSource).not.toContain('当前未接入真实 ERP')
     expect(() => fs.accessSync(
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/WeComIntegrationPage.vue'),
     )).toThrow()

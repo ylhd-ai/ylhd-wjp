@@ -17,9 +17,8 @@ from app.auth.models import User
 from app.db.session import Base
 from app.orders import service
 from app.orders.models import InquiryEditorSession, InquiryFile, Order, OrderHistory
-from app.workflow.config_models import (
-    WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee,
-)
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow import config_service
 from app.workflow.inquiry_stages import (
     BOM_SUPPLEMENT,
     FINAL_PRICE_CONFIRM,
@@ -41,23 +40,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             admin = User(wecom_userid="seed-admin", display_name="Seed Admin", password_hash="", role="admin")
             db.add(admin)
             await db.flush()
-            version = WorkflowConfigVersion(
-                version_no=1, status="published", created_by=admin.id, published_by=admin.id,
-            )
-            db.add(version)
-            await db.flush()
-            for stage in STAGES:
-                previous = get_previous_material_stage(stage.code)
-                reject_target = previous.code if previous is not None else stage.code
-                db.add(WorkflowStageRule(
-                    workflow_version_id=version.id,
-                    stage_code=stage.code,
-                    completion_modes='["manual"]',
-                    file_policy="edit" if stage.allows_material_files else "none",
-                    requires_project_no=stage.project_no_required,
-                    complete_targets_json=json.dumps([stage.next_code] if stage.next_code else []),
-                    reject_targets_json=json.dumps([reject_target]),
-                ))
+            await config_service.ensure_stage_configs(db, admin)
             await db.commit()
 
     async def _assign_stage(self, db, stage_code: str, user_id: int) -> None:
@@ -185,6 +168,9 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             order.current_node_id = 1
             assignee = await db.get(User, assignee_id)
             await self._assign_stage(db, "inquiry_start", assignee.id)
+            rule = await config_service.get_stage_rule(db, "inquiry_start")
+            rule.reject_targets = {"inquiry_start"}
+            await config_service.update_stage_rule(db, rule)
             await db.flush()
 
             updated = await service.reject_inquiry_stage(db, order, assignee, "询案资料需要补充")
@@ -207,7 +193,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             await self._assign_stage(db, BOM_SUPPLEMENT, assignee.id)
             await db.flush()
             await service.reject_inquiry_stage(db, order, assignee, "缺少初始资料")
-            self.assertEqual(BOM_SUPPLEMENT, order.current_stage_code)
+            self.assertEqual("inquiry_start", order.current_stage_code)
 
     async def test_current_stage_assignee_can_edit_empty_inquiry_attachments(self):
         order_id, _, assignee_id, _, _ = await self._seed()

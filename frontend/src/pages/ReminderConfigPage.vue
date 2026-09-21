@@ -3,7 +3,7 @@
     <header class="page-heading">
       <div>
         <h1>时限与提醒</h1>
-        <p>时限规则独立于流程版本；保存后立即影响当前未完成节点，不补发已成功发送的提醒。</p>
+        <p>时限规则独立管理；保存后立即影响当前未完成节点，不补发已成功发送的提醒。</p>
       </div>
       <n-button :loading="loading" @click="loadPage">刷新</n-button>
     </header>

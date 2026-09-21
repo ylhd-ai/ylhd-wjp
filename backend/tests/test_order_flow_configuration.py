@@ -22,14 +22,14 @@ class OrderFlowConfigurationTest(unittest.TestCase):
         self.assertEqual("case_closed", STAGES[-1].code)
         self.assertIsNone(STAGES[-1].next_code)
 
-    def test_erp_stages_are_explicit_local_placeholders_until_real_erp_is_connected(self):
+    def test_erp_stages_are_marked_as_integrated_erp_nodes(self):
         submitted = get_stage(ERP_ORDER_SUBMITTED)
         reviewed = get_stage(ERP_ORDER_REVIEWED)
         calculation = get_stage(PMC_CALCULATION_COMPLETE)
 
         self.assertTrue(submitted.allow_local_completion)
-        self.assertEqual("erp_placeholder", reviewed.status_source)
-        self.assertEqual("erp_placeholder", calculation.status_source)
+        self.assertEqual("erp", reviewed.status_source)
+        self.assertEqual("erp", calculation.status_source)
         self.assertTrue(calculation.allow_skip)
 
     def test_only_the_pre_erp_stages_allow_shared_material_operations(self):

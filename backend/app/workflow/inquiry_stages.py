@@ -1,8 +1,8 @@
 """The confirmed six-phase order-flow stage catalogue.
 
-ERP-backed states intentionally stay local placeholders in the first rollout.
-Their codes and status source are stable so a later ERP adapter can update the
-same stages without changing existing orders or their history.
+ERP-backed states use stable codes and the integrated ERP status source so the
+ERP adapter can update the same stages without changing existing orders or
+their history.
 """
 from dataclasses import dataclass
 
@@ -55,7 +55,7 @@ class StageDefinition:
     label: str
     parent_node_id: int
     next_code: str | None
-    status_source: str = "manual"  # manual | erp_placeholder | system
+    status_source: str = "manual"  # manual | erp | system
     allows_material_files: bool = False
     allow_local_completion: bool = True
     allow_skip: bool = False
@@ -75,10 +75,10 @@ STAGES = (
     StageDefinition(PRODUCT_BOM_CREATED, "产品 BOM 建立", 2, PROJECT_MATERIALS_COMPLETE, allows_material_files=True),
     StageDefinition(PROJECT_MATERIALS_COMPLETE, "产品立项资料已全部完善", 2, ERP_ORDER_SUBMITTED, allows_material_files=True),
     StageDefinition(ERP_ORDER_SUBMITTED, "已提交 ERP 订单", 3, ERP_ORDER_REVIEWED),
-    StageDefinition(ERP_ORDER_REVIEWED, "ERP 订单已审核通过", 3, PMC_CALCULATION_COMPLETE, status_source="erp_placeholder"),
-    StageDefinition(PMC_CALCULATION_COMPLETE, "PMC 运算完成", 3, PLAN_ORDER_APPROVED, status_source="erp_placeholder", allow_skip=True),
+    StageDefinition(ERP_ORDER_REVIEWED, "ERP 订单已审核通过", 3, PMC_CALCULATION_COMPLETE, status_source="erp"),
+    StageDefinition(PMC_CALCULATION_COMPLETE, "PMC 运算完成", 3, PLAN_ORDER_APPROVED, status_source="erp", allow_skip=True),
     StageDefinition(PLAN_ORDER_APPROVED, "计划订单下推完成", 3, SUPPLY_ORDERS_RELEASED),
-    StageDefinition(SUPPLY_ORDERS_RELEASED, "采购/委外/自制单物料详情", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp_placeholder"),
+    StageDefinition(SUPPLY_ORDERS_RELEASED, "采购/委外/自制单物料详情", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp"),
     StageDefinition(MATERIAL_KITTING_CONFIRMED, "物料齐套确认", 3, PMC_PRODUCTION_PLAN_RELEASED),
     StageDefinition(PMC_PRODUCTION_PLAN_RELEASED, "PMC 生产计划已下发", 3, MATERIAL_PICKING),
     StageDefinition(MATERIAL_PICKING, "物料领料", 4, PRODUCT_MANUFACTURING),
@@ -107,6 +107,6 @@ def get_previous_material_stage(code: str | None) -> StageDefinition | None:
     if stage is None:
         return None
     for candidate in STAGES:
-        if candidate.next_code == stage.code and candidate.code != INQUIRY_START:
+        if candidate.next_code == stage.code:
             return candidate
     return None

@@ -23,7 +23,6 @@ def _scope_orders(statement, user: User | None):
         .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
         .where(
             WorkflowStageRuleAssignee.user_id == user.id,
-            WorkflowStageRule.workflow_version_id == Order.workflow_version_id,
             WorkflowStageRule.stage_code == Order.current_stage_code,
         )
     )

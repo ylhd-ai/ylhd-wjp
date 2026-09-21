@@ -19,7 +19,8 @@ from app.orders import files
 from app.orders import service
 from app.orders import onlyoffice
 from app.orders.models import InquiryFileVersion, Order
-from app.workflow.config_models import WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow.config_models import WorkflowStageRule
+from app.workflow import config_service
 from app.workflow.inquiry_stages import (
     CONTRACT_UPLOAD,
     CUSTOMER_ORDER,
@@ -48,27 +49,18 @@ class InquiryFilesTest(unittest.IsolatedAsyncioTestCase):
             )
             db.add(user)
             await db.flush()
-            version = WorkflowConfigVersion(version_no=1, status="published", created_by=user.id, published_by=user.id)
-            db.add(version)
-            await db.flush()
-            rule = WorkflowStageRule(
-                workflow_version_id=version.id,
-                stage_code="bom_supplement",
-                completion_modes='["manual"]',
-                file_policy="edit",
-                complete_targets_json='["finance_reference_price"]',
-                reject_targets_json='[]',
-            )
-            db.add(rule)
-            await db.flush()
-            db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=user.id))
+            await config_service.ensure_stage_configs(db, user)
+            rule = await config_service.get_stage_rule(db, "bom_supplement")
+            rule.file_policy = "edit"
+            rule.complete_targets = {"finance_reference_price"}
+            rule.assignee_user_ids.add(user.id)
+            await config_service.update_stage_rule(db, rule)
             order = Order(
                 order_no="PO-FILE-001",
                 inquiry_no="XJ-FILE-001",
                 customer_name="测试客户",
                 current_node_id=1,
                 current_stage_code="bom_supplement",
-                workflow_version_id=version.id,
                 status="pending",
                 created_by=user.id,
             )
@@ -83,12 +75,7 @@ class InquiryFilesTest(unittest.IsolatedAsyncioTestCase):
             async with self.sessions() as db:
                 order = await db.get(Order, order_id)
                 user = await db.get(User, user_id)
-                rule = (await db.execute(
-                    select(WorkflowStageRule).where(
-                        WorkflowStageRule.workflow_version_id == order.workflow_version_id,
-                        WorkflowStageRule.stage_code == order.current_stage_code,
-                    )
-                )).scalar_one()
+                rule = (await db.execute(select(WorkflowStageRule).where(WorkflowStageRule.stage_code == order.current_stage_code))).scalar_one()
                 rule.file_policy = "upload"
                 self.assertTrue(await service.can_upload_inquiry_files(db, order, user))
                 self.assertFalse(await service.can_edit_inquiry_files(db, order, user))

@@ -18,9 +18,8 @@ from app.erp.contracts import PlanOrderRecord, SupplyDocumentRecord
 from app.erp.models import ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun
 from app.orders import service as order_service
 from app.orders.models import Order, OrderHistory
-from app.workflow.config_models import (
-    WorkflowConfigVersion, WorkflowStageRule, WorkflowStageRuleAssignee,
-)
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow import config_service
 from app.workflow.inquiry_stages import STAGES, get_previous_material_stage
 
 
@@ -71,21 +70,7 @@ class ErpMaterialSyncTest(unittest.IsolatedAsyncioTestCase):
             admin = User(wecom_userid="erp-admin", display_name="ERP Admin", password_hash="", role="admin")
             db.add(admin)
             await db.flush()
-            version = WorkflowConfigVersion(version_no=1, status="published", created_by=admin.id, published_by=admin.id)
-            db.add(version)
-            await db.flush()
-            for stage in STAGES:
-                previous = get_previous_material_stage(stage.code)
-                reject_target = previous.code if previous is not None else stage.code
-                db.add(WorkflowStageRule(
-                    workflow_version_id=version.id,
-                    stage_code=stage.code,
-                    completion_modes='["manual"]',
-                    file_policy="none",
-                    requires_project_no=stage.project_no_required,
-                    complete_targets_json=json.dumps([stage.next_code] if stage.next_code else []),
-                    reject_targets_json=json.dumps([reject_target]),
-                ))
+            await config_service.ensure_stage_configs(db, admin)
             order = Order(
                 order_no="ERP-SYNC-001",
                 inquiry_no="XJ-ERP-001",
@@ -243,12 +228,6 @@ class ErpMaterialSyncTest(unittest.IsolatedAsyncioTestCase):
             await db.commit()
 
         async with self.sessions() as db:
-            # Seed versioned rule assignees for the published version rules.
-            for stage in STAGES:
-                rule = (await db.execute(
-                    select(WorkflowStageRule).where(WorkflowStageRule.stage_code == stage.code)
-                )).scalar_one()
-                db.add(WorkflowStageRuleAssignee(stage_rule_id=rule.id, user_id=self.admin_id))
             await db.commit()
             fresh_order = await db.get(Order, order.id)
             admin = await db.get(User, self.admin_id)
