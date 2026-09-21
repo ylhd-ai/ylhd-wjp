@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db.session import get_db
-from app.auth.middleware import get_current_user
+from app.auth.middleware import require_business_user
 from app.auth.models import User
 from app.erp import schemas, service as erp_service
 from app.erp.kingdee_client import KingdeeClient
@@ -64,7 +64,7 @@ def _doc_out(row: ErpSupplyDocumentSnapshot) -> schemas.ErpSupplyDocOut:
 async def list_erp_candidates(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """List Kingdee sales-order entries matching the order project number."""
     order = await _get_order_detail_access(db, order_id, current_user)
@@ -81,7 +81,7 @@ async def bind_erp_sales_order(
     order_id: int,
     body: schemas.ErpBindRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     if not (current_user.role == "admin" or await order_service.can_handle_current_inquiry_stage(db, order, current_user)):
@@ -101,7 +101,7 @@ async def bind_erp_sales_order(
 async def get_erp_detail(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     await _get_order_detail_access(db, order_id, current_user)
     binding = (await db.execute(
@@ -160,7 +160,7 @@ async def get_erp_detail(
 async def refresh_erp_sync(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """Manually trigger a status or material refresh for one bound order."""
     order = await _get_order_detail_access(db, order_id, current_user)

@@ -11,7 +11,7 @@ class User(Base):
     wecom_userid = Column(String(64), unique=True, nullable=False, index=True)
     display_name = Column(String(64), nullable=False)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(20), default="viewer")       # admin / viewer
+    role = Column(String(20), default="user")       # developer_admin / admin / user
     is_active = Column(Boolean, default=True)          # 本地冻结开关
     can_create_orders = Column(Boolean, default=False, nullable=False)
     wecom_status = Column(Integer, default=1)           # 1=启用 0=已离职（企微同步）

@@ -3,10 +3,6 @@ import api from './index'
 // Users (admin)
 export function getAdminUsers() { return api.get('/admin/users') }
 export function updateAdminUser(id, data) { return api.put('/admin/users/' + id, data) }
-export function resetAdminUserPassword(id, password) {
-  return api.put('/admin/users/' + id + '/password', { password })
-}
-
 // Versioned workflow configuration
 export const getWorkflowVersions = () => api.get('/admin/workflow/versions')
 export const getWorkflowDraft = () => api.get('/admin/workflow/draft')
@@ -17,6 +13,3 @@ export const publishWorkflowDraft = () => api.post('/admin/workflow/draft/publis
 export const getSlaRules = () => api.get('/admin/sla-rules')
 export const updateSlaRule = (stageCode, body) => api.put(`/admin/sla-rules/${stageCode}`, body)
 export const getReminderLogs = params => api.get('/admin/reminder-logs', { params })
-
-// ERP integration status (read-only; credentials stay in environment variables)
-export const getErpConfig = () => api.get('/admin/erp/config')

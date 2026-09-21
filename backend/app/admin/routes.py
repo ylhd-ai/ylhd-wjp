@@ -5,10 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func, update
 from app.db.session import get_db
-from app.config import get_settings
 from app.auth.middleware import require_admin
 from app.auth.models import User, NodeTransition
-from app.auth.routes import hash_password
 from app.workflow.level_models import OrderStageAssignee
 
 from app.workflow.inquiry_stages import STAGES
@@ -94,9 +92,9 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """List users with their versioned workflow stage responsibilities."""
+    """List business users without exposing developer administrator accounts."""
     assigned_codes = await _assigned_stage_codes_by_user(db)
-    result = await db.execute(select(User).order_by(User.id))
+    result = await db.execute(select(User).where(User.role != "developer_admin").order_by(User.id))
     return [schemas.AdminUserOut(
         id=user.id,
         wecom_userid=user.wecom_userid,
@@ -116,23 +114,25 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """Update a user and keep the role model limited to administrators and handlers."""
+    """Update business role and business permission only."""
     user = await db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="用户不存在")
-    before = {"role": user.role, "is_active": user.is_active, "can_create_orders": user.can_create_orders}
+    if user is None or user.role == "developer_admin":
+        raise HTTPException(status_code=404, detail="业务用户不存在")
+    before = {"role": user.role, "can_create_orders": user.can_create_orders}
+    if body.role is not None and body.role != "admin" and user.role == "admin":
+        active_admins = await db.scalar(select(func.count(User.id)).where(User.role == "admin", User.is_active == True)) or 0
+        if active_admins <= 1:
+            raise HTTPException(status_code=409, detail="系统至少保留一名业务管理员")
     if body.role is not None:
-        if body.role not in {"admin", "viewer"}:
-            raise HTTPException(status_code=409, detail="角色仅支持管理员或业务处理人")
-        user.role = body.role
-    if body.is_active is not None:
-        user.is_active = body.is_active
+        if body.role not in {"admin", "user", "viewer", "approver"}:
+            raise HTTPException(status_code=409, detail="角色仅支持业务管理员或普通用户")
+        user.role = "user" if body.role in {"viewer", "approver"} else body.role
     if body.can_create_orders is not None:
         user.can_create_orders = body.can_create_orders
     await db.flush()
     await _write_audit(db, current_user, "user_update", f"user:{user.id}", {
         "before": before,
-        "after": {"role": user.role, "is_active": user.is_active, "can_create_orders": user.can_create_orders},
+        "after": {"role": user.role, "can_create_orders": user.can_create_orders},
     })
     return schemas.AdminUserOut(
         id=user.id,
@@ -145,32 +145,8 @@ async def update_user(
         assigned_stage_codes=(await _assigned_stage_codes_by_user(db)).get(user.id, []),
     )
 
-@router.put("/users/{user_id}/password", response_model=dict)
-async def reset_user_password(
-    user_id: int,
-    body: schemas.AdminUserPasswordReset,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    """Reset a local account password without exposing its hash."""
-    user = await db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="用户不存在")
-    user.password_hash = hash_password(body.password)
-    await db.flush()
-    return {"message": "密码已重置"}
 
-
-@router.post("/users/sync", response_model=dict)
-async def sync_users(
-    db: AsyncSession = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    """Sync users from WeChat Work (placeholder)."""
-    return {"synced": 0, "message": "企微同步功能待接入通讯录API"}
-
-
-# ── Config: Transitions ────────────────────────────────────
+# Config: Transitions ────────────────────────────────────
 
 @router.get("/config/transitions", response_model=list[schemas.NodeTransitionOut])
 async def list_transitions(
@@ -525,33 +501,3 @@ async def list_reminder_logs(
             created_at=log.created_at,
         ))
     return schemas.ReminderLogPageOut(items=items, total=total, page=page, page_size=page_size)
-
-
-@router.get("/wecom/status", response_model=schemas.WeComIntegrationStatusOut)
-async def get_wecom_status(
-    db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin),
-):
-    """Expose only integration prerequisites; no contact sync, OAuth or secrets."""
-    return schemas.WeComIntegrationStatusOut(
-        integration_state="pending",
-        trusted_domain_required=True,
-        https_required=True,
-        callback_path="/api/auth/wecom/callback",
-    )
-
-
-@router.get("/erp/config", response_model=schemas.ErpConfigOut)
-async def get_erp_config(
-    db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin),
-):
-    """Read-only ERP integration settings; credentials stay in environment variables."""
-    settings = get_settings()
-    return schemas.ErpConfigOut(
-        erp_enabled=settings.erp_enabled,
-        status_sync_interval_minutes=settings.erp_status_sync_interval_minutes,
-        material_sync_interval_minutes=settings.erp_material_sync_interval_minutes,
-        material_sync_scan_seconds=settings.erp_material_sync_scan_seconds,
-        kingdee_configured=bool(settings.kingdee_base_url and settings.kingdee_username),
-        kingdee_base_url=settings.kingdee_base_url,
-        hint="修改配置请编辑部署环境变量（.env）后重启 backend 容器生效；账号密码不在此显示。",
-    )

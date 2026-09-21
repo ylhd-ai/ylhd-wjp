@@ -69,3 +69,32 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员权限")
     return current_user
+
+async def require_business_user(current_user: User = Depends(get_current_user)) -> User:
+    """Allow business users and business administrators, never technical administrators."""
+    if current_user.role == "developer_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="开发者管理员不能访问业务数据")
+    if current_user.role not in {"admin", "user", "viewer", "approver"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号未配置业务身份")
+    return current_user
+
+
+async def require_business_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Only allow the business administrator plane."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要业务管理员权限")
+    return current_user
+
+
+async def require_developer_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Only allow the technical account and runtime administration plane."""
+    if current_user.role != "developer_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要开发者管理员权限")
+    return current_user
+
+
+async def require_business_sse_user(current_user: User = Depends(get_sse_current_user)) -> User:
+    """Business-plane guard for EventSource requests."""
+    if current_user.role == "developer_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="开发者管理员不能访问业务数据")
+    return current_user

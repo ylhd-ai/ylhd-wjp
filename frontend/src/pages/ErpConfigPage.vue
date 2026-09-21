@@ -70,7 +70,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NTag, useMessage } from 'naive-ui'
-import { getErpConfig } from '../api/config'
+import { getDeveloperErpConfig as getErpConfig } from '../api/developer'
 
 const message = useMessage()
 const config = ref(null)

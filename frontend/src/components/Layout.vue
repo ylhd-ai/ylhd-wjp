@@ -8,7 +8,7 @@
               <div class="brand-title">订单协同中心</div>
               <div class="brand-subtitle">流转 · 状态 · 协同</div>
             </div>
-            <div class="nav-caption">业务导航</div>
+            <div class="nav-caption">系统导航</div>
             <n-menu :value="activeKey" :options="menuOptions" class="app-menu" @update:value="handleMenu" />
           </n-layout-sider>
 
@@ -35,6 +35,13 @@
 <script>
 export function buildMenuOptions(store) {
   const role = store.role
+  if (role === 'developer_admin') {
+    return [
+      { label: '系统状态', key: '/system-status' },
+      { label: '账号管理', key: '/developer/users' },
+      { label: 'ERP配置状态', key: '/developer/erp-config' },
+    ]
+  }
   const isAdmin = role === 'admin'
   const canCreateOrders = store.canCreateOrders === true || store.canCreateOrders?.value === true
   const items = [
@@ -42,22 +49,21 @@ export function buildMenuOptions(store) {
     { label: '订单列表', key: '/orders' },
   ]
   if (canCreateOrders) items.push({ label: '询案发起', key: '/orders/create' })
-  if (!isAdmin && (role === 'viewer' || canCreateOrders)) {
+  if (!isAdmin && (role === 'user' || role === 'viewer' || role === 'approver' || canCreateOrders)) {
     items.push({ label: '询案发起历史', key: '/orders/entry-history' })
   }
   if (isAdmin) {
     items.push({
-      label: '后台管理',
+      label: '业务管理',
       key: 'admin-management',
       children: [
-        { label: '人员管理', key: '/users' },
+        { label: '人员业务权限', key: '/users' },
         { label: '流程配置', key: '/workflow-config' },
         { label: '时限与提醒', key: '/reminder-config' },
-        { label: 'ERP 配置', key: '/erp-config' },
       ],
     })
   }
-  items.push({ label: '流转历史', key: '/transition-history' })
+  if (role !== 'admin') items.push({ label: '流转历史', key: '/transition-history' })
   return items
 }
 </script>
@@ -78,7 +84,13 @@ const store = useUserStore()
 const { doLogout } = useAuth()
 
 const activeKey = computed(() => route.path)
-const roleLabel = computed(() => ({ admin: '管理员', viewer: '业务处理人' }[store.role] || store.role))
+const roleLabel = computed(() => ({
+  developer_admin: '开发者管理员',
+  admin: '业务管理员',
+  user: '普通用户',
+  viewer: '普通用户',
+  approver: '普通用户',
+}[store.role] || store.role))
 const menuOptions = computed(() => buildMenuOptions(store))
 
 function handleMenu(key) { router.push(key) }

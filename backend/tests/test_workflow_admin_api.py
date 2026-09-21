@@ -11,7 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.admin import routes, schemas
+from app.developer import routes as developer_routes
 from app.auth.middleware import require_admin
+from app.auth.middleware import require_developer_admin
 from app.auth.models import User
 from app.db.session import Base
 from app.orders.models import Order
@@ -34,6 +36,10 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
             db.add(admin)
             await db.commit()
             self.admin_id = admin.id
+            developer = User(wecom_userid="workflow-api-developer", display_name="Developer", password_hash="", role="developer_admin")
+            db.add(developer)
+            await db.commit()
+            self.developer_id = developer.id
 
     async def asyncTearDown(self):
         await self.engine.dispose()
@@ -51,8 +57,6 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
             routes.list_sla_rules,
             routes.update_sla_rule,
             routes.list_reminder_logs,
-            routes.get_wecom_status,
-            routes.get_erp_config,
         )
         for endpoint in endpoints:
             dependencies = [
@@ -89,7 +93,8 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_erp_config_is_read_only_and_hides_credentials(self):
         async with self.sessions() as db:
-            status = await routes.get_erp_config(db=db, admin=await self._admin(db))
+            developer = await db.get(User, self.developer_id)
+            status = await developer_routes.get_erp_config(developer=developer)
             self.assertFalse(status.erp_enabled)
             self.assertGreater(status.material_sync_interval_minutes, 0)
             self.assertIsInstance(status.kingdee_configured, bool)
@@ -149,7 +154,8 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_wecom_status_is_pending_and_never_exposes_secrets(self):
         async with self.sessions() as db:
-            status = await routes.get_wecom_status(db=db, admin=await self._admin(db))
+            developer = await db.get(User, self.developer_id)
+            status = await developer_routes.get_wecom_status(developer=developer)
             self.assertEqual("pending", status.integration_state)
             self.assertTrue(status.trusted_domain_required)
             self.assertTrue(status.https_required)

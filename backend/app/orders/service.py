@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, exists
+from sqlalchemy import select, func, and_, or_, exists, false
 from sqlalchemy.orm import selectinload
 from app.orders.models import InquiryEditorSession, Order, OrderHistory, InquiryFile
 from app.orders.filters import week_cond, month_cond
@@ -401,6 +401,8 @@ def _record_skipped_nodes(
 
 async def _can_access_order(db: AsyncSession, order: Order, user: User) -> bool:
     """Return whether a user owns or is assigned to the current workflow stage."""
+    if user.role == "developer_admin":
+        return False
     if user.role == "admin" or order.created_by == user.id:
         return True
     try:
@@ -412,6 +414,8 @@ async def _can_access_order(db: AsyncSession, order: Order, user: User) -> bool:
 
 def _apply_user_filter(stmt, user: User):
     """Limit non-admin users to their own orders or currently assigned stages."""
+    if user.role == "developer_admin":
+        return stmt.where(false())
     if user.role == "admin":
         return stmt
     stage_assignment = exists(
@@ -561,6 +565,8 @@ async def get_order(db: AsyncSession, order_id: int) -> Optional[Order]:
 
 async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
     """Return workflow stages that the current user is responsible for handling."""
+    if user.role == "developer_admin":
+        return []
     result = await db.execute(select(Order).where(Order.status.in_(("pending", "in_progress"))).order_by(Order.updated_at, Order.id))
     tasks: list[dict] = []
     for order in result.scalars().all():

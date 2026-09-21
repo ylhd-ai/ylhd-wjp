@@ -34,12 +34,7 @@ class AdminUserOut(BaseModel):
 
 class AdminUserUpdate(BaseModel):
     role: Optional[str] = None
-    is_active: Optional[bool] = None
     can_create_orders: Optional[bool] = None
-
-
-class AdminUserPasswordReset(BaseModel):
-    password: str = Field(min_length=6, max_length=128)
 
 
 class NodeTransitionOut(BaseModel):

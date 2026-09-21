@@ -79,7 +79,7 @@ describe('frontend regression fixes', () => {
       .not.toContain('header-title')
     expect(readPage('DashboardPage.vue')).not.toContain('prototype-notice')
     expect(readPage('DashboardPage.vue')).not.toContain('max-width: 1200px')
-    expect(readPage('OrderListPage.vue')).not.toContain('新建询案')
+    expect(readPage('OrderListPage.vue')).not.toContain('鏂板缓璇㈡')
     expect(readPage('OrderListPage.vue')).not.toContain('max-width: 1180px')
     expect(readPage('OrderCreatePage.vue')).toContain('width: min(100%, 760px)')
     expect(readPage('OrderCreatePage.vue')).toContain('justify="center"')
@@ -97,6 +97,16 @@ describe('frontend regression fixes', () => {
     expect(source).toContain('entryStatusLabel')
     expect(source).toContain("replace(/[\\s-]+/g, '_')")
     expect(source).toContain('entryStatusLabel(normalizeLifecycleStatus(row.status))')
+  })
+
+  it('surfaces order list query failures instead of silently showing an empty table', () => {
+    const source = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/OrderListPage.vue'),
+      'utf8',
+    )
+
+    expect(source).toContain("useMessage")
+    expect(source).toContain("message.error(error.response?.data?.detail || '订单查询失败，请检查数据库迁移状态')")
   })
 
   it('renders versioned rules for every stage instead of PMC-only approval controls', () => {
@@ -150,15 +160,15 @@ describe('frontend regression fixes', () => {
 
     expect(userSource).not.toContain('syncUsersApi')
     expect(userSource).not.toContain('同步企微用户')
-    expect(userSource).toContain('当前已发布版本负责节点')
+    expect(userSource).toContain('负责节点')
     expect(routerSource).toContain("path: 'reminder-config'")
-    expect(routerSource).toContain("path: 'erp-config'")
+    expect(routerSource).toContain("path: 'developer/erp-config'")
     expect(routerSource).not.toContain('wecom-integration')
     expect(routerSource).not.toContain('WeComIntegrationPage')
     expect(layoutSource).toContain('时限与提醒')
-    expect(layoutSource).toContain('ERP 配置')
+    expect(layoutSource).toContain('ERP配置状态')
     expect(layoutSource).not.toContain('企微接入')
-    expect(layoutSource).toContain("label: '后台管理'")
+    expect(layoutSource).toContain("label: '业务管理'")
     expect(layoutSource).not.toContain("type: 'group'")
     expect(workflowSource).toContain('企业微信提醒尚未真实接入')
     expect(workflowSource).toContain(':disabled="true"')

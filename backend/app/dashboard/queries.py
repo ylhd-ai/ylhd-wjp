@@ -1,19 +1,36 @@
 from datetime import datetime, timedelta
 """SQL aggregation queries for the Dashboard."""
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, case
+from sqlalchemy import select, func, text, case, exists, or_
 from app.orders.models import Order
 from app.dashboard.models import DashboardActivity
 from app.dashboard.retention import activity_cutoff
 from app.auth.models import User
 from app.workflow.graph import NODES
 from app.config import get_settings
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
 
 
-async def get_summary(db: AsyncSession) -> dict:
-    """Return today-new, in-progress, abnormal, week/month completed counts."""
-    # Use the active session dialect so SQLite-backed tests and local tools do
-    # not accidentally compile MySQL-only date functions from process config.
+
+
+def _scope_orders(statement, user: User | None):
+    """Apply the same order scope used by business users in the order service."""
+    if user is None or user.role == "admin":
+        return statement
+    assigned_stage = exists(
+        select(1)
+        .select_from(WorkflowStageRuleAssignee)
+        .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
+        .where(
+            WorkflowStageRuleAssignee.user_id == user.id,
+            WorkflowStageRule.workflow_version_id == Order.workflow_version_id,
+            WorkflowStageRule.stage_code == Order.current_stage_code,
+        )
+    )
+    return statement.where(or_(Order.created_by == user.id, assigned_stage))
+
+async def get_summary(db: AsyncSession, user: User | None = None) -> dict:
+    """Return dashboard counts within the current business user's order scope."""
     dialect = getattr(getattr(db, "bind", None), "dialect", None)
     is_mysql = getattr(dialect, "name", "") == "mysql"
 
@@ -27,40 +44,16 @@ async def get_summary(db: AsyncSession) -> dict:
             return func.date_format(col, "%Y-%m") == func.date_format(func.now(), "%Y-%m")
         return func.strftime("%Y-%m", col) == func.strftime("%Y-%m", func.now())
 
-    today_new = await db.scalar(
-        select(func.count(Order.id)).where(func.date(Order.created_at) == func.current_date())
-    )
-    abnormal = await db.scalar(
-        select(func.count(Order.id)).where(Order.status == "rejected")
-    )
-    in_progress = await db.scalar(
-        select(func.count(Order.id)).where(Order.status.in_(("pending", "in_progress")))
-    )
-    week_completed = await db.scalar(
-        select(func.count(Order.id)).where(Order.status == "completed", week_cond(Order.updated_at))
-    )
-    month_completed = await db.scalar(
-        select(func.count(Order.id)).where(Order.status == "completed", month_cond(Order.updated_at))
-    )
-
-    pending_tasks = await db.scalar(
-        select(func.count(Order.id)).where(Order.status == "pending")
-    )
-    paused_orders = await db.scalar(
-        select(func.count(Order.id)).where(Order.status == "paused")
-    )
-    today_completed = await db.scalar(
-        select(func.count(Order.id)).where(
-            Order.status == "completed",
-            func.date(Order.updated_at) == func.current_date(),
-        )
-    )
-    total_orders = await db.scalar(select(func.count(Order.id)))
-    month_amount = await db.scalar(
-        select(func.coalesce(func.sum(Order.amount), 0)).where(
-            Order.status == "completed", month_cond(Order.updated_at)
-        )
-    )
+    today_new = await db.scalar(_scope_orders(select(func.count(Order.id)).where(func.date(Order.created_at) == func.current_date()), user))
+    abnormal = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "rejected"), user))
+    in_progress = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status.in_(("pending", "in_progress"))), user))
+    week_completed = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "completed", week_cond(Order.updated_at)), user))
+    month_completed = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "completed", month_cond(Order.updated_at)), user))
+    pending_tasks = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "pending"), user))
+    paused_orders = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "paused"), user))
+    today_completed = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "completed", func.date(Order.updated_at) == func.current_date()), user))
+    total_orders = await db.scalar(_scope_orders(select(func.count(Order.id)), user))
+    month_amount = await db.scalar(_scope_orders(select(func.coalesce(func.sum(Order.amount), 0)).where(Order.status == "completed", month_cond(Order.updated_at)), user))
 
     return {
         "today_new": today_new or 0,
@@ -71,7 +64,6 @@ async def get_summary(db: AsyncSession) -> dict:
         "pending_tasks": pending_tasks or 0,
         "paused_orders": paused_orders or 0,
         "today_completed": today_completed or 0,
-        # Kept as an explicit placeholder until the real ERP adapter is enabled.
         "erp_sync_abnormal": 0,
         "total_orders": total_orders or 0,
         "month_amount": float(month_amount or 0),
@@ -140,7 +132,7 @@ async def get_avg_node_time(db: AsyncSession) -> list[dict]:
         for node_id in sorted(NODES)
     ]
 
-async def get_status_distribution(db: AsyncSession) -> list[dict]:
+async def get_status_distribution(db: AsyncSession, user: User | None = None) -> list[dict]:
     """Return all user-facing order statuses, including zero counts."""
     labels = {
         "pending": "待处理",
@@ -149,7 +141,7 @@ async def get_status_distribution(db: AsyncSession) -> list[dict]:
         "rejected": "已驳回",
     }
     result = await db.execute(
-        select(Order.status, func.count(Order.id)).group_by(Order.status)
+        _scope_orders(select(Order.status, func.count(Order.id)).group_by(Order.status), user)
     )
     counts = {status: count for status, count in result.all()}
     return [
@@ -267,13 +259,25 @@ async def get_recent_activity(db: AsyncSession, limit: int = 10) -> list[dict]:
     return (await get_recent_activity_page(db, page=1, page_size=limit))["items"]
 
 
-async def get_overview(db: AsyncSession) -> dict:
-    """Return the complete dashboard payload used by the overview page."""
-    summary = await get_summary(db)
+async def get_overview(db: AsyncSession, user: User | None = None) -> dict:
+    """Return the complete dashboard payload without leaking user-scoped data."""
+    summary = await get_summary(db, user=user)
+    status_distribution = await get_status_distribution(db, user=user)
+    if user is not None and user.role != "admin":
+        return {
+            "summary": summary,
+            "status_distribution": status_distribution,
+            "node_backlog": [],
+            "order_trend": [],
+            "risk_orders": [],
+            "recent_activity": [],
+            "recent_activity_total": 0,
+            "avg_node_time": [],
+        }
     recent_activity_page = await get_recent_activity_page(db)
     return {
         "summary": summary,
-        "status_distribution": await get_status_distribution(db),
+        "status_distribution": status_distribution,
         "node_backlog": await get_node_distribution(db),
         "order_trend": await get_order_trend(db),
         "risk_orders": await get_risk_orders(db),

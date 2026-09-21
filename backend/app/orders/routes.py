@@ -6,7 +6,7 @@ from sqlalchemy import select, and_, desc
 from fastapi.responses import FileResponse
 from app.db.session import get_db
 from app.auth.models import User
-from app.auth.middleware import get_current_user, require_admin
+from app.auth.middleware import require_business_user, require_admin
 from app.orders import schemas, service
 from app.orders.models import InquiryFile, InquiryFileVersion, Order
 from app.orders import files as inquiry_files
@@ -32,7 +32,7 @@ async def _get_order_detail_access(
 async def create_order(
     body: schemas.OrderCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """Create a new order, entering node 1 (initial review)."""
     try:
@@ -48,7 +48,7 @@ async def create_inquiry(
     inquiry_no: str = Form(...),
     files: list[UploadFile] = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     try:
         order = await service.create_inquiry(db, inquiry_no, customer_name, files, current_user)
@@ -70,7 +70,7 @@ async def list_orders(
         description="dashboard card filter: today_new/in_progress/pending_tasks/paused/abnormal/today_completed/week_completed/month_completed"),
     my_nodes_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """List orders with role-based filtering and pagination."""
     items, total = await service.list_orders(
@@ -94,7 +94,7 @@ async def entry_history(
     start_date: datetime | None = Query(default=None),
     end_date: datetime | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """List order entry history within the role's allowed scope."""
     if current_user.role == "admin":
@@ -122,7 +122,7 @@ async def entry_history(
 @router.get("/tasks/my", response_model=schemas.WorkflowTaskListResponse)
 async def my_workflow_tasks(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """Return the current user's workflow handling tasks."""
     return schemas.WorkflowTaskListResponse(items=await service.get_my_tasks(db, current_user))
@@ -131,7 +131,7 @@ async def my_workflow_tasks(
 async def get_order(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """Get order detail within the current user's workflow scope."""
     order = await _get_order_detail_access(db, order_id, current_user)
@@ -160,7 +160,7 @@ async def get_order(
 async def get_history(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """Get the full transition history for an order."""
     await _get_order_detail_access(db, order_id, current_user)
@@ -173,7 +173,7 @@ async def my_transition_records(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     """Return the current user's own material-stage transition records."""
     records, total = await service.get_my_transition_history(
@@ -200,7 +200,7 @@ async def _get_attachment(db: AsyncSession, order_id: int, file_id: int) -> Inqu
 async def list_inquiry_files(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     await _get_order_detail_access(db, order_id, current_user)
     files = (await db.execute(
@@ -233,7 +233,7 @@ async def upload_inquiry_files(
     order_id: int,
     files: list[UploadFile] = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     if not await service.can_upload_inquiry_files(db, order, current_user):
@@ -250,7 +250,7 @@ async def download_inquiry_file(
     order_id: int,
     file_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
@@ -283,7 +283,7 @@ async def office_download(order_id: int, file_id: int, token: str, db: AsyncSess
 
 @router.get("/{order_id}/files/{file_id}/editor-config")
 async def inquiry_editor_config(
-    order_id: int, file_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
+    order_id: int, file_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_business_user)
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     if not await service.can_edit_inquiry_files(db, order, current_user):
@@ -301,7 +301,7 @@ async def inquiry_editor_config(
 async def inquiry_editor_sessions(
     order_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     await _get_order_detail_access(db, order_id, current_user)
     sessions = await onlyoffice.get_editor_sessions(db, order_id)
@@ -332,7 +332,7 @@ async def delete_inquiry_file(
     order_id: int,
     file_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
@@ -348,7 +348,7 @@ async def complete_inquiry_stage(
     order_id: int,
     body: schemas.StageAdvanceRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
@@ -372,7 +372,7 @@ async def reject_inquiry_stage(
     order_id: int,
     body: schemas.StageRejectRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
@@ -392,7 +392,7 @@ async def change_order_lifecycle(
     order_id: int,
     body: schemas.OrderLifecycleRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
@@ -412,7 +412,7 @@ async def update_project_no(
     order_id: int,
     body: dict,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_business_user),
 ):
     order = await _get_order_detail_access(db, order_id, current_user)
     try:
