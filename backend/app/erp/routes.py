@@ -12,6 +12,7 @@ from app.db.session import get_db
 from app.auth.middleware import require_business_user
 from app.auth.models import User
 from app.erp import schemas, service as erp_service
+from app.developer.service import get_or_create_erp_runtime_config
 from app.erp.kingdee_client import KingdeeClient
 from app.erp.models import ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun
 from app.orders import service as order_service
@@ -168,11 +169,11 @@ async def refresh_erp_sync(
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
     binding = await _binding_or_404(db, order_id)
     gateway = _build_gateway()
-    settings = get_settings()
     if order.current_stage_code == SUPPLY_ORDERS_RELEASED:
+        runtime = await get_or_create_erp_runtime_config(db)
         result = await erp_service.refresh_material_sync(
             db, order_id, gateway=gateway, trigger="manual",
-            material_interval_minutes=settings.erp_material_sync_interval_minutes,
+            material_interval_minutes=runtime.material_sync_interval_minutes,
         )
         return schemas.ErpRefreshResult(status=result["status"], detail=result.get("error"))
     try:

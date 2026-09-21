@@ -53,8 +53,7 @@ async def initialize_runtime_state():
     global activity_cleanup_task, stage_sla_reminder_task, erp_sync_task
     activity_cleanup_task = asyncio.create_task(run_cleanup_loop())
     stage_sla_reminder_task = asyncio.create_task(run_stage_sla_reminder_loop())
-    if settings.erp_enabled:
-        erp_sync_task = asyncio.create_task(run_erp_sync_loop())
+    erp_sync_task = asyncio.create_task(run_erp_sync_loop())
 
 
 @app.on_event("shutdown")

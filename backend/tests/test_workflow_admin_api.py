@@ -91,11 +91,11 @@ class WorkflowAdminApiTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(published.id, snapshot.id)
             self.assertEqual(len(draft.rules), len(snapshot.rules))
 
-    async def test_erp_config_is_read_only_and_hides_credentials(self):
+    async def test_erp_config_is_readable_and_hides_credentials(self):
         async with self.sessions() as db:
             developer = await db.get(User, self.developer_id)
-            status = await developer_routes.get_erp_config(developer=developer)
-            self.assertFalse(status.erp_enabled)
+            status = await developer_routes.get_erp_config(db=db, developer=developer)
+            self.assertIsInstance(status.erp_enabled, bool)
             self.assertGreater(status.material_sync_interval_minutes, 0)
             self.assertIsInstance(status.kingdee_configured, bool)
             payload = status.model_dump_json().lower()

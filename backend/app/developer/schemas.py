@@ -35,6 +35,14 @@ class DeveloperErpConfigOut(BaseModel):
     hint: str
 
 
+
+
+class DeveloperErpConfigUpdate(BaseModel):
+    erp_enabled: bool = False
+    status_sync_interval_minutes: int = Field(ge=1, le=1440)
+    material_sync_interval_minutes: int = Field(ge=1, le=10080)
+    material_sync_scan_seconds: int = Field(ge=5, le=3600)
+
 class DeveloperWeComStatusOut(BaseModel):
     integration_state: str
     trusted_domain_required: bool

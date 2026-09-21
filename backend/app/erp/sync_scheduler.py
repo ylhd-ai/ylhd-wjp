@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db.session import async_session
+from app.developer.service import get_or_create_erp_runtime_config
 from app.erp import service as erp_service
 from app.erp.kingdee_client import KingdeeClient
 from app.erp.models import ErpOrderBinding
@@ -20,9 +21,12 @@ logger = logging.getLogger("erp.sync")
 
 
 async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
-    """Scan active bindings once and refresh whichever are due."""
+    """Scan active bindings once using the persisted runtime configuration."""
+    runtime = await get_or_create_erp_runtime_config(db)
+    if not runtime.erp_enabled:
+        return 0
     processed = 0
-    status_interval = timedelta(minutes=settings.erp_status_sync_interval_minutes)
+    status_interval = timedelta(minutes=runtime.status_sync_interval_minutes)
     bindings = (await db.execute(select(ErpOrderBinding))).scalars().all()
     for binding in bindings:
         order = await db.get(Order, binding.order_id)
@@ -46,7 +50,7 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
             binding.sync_lock_until = now + timedelta(minutes=5)
             await erp_service.refresh_material_sync(
                 db, order.id, gateway=gateway, trigger="periodic",
-                material_interval_minutes=settings.erp_material_sync_interval_minutes,
+                material_interval_minutes=runtime.material_sync_interval_minutes,
             )
             processed += 1
         await db.commit()
@@ -54,21 +58,23 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
 
 
 async def run_erp_sync_loop(interval_seconds: int | None = None) -> None:
+    """Keep a lightweight loop alive and apply developer changes without restart."""
     settings = get_settings()
-    if not settings.erp_enabled:
-        logger.info("ERP sync disabled (ERP_ENABLED=false); scheduler not started")
-        return
     gateway = KingdeeClient(settings)
-    interval = interval_seconds or settings.erp_material_sync_scan_seconds
-    logger.info("ERP sync scheduler started, scanning every %ss", interval)
+    interval = interval_seconds
+    logger.info("ERP sync scheduler started; runtime settings are read from database")
     while True:
         try:
             async with async_session() as db:
+                runtime = await get_or_create_erp_runtime_config(db)
+                await db.commit()
                 processed = await run_sync_cycle(
                     db, gateway, settings, datetime.now(UTC).replace(tzinfo=None),
                 )
+                if interval_seconds is None:
+                    interval = runtime.material_sync_scan_seconds
             if processed:
                 logger.info("ERP sync cycle refreshed %s binding(s)", processed)
         except Exception:
             logger.exception("ERP sync cycle failed")
-        await asyncio.sleep(interval)
+        await asyncio.sleep(interval or 30)

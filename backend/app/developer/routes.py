@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.auth.models import User
 from app.auth.routes import hash_password
 from app.db.session import get_db
-from app.developer import schemas
+from app.developer import schemas, service
 
 router = APIRouter(prefix="/api/developer", tags=["开发者管理"])
 
@@ -86,20 +86,43 @@ async def reset_user_password(
     user.password_hash = hash_password(body.password)
     await db.flush()
     return {"message": "密码已重置"}
+
+
 @router.get("/erp/config", response_model=schemas.DeveloperErpConfigOut)
 async def get_erp_config(
+    db: AsyncSession = Depends(get_db),
     developer: User = Depends(require_developer_admin),
 ):
     """Expose technical ERP status without returning credentials."""
+    config = await service.get_or_create_erp_runtime_config(db)
     settings = get_settings()
     return schemas.DeveloperErpConfigOut(
-        erp_enabled=settings.erp_enabled,
-        status_sync_interval_minutes=settings.erp_status_sync_interval_minutes,
-        material_sync_interval_minutes=settings.erp_material_sync_interval_minutes,
-        material_sync_scan_seconds=settings.erp_material_sync_scan_seconds,
+        erp_enabled=config.erp_enabled,
+        status_sync_interval_minutes=config.status_sync_interval_minutes,
+        material_sync_interval_minutes=config.material_sync_interval_minutes,
+        material_sync_scan_seconds=config.material_sync_scan_seconds,
         kingdee_configured=bool(settings.kingdee_base_url and settings.kingdee_username),
         kingdee_base_url=settings.kingdee_base_url,
-        hint="修改配置请编辑部署环境变量；账号密码不会在页面展示。",
+        hint="运行参数保存后由后台调度器读取；金蝶账号、密码仍只从环境变量读取。",
+    )
+
+
+@router.put("/erp/config", response_model=schemas.DeveloperErpConfigOut)
+async def update_erp_config(
+    body: schemas.DeveloperErpConfigUpdate,
+    db: AsyncSession = Depends(get_db),
+    developer: User = Depends(require_developer_admin),
+):
+    config = await service.update_erp_runtime_config(db, developer.id, body)
+    settings = get_settings()
+    return schemas.DeveloperErpConfigOut(
+        erp_enabled=config.erp_enabled,
+        status_sync_interval_minutes=config.status_sync_interval_minutes,
+        material_sync_interval_minutes=config.material_sync_interval_minutes,
+        material_sync_scan_seconds=config.material_sync_scan_seconds,
+        kingdee_configured=bool(settings.kingdee_base_url and settings.kingdee_username),
+        kingdee_base_url=settings.kingdee_base_url,
+        hint="运行参数保存后由后台调度器读取；金蝶账号、密码仍只从环境变量读取。",
     )
 
 
