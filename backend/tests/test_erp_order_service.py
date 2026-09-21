@@ -12,7 +12,7 @@ from app.auth.models import User
 from app.developer.models import ErpRuntimeConfig
 from app.db.session import Base
 from app.erp.contracts import PlanOrderRecord, SalesOrderCandidate
-from app.erp.models import ErpOrderBinding, ErpOrderSnapshot
+from app.erp.models import ErpOrderBinding, ErpOrderSnapshot, ErpSyncRun
 from app.erp import service
 from app.orders.models import Order, OrderHistory
 from app.workflow.inquiry_stages import ERP_ORDER_REVIEWED, ERP_ORDER_SUBMITTED, PLAN_ORDER_APPROVED, PMC_CALCULATION_COMPLETE
@@ -38,6 +38,11 @@ class FakeGateway:
 
     async def find_plan_orders(self, sales_entry_id: str, project_no: str, material_code: str) -> list[PlanOrderRecord]:
         return self.plans
+
+
+class FailingStatusGateway(FakeGateway):
+    async def get_sales_order(self, fid: str, entry_id: str) -> SalesOrderCandidate | None:
+        raise RuntimeError("plan-order field FQty is missing")
 
 
 class ErpOrderServiceTest(unittest.IsolatedAsyncioTestCase):
@@ -132,3 +137,31 @@ class ErpOrderServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, processed)
             self.assertEqual(PMC_CALCULATION_COMPLETE, order.current_stage_code)
             self.assertIsNone(binding.last_status_sync_at)
+    async def test_scheduler_records_status_sync_failure_for_ui(self) -> None:
+        from datetime import datetime
+        from app.erp.sync_scheduler import run_sync_cycle
+
+        order_id, actor_id = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            order.current_stage_code = PMC_CALCULATION_COMPLETE
+            db.add(ErpOrderBinding(
+                order_id=order.id, sales_order_fid="100", sales_order_entry_id="1001",
+                sales_order_no="SO-100", bound_by=actor_id,
+            ))
+            db.add(ErpRuntimeConfig(
+                id=1, erp_enabled=True, status_sync_interval_minutes=2,
+                material_sync_interval_minutes=15, material_sync_scan_seconds=30,
+            ))
+            await db.commit()
+
+            processed = await run_sync_cycle(
+                db, FailingStatusGateway(candidate("C"), []), None,
+                datetime(2026, 9, 21, 7, 0, 0),
+            )
+
+            run = (await db.execute(select(ErpSyncRun))).scalar_one()
+            self.assertEqual(1, processed)
+            self.assertEqual("status", run.sync_kind)
+            self.assertEqual("failed", run.status)
+            self.assertIn("FQty", run.error_message)

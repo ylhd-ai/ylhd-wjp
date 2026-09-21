@@ -34,6 +34,7 @@ class RecordingTransport(httpx.AsyncBaseTransport):
         self.login_call_count = 0
         self.query_call_count = 0
         self.query_payloads: list[dict[str, object]] = []
+        self.view_payloads: list[dict[str, object]] = []
         self.query_cookies: list[str | None] = []
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
@@ -41,6 +42,10 @@ class RecordingTransport(httpx.AsyncBaseTransport):
             self.login_call_count += 1
             payload = self.responses.pop(0)
             return httpx.Response(200, json=payload, headers={"set-cookie": "sid=erp-session; Path=/"})
+
+        if request.url.path.endswith("View.common.kdsvc"):
+            self.view_payloads.append(json.loads(request.content))
+            return httpx.Response(200, json=self.responses.pop(0))
 
         self.query_call_count += 1
         self.query_cookies.append(request.headers.get("cookie"))
@@ -181,10 +186,16 @@ class KingdeeClientTest(unittest.IsolatedAsyncioTestCase):
                 {"Result": []},
                 {
                     "Result": [
-                        ["201", "PLN-201", "1001", "SO-101", "P-1", "MAT-1", "10", "1", "C"]
+                        ["201", "PLN-201", "1001", "SO-101", "P-1", "MAT-1", "1", "C"]
                     ]
                 },
                 {"Result": []},
+                {
+                    "Result": {
+                        "ResponseStatus": {"IsSuccess": True},
+                        "Result": {"Id": 201, "OrderQty": 10},
+                    }
+                },
             ]
         )
         self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
@@ -205,10 +216,16 @@ class KingdeeClientTest(unittest.IsolatedAsyncioTestCase):
                 {"LoginResultType": 1},
                 {
                     "Result": [
-                        ["201", "PLN-201", "1001", "SO-101", "P-1", "MAT-1", "10", "1", "C"]
+                        ["201", "PLN-201", "1001", "SO-101", "P-1", "MAT-1", "1", "C"]
                     ]
                 },
                 {"Result": []},
+                {
+                    "Result": {
+                        "ResponseStatus": {"IsSuccess": True},
+                        "Result": {"Id": 201, "OrderQty": 10},
+                    }
+                },
             ]
         )
         self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
@@ -218,6 +235,34 @@ class KingdeeClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(records))
         self.assertEqual("sales_entry", records[0].association_method)
         self.assertTrue(records[0].association_verified)
+    async def test_plan_order_reads_order_quantity_from_view_detail(self) -> None:
+        transport = RecordingTransport(
+            [
+                {"LoginResultType": 1},
+                {"Result": [["201", "PLN-201", "1001", "SO-101", "P-1", "MAT-1", "1", "C"]]},
+                {"Result": []},
+                {
+                    "Result": {
+                        "ResponseStatus": {"IsSuccess": True},
+                        "Result": {
+                            "Id": 201,
+                            "OrderQty": 10,
+                            "BaseOrderQty": 10,
+                            "PlanStartDate": "2026-09-20",
+                            "PlanFinishDate": "2026-09-25",
+                        },
+                    }
+                },
+            ]
+        )
+        self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)
+
+        records = await self.client.find_plan_orders("1001", "P-1", "MAT-1")
+
+        self.assertEqual("10", records[0].quantity)
+        self.assertEqual("201", transport.view_payloads[0]["data"]["Id"])
+        self.assertNotIn("FQty", transport.query_payloads[0]["FieldKeys"])
+
     async def test_get_sales_order_returns_none_when_the_bound_entry_is_missing(self) -> None:
         transport = RecordingTransport([{"LoginResultType": 1}, {"Result": []}])
         self.client = KingdeeClient(settings=kingdee_settings(), transport=transport)

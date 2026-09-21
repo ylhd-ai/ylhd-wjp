@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import re
 from collections.abc import Mapping, Sequence
 from typing import Protocol
@@ -14,6 +15,7 @@ from app.erp.contracts import PlanOrderRecord, SalesOrderCandidate, SupplyDocume
 
 LOGIN_PATH = "/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"
 QUERY_PATH = "/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"
+VIEW_PATH = "/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.View.common.kdsvc"
 
 SALES_ORDER_FORM_ID = "SAL_SaleOrder"
 PLAN_ORDER_FORM_ID = "PLN_PLANORDER"
@@ -49,9 +51,14 @@ PLAN_ORDER_FIELDS = (
     "FSaleOrderNo",
     "F_ZSNA_xmbh",
     "FMaterialId.FNumber",
-    "FQty",
     "FDataSource",
     "FDocumentStatus",
+)
+PLAN_ORDER_VIEW_FIELDS = (
+    "OrderQty",
+    "BaseOrderQty",
+    "PlanStartDate",
+    "PlanFinishDate",
 )
 PURCHASE_REQUISITION_FIELDS = (
     "FID",
@@ -231,7 +238,7 @@ class KingdeeClient:
                 "FID ASC",
             )
             if rows:
-                return [_plan_order(row, "sales_entry") for row in rows]
+                return await self._enrich_plan_orders(rows, "sales_entry")
 
         if not project_no.strip() or not material_code.strip():
             return []
@@ -244,8 +251,25 @@ class KingdeeClient:
             ),
             "FID ASC",
         )
-        return [_plan_order(row, "project_material_fallback") for row in rows]
+        return await self._enrich_plan_orders(rows, "project_material_fallback")
 
+    async def _enrich_plan_orders(
+        self,
+        rows: list[dict[str, object]],
+        association_method: str,
+    ) -> list[PlanOrderRecord]:
+        records: list[PlanOrderRecord] = []
+        for row in rows:
+            record = _plan_order(row, association_method)
+            try:
+                details = await self._view_bill(PLAN_ORDER_FORM_ID, record.fid, PLAN_ORDER_VIEW_FIELDS)
+            except KingdeeApiError:
+                details = {}
+            quantity = details.get("OrderQty") or details.get("BaseOrderQty")
+            if quantity is not None:
+                record = replace(record, quantity=_text(quantity))
+            records.append(record)
+        return records
     async def find_supply_documents(
         self,
         plan_orders: list[PlanOrderRecord],
@@ -316,6 +340,19 @@ class KingdeeClient:
             " or ".join(sorted(clauses)),
             "FID ASC",
         )
+
+    async def _view_bill(
+        self,
+        form_id: str,
+        fid: str,
+        need_return_fields: tuple[str, ...],
+    ) -> dict[str, object]:
+        await self._ensure_login()
+        payload = await self._post(
+            VIEW_PATH,
+            {"formid": form_id, "data": {"Id": fid, "NeedReturnFields": list(need_return_fields)}},
+        )
+        return _view_result(payload)
 
     async def _ensure_login(self) -> None:
         if self._logged_in:
@@ -401,6 +438,17 @@ def _query_rows(payload: object) -> list[list[object]]:
     return valid_rows
 
 
+def _view_result(payload: object) -> dict[str, object]:
+    status = _response_status(payload)
+    if status is not None and not bool(status.get("IsSuccess", False)):
+        raise KingdeeApiError(_error_message(payload) or "Kingdee plan-order detail query failed")
+    result = payload.get("Result") if isinstance(payload, Mapping) else None
+    if isinstance(result, Mapping):
+        result = result.get("Result")
+    if not isinstance(result, Mapping):
+        raise KingdeeApiError("Kingdee bill detail response format is invalid")
+    return dict(result)
+
 def _sales_order_candidate(row: Mapping[str, object]) -> SalesOrderCandidate:
     return SalesOrderCandidate(
         fid=_text(row.get("FID")),
@@ -434,7 +482,7 @@ def _plan_order(row: Mapping[str, object], association_method: str) -> PlanOrder
         sales_order_no=_text(row.get("FSaleOrderNo")),
         project_no=_text(row.get("F_ZSNA_xmbh")),
         material_code=_text(row.get("FMaterialId.FNumber")),
-        quantity=_text(row.get("FQty")),
+        quantity=_text(row.get("OrderQty") or row.get("BaseOrderQty")),
         data_source=_text(row.get("FDataSource")),
         document_status=_text(row.get("FDocumentStatus")),
         association_method=association_method,
