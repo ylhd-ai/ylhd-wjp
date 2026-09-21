@@ -34,3 +34,10 @@ describe('inquiry file collaboration', () => {
     expect(nginxConfig).toContain('location /cache/ {')
   })
 })
+  it('keeps ERP synchronization automatic in the detail view', () => {
+    expect(orderDetailSource).toContain('onBeforeUnmount')
+    expect(orderDetailSource).toContain('setInterval')
+    expect(orderDetailSource).toContain('\u540e\u53f0\u81ea\u52a8\u540c\u6b65\u4e2d')
+    expect(orderDetailSource).toContain("userStore.role === 'admin'")
+    expect(orderDetailSource).toContain('erpDetail.last_error')
+  })

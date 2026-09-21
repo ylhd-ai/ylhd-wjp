@@ -127,6 +127,19 @@ async def advance_from_erp(
     order.current_node_id = stage.parent_node_id
     order.status = "in_progress"
     order.version += 1
+    order.current_stage_entered_at = datetime.now(UTC).replace(tzinfo=None)
+    binding = (
+        await db.execute(
+            select(ErpOrderBinding).where(ErpOrderBinding.order_id == order.id)
+        )
+    ).scalar_one_or_none()
+    if binding is not None:
+        if next_stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
+            binding.last_status_sync_at = None
+        elif next_stage == SUPPLY_ORDERS_RELEASED:
+            binding.last_material_sync_at = None
+            binding.next_sync_at = None
+            binding.sync_lock_until = None
     db.add(OrderHistory(
         order_id=order.id,
         from_node=order.current_node_id,

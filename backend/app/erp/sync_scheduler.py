@@ -18,6 +18,20 @@ from app.workflow.inquiry_stages import (
 )
 
 logger = logging.getLogger("erp.sync")
+def _status_sync_due(binding, order, now: datetime, interval: timedelta) -> bool:
+    if binding.last_status_sync_at is None:
+        return True
+    if order.current_stage_entered_at and binding.last_status_sync_at < order.current_stage_entered_at:
+        return True
+    return now - binding.last_status_sync_at >= interval
+
+
+def _material_sync_due(binding, order, now: datetime) -> bool:
+    if binding.last_material_sync_at is None:
+        return True
+    if order.current_stage_entered_at and binding.last_material_sync_at < order.current_stage_entered_at:
+        return True
+    return binding.next_sync_at is None or binding.next_sync_at <= now
 
 
 async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
@@ -34,16 +48,17 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
             continue
         stage = order.current_stage_code
         if stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
-            if binding.last_status_sync_at is not None and now - binding.last_status_sync_at < status_interval:
+            if not _status_sync_due(binding, order, now, status_interval):
                 continue
             try:
                 await erp_service.refresh_triggered_status(db, order.id, "periodic", gateway=gateway)
             except Exception as error:
                 logger.warning("ERP status refresh failed for order %s: %s", order.id, error)
-            binding.last_status_sync_at = now
+            if order.current_stage_code == stage:
+                binding.last_status_sync_at = now
             processed += 1
         elif stage == SUPPLY_ORDERS_RELEASED:
-            if binding.next_sync_at is not None and binding.next_sync_at > now:
+            if not _material_sync_due(binding, order, now):
                 continue
             if binding.sync_lock_until is not None and binding.sync_lock_until > now:
                 continue

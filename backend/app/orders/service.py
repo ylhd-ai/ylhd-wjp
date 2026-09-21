@@ -202,6 +202,14 @@ async def complete_inquiry_stage(
     order.current_stage_entered_at = datetime.now(timezone.utc).replace(tzinfo=None)
     order.status = "completed" if "auto" in next_rule.completion_modes and not next_rule.complete_targets else "in_progress"
     order.version += 1
+    if next_stage.code == "supply_orders_released":
+        binding = (
+            await db.execute(
+                select(ErpOrderBinding).where(ErpOrderBinding.order_id == order.id)
+            )
+        ).scalar_one_or_none()
+        if binding is not None:
+            binding.last_material_sync_at = binding.next_sync_at = binding.sync_lock_until = None
     db.add(OrderHistory(
         order_id=order.id,
         from_node=stage.parent_node_id,

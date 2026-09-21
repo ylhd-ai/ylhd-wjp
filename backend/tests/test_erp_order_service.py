@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.auth.models import User
+from app.developer.models import ErpRuntimeConfig
 from app.db.session import Base
 from app.erp.contracts import PlanOrderRecord, SalesOrderCandidate
 from app.erp.models import ErpOrderBinding, ErpOrderSnapshot
@@ -88,3 +89,46 @@ class ErpOrderServiceTest(unittest.IsolatedAsyncioTestCase):
             await service.refresh_triggered_status(db, order_id, trigger="manual", gateway=gateway)
             history = (await db.execute(select(OrderHistory).where(OrderHistory.order_id == order_id, OrderHistory.action == "erp_sync_transition"))).scalars().all()
             self.assertEqual(2, len(history))
+    async def test_erp_transition_resets_next_stage_sync_window(self) -> None:
+        from datetime import datetime
+
+        order_id, actor_id = await self._seed()
+        gateway = FakeGateway(candidate("C"), [])
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            actor = await db.get(User, actor_id)
+            binding = await service.bind_sales_order(db, order, actor, "100", "1001", gateway=gateway)
+            binding.last_status_sync_at = datetime(2026, 9, 21, 7, 0, 0)
+            order.current_stage_entered_at = datetime(2026, 9, 21, 6, 59, 0)
+
+            await service.refresh_triggered_status(db, order_id, trigger="periodic", gateway=gateway)
+
+            self.assertEqual(PMC_CALCULATION_COMPLETE, order.current_stage_code)
+            self.assertIsNone(binding.last_status_sync_at)
+
+    async def test_scheduler_keeps_next_stage_refresh_immediate(self) -> None:
+        from datetime import datetime
+        from app.erp.sync_scheduler import run_sync_cycle
+
+        order_id, actor_id = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            order.current_stage_code = ERP_ORDER_REVIEWED
+            binding = ErpOrderBinding(
+                order_id=order.id, sales_order_fid="100", sales_order_entry_id="1001",
+                sales_order_no="SO-100", bound_by=actor_id,
+            )
+            db.add(binding)
+            db.add(ErpRuntimeConfig(
+                id=1, erp_enabled=True, status_sync_interval_minutes=2,
+                material_sync_interval_minutes=15, material_sync_scan_seconds=30,
+            ))
+            await db.commit()
+
+            processed = await run_sync_cycle(
+                db, FakeGateway(candidate("C"), []), None, datetime(2026, 9, 21, 7, 0, 0)
+            )
+
+            self.assertEqual(1, processed)
+            self.assertEqual(PMC_CALCULATION_COMPLETE, order.current_stage_code)
+            self.assertIsNone(binding.last_status_sync_at)
