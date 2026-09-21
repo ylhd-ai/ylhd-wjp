@@ -56,6 +56,15 @@ describe('inquiry and order list updates', () => {
     expect(listSource.match(/width: 165/g)).toHaveLength(2)
   })
 
+  it('matches the demo list layout width and scrolling rules', () => {
+    expect(listSource).toContain('min-width: 1180px')
+    expect(listSource).toContain('repeat(4, minmax(150px, 1fr)) minmax(230px, 1.3fr)')
+    expect(listSource).toContain('min-width: 1590px')
+    expect(listSource).toContain('white-space: nowrap')
+    expect(listSource).not.toContain("align: 'right'")
+    expect(listSource).not.toContain("fixed: 'right'")
+  })
+
   it('shows list data and the configured handler in order detail', () => {
     for (const field of ['customer_level', 'quantity', 'current_handler_name', 'creator_name', 'updated_at']) {
       expect(detailSource).toContain(field)
