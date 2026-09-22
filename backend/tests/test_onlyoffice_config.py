@@ -50,6 +50,15 @@ class OnlyOfficeConfigTest(unittest.TestCase):
         self.assertTrue(config["document"]["url"].startswith("http://backend:8001/"))
         self.assertTrue(config["editorConfig"]["callbackUrl"].startswith("http://backend:8001/"))
 
+    def test_editor_enables_autosave_and_force_save_callbacks(self):
+        order = Order(id=43, inquiry_no="XJ-20260812-1")
+        attachment = InquiryFile(id=7, order_id=43, original_name="合同.xlsx", current_path="合同.xlsx")
+        user = User(id=2, display_name="业助")
+        config = build_editor_config(order, attachment, None, user)["config"]
+        customization = config["editorConfig"]["customization"]
+        self.assertTrue(customization["autosave"])
+        self.assertTrue(customization["forcesave"])
+
     def test_normal_close_callback_is_saved_without_manual_save(self):
         self.assertTrue(should_save_callback({"status": 2, "url": "http://onlyoffice/edited.xlsx"}))
         self.assertTrue(should_save_callback({"status": 6, "forcesavetype": 1, "url": "http://onlyoffice/edited.xlsx"}))

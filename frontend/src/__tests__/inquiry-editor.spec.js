@@ -33,6 +33,12 @@ describe('inquiry file collaboration', () => {
     expect(editorSource).toContain('.editor-shell :deep(.n-spin-container) { height: 100%; }')
     expect(nginxConfig).toContain('location /cache/ {')
   })
+  it('requests a safe editor close so OnlyOffice can finish saving before unmount', () => {
+    expect(editorSource).toContain('requestClose')
+    expect(editorSource).toContain("close-requested")
+    expect(orderDetailSource).toContain('@close="requestEditorClose"')
+    expect(orderDetailSource).toContain(':close-on-esc="false"')
+  })
 })
   it('keeps ERP synchronization automatic in the detail view', () => {
     expect(orderDetailSource).toContain('onBeforeUnmount')

@@ -35,6 +35,7 @@ import { NAlert, NButton, NSpin } from 'naive-ui'
 import api from '../api/index'
 
 const props = defineProps({ orderId: [String, Number], fileId: [String, Number] })
+const emit = defineEmits(['close-requested'])
 const loading = ref(false)
 const errorMessage = ref('')
 const placeholderId = editorPlaceholderId(props.orderId, props.fileId)
@@ -69,11 +70,27 @@ async function initialize() {
     if (!serverUrl || !config) throw new Error('editor config missing')
     await loadScript(`${serverUrl}/web-apps/apps/api/documents/api.js`)
     if (!window.DocsAPI?.DocEditor) throw new Error('DocsAPI unavailable')
-    editor = createDocEditor(window.DocsAPI, placeholderId, config)
+    editor = createDocEditor(window.DocsAPI, placeholderId, {
+      ...config,
+      events: {
+        ...(config.events || {}),
+        onRequestClose: () => emit('close-requested'),
+      },
+    })
   } catch (error) {
     errorMessage.value = editorErrorMessage(error)
   } finally { loading.value = false }
 }
+
+function requestClose() {
+  if (typeof editor?.requestClose === 'function') {
+    editor.requestClose()
+    return
+  }
+  emit('close-requested')
+}
+
+defineExpose({ requestClose })
 
 onMounted(initialize)
 onBeforeUnmount(() => editor?.destroyEditor?.())

@@ -52,7 +52,10 @@ def build_editor_config(order: Order, attachment: InquiryFile, version: InquiryF
             "mode": "edit",
             "callbackUrl": f"{settings.app_internal_url}/api/orders/files/{attachment.id}/onlyoffice/callback?token={callback_token}",
             "user": {"id": str(user.id), "name": user.display_name},
-            "customization": {"forcesave": True},
+            # Keep OnlyOffice's internal autosave enabled and expose its Save
+            # action as a callback so the storage service receives updates
+            # while the document remains open.
+            "customization": {"autosave": True, "forcesave": True},
         },
     }
     config["token"] = _token(config)
