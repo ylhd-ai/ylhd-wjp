@@ -129,6 +129,20 @@ class KingdeeApiError(RuntimeError):
     """Raised when Kingdee login, transport, or business validation fails."""
 
 
+def is_session_expired_error(value: object) -> bool:
+    message = _text(value).lower()
+    return any(
+        marker in message
+        for marker in (
+            "会话信息已丢失",
+            "会话已失效",
+            "session expired",
+            "session is invalid",
+            "please login",
+        )
+    )
+
+
 class KingdeeClient:
     """Read-only K3Cloud client using one cookie-preserving async session."""
 
@@ -376,7 +390,7 @@ class KingdeeClient:
             ]
             if missing:
                 raise KingdeeApiError(f"金蝶连接配置不完整：缺少 {', '.join(missing)}")
-            response = await self._post(
+            response = await self._post_once(
                 LOGIN_PATH,
                 {
                     "acctid": self._settings.kingdee_acct_id,
@@ -394,6 +408,16 @@ class KingdeeClient:
             self._logged_in = True
 
     async def _post(self, path: str, payload: Mapping[str, object]) -> object:
+        response = await self._post_once(path, payload)
+        if not is_session_expired_error(_error_message(response)):
+            return response
+
+        self._http.cookies.clear()
+        self._logged_in = False
+        await self._ensure_login()
+        return await self._post_once(path, payload)
+
+    async def _post_once(self, path: str, payload: Mapping[str, object]) -> object:
         attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
         last_error: Exception | None = None
         url = f"{self._base_url}{path}"

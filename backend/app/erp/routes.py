@@ -13,7 +13,7 @@ from app.auth.middleware import require_business_user
 from app.auth.models import User
 from app.erp import schemas, service as erp_service
 from app.developer.service import get_or_create_erp_runtime_config
-from app.erp.kingdee_client import KingdeeClient
+from app.erp.kingdee_client import KingdeeClient, is_session_expired_error
 from app.erp.models import ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun
 from app.orders import service as order_service
 from app.orders.models import Order
@@ -44,7 +44,11 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def _sync_error(run: ErpSyncRun | None) -> str | None:
-    return run.error_message if run is not None and run.status == "failed" else None
+    if run is None or run.status != "failed":
+        return None
+    if is_session_expired_error(run.error_message):
+        return "ERP 正在重新连接，系统将自动重试"
+    return run.error_message
 
 def _doc_out(row: ErpSupplyDocumentSnapshot) -> schemas.ErpSupplyDocOut:
     return schemas.ErpSupplyDocOut(
