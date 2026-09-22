@@ -39,7 +39,21 @@ def upgrade() -> None:
     if "deadline_at" in log_missing:
         op.add_column("stage_reminder_logs", sa.Column("deadline_at", sa.DateTime(), nullable=True))
     if "assignee_user_ids_json" in log_missing:
-        op.add_column("stage_reminder_logs", sa.Column("assignee_user_ids_json", sa.Text(), nullable=False, server_default="[]"))
+        # MySQL rejects defaults on TEXT columns. Add the column as nullable,
+        # backfill existing rows, then enforce the application invariant.
+        op.add_column("stage_reminder_logs", sa.Column("assignee_user_ids_json", sa.Text(), nullable=True))
+        op.execute(
+            sa.text(
+                "UPDATE stage_reminder_logs SET assignee_user_ids_json = '[]' "
+                "WHERE assignee_user_ids_json IS NULL"
+            )
+        )
+        op.alter_column(
+            "stage_reminder_logs",
+            "assignee_user_ids_json",
+            existing_type=sa.Text(),
+            nullable=False,
+        )
 
 
 def downgrade() -> None:
