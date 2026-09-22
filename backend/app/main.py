@@ -9,6 +9,7 @@ from app.dashboard.routes import router as dashboard_router
 from app.admin.routes import router as admin_router
 from app.erp.routes import router as erp_router
 from app.developer.routes import router as developer_router
+from app.personal_tasks.routes import router as personal_tasks_router
 from app.db.session import async_session
 from app.dashboard.retention import initialize_recent_activity, run_cleanup_loop
 from app.erp.sync_scheduler import run_erp_sync_loop
@@ -38,6 +39,7 @@ app.include_router(dashboard_router)
 app.include_router(admin_router)
 app.include_router(erp_router)
 app.include_router(developer_router)
+app.include_router(personal_tasks_router)
 
 activity_cleanup_task: asyncio.Task | None = None
 stage_sla_reminder_task: asyncio.Task | None = None

@@ -8,6 +8,7 @@ const routes = [
       { path: '', redirect: '/dashboard' },
       { path: 'dashboard', name: 'Dashboard', component: () => import('../pages/DashboardPage.vue'), meta: { plane: 'business' } },
       { path: 'orders', name: 'OrderList', component: () => import('../pages/OrderListPage.vue'), meta: { plane: 'business' } },
+      { path: 'my-tasks', name: 'PersonalTasks', component: () => import('../pages/PersonalTasksPage.vue'), meta: { plane: 'business' } },
       { path: 'orders/create', name: 'OrderCreate', component: () => import('../pages/OrderCreatePage.vue'), meta: { plane: 'business', canCreateOrders: true } },
       { path: 'orders/:id', name: 'OrderDetail', component: () => import('../pages/OrderDetailPage.vue'), props: true, meta: { plane: 'business' } },
       { path: 'users', name: 'UserManagement', component: () => import('../pages/UserManagementPage.vue'), meta: { plane: 'business', role: 'admin' } },

@@ -47,6 +47,7 @@ export function buildMenuOptions(store) {
   const items = [
     { label: '首页看板', key: '/dashboard' },
     { label: '订单列表', key: '/orders' },
+    { label: '个人代办', key: '/my-tasks' },
   ]
   if (canCreateOrders) items.push({ label: '询案发起', key: '/orders/create' })
   if (isAdmin) {
