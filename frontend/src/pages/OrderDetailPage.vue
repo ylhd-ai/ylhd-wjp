@@ -16,7 +16,7 @@
           </div>
         </div>
         <div class="detail-actions">
-          <n-button v-if="isMaterialStage" size="small" @click="scrollToWorkspace">查看资料</n-button>
+          <n-button v-if="order.can_edit_basic_info" size="small" type="primary" @click="openBasicInfoEditor">信息修改</n-button>
           <n-button v-if="isActive" size="small" @click="changeLifecycle('pause')">暂停</n-button>
           <n-button v-if="order.status === 'paused'" size="small" type="primary" @click="changeLifecycle('resume')">恢复</n-button>
           <n-button v-if="isActive || order.status === 'paused'" size="small" type="error" secondary @click="changeLifecycle('terminate')">终止</n-button>
@@ -120,7 +120,8 @@
         </aside>
       </div>
     </main>
-    <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showBasicInfoEditor" :mask-closable="false"><n-card title="信息修改" style="width:520px"><div class="basic-info-form"><n-form-item label="客户" required><n-input v-model:value="customerNameDraft" maxlength="128" placeholder="请输入客户名称" /></n-form-item><n-form-item label="客户等级"><n-input v-model:value="customerLevelDraft" maxlength="64" placeholder="请输入客户等级" /></n-form-item><n-form-item label="数量"><n-input-number v-model:value="quantityDraft" :min="0" :precision="4" placeholder="请输入数量" /></n-form-item></div><n-space justify="end"><n-button @click="showBasicInfoEditor=false">取消</n-button><n-button type="primary" :loading="basicInfoSaving" :disabled="!customerNameDraft.trim()" @click="saveBasicInfo">保存</n-button></n-space></n-card></n-modal>
+     <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
     <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card title="选择流转目标" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" placeholder="请选择完成后的目标节点" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget)">确认流转</n-button></n-space></n-card></n-modal>
     <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="handleEditorCloseRequested" /></n-card></n-modal>
   </n-spin>
@@ -129,10 +130,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
+import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NInputNumber, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
-import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateProjectNo, uploadInquiryFiles } from '../api/orders'
+import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateOrderBasicInfo, updateProjectNo, uploadInquiryFiles } from '../api/orders'
 import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } from '../api/erpOrders'
 import { formatDateTime } from '../utils/time'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
@@ -140,7 +141,7 @@ import { useUserStore } from '../stores/user'
 
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
-const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), workspaceRef = ref(null)
+const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), showBasicInfoEditor = ref(false), basicInfoSaving = ref(false), customerNameDraft = ref(''), customerLevelDraft = ref(''), quantityDraft = ref(null)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
@@ -193,7 +194,40 @@ function historyComment(item) {
   const normalized = comment.replace(/\s*->\s*/g, ' → ')
   return comment && normalized !== historyText(item) ? comment : ''
 }
-function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }
+function openBasicInfoEditor() {
+   customerNameDraft.value = order.value?.customer_name || ''
+   customerLevelDraft.value = order.value?.customer_level || ''
+   quantityDraft.value = order.value?.quantity ?? null
+   showBasicInfoEditor.value = true
+ }
+async function saveBasicInfo() {
+   if (!customerNameDraft.value.trim()) {
+     message.error('请输入客户名称')
+     return
+   }
+   basicInfoSaving.value = true
+   try {
+     const response = await updateOrderBasicInfo(props.id, {
+       customer_name: customerNameDraft.value.trim(),
+       customer_level: customerLevelDraft.value.trim() || null,
+       quantity: quantityDraft.value,
+     })
+     order.value = {
+       ...order.value,
+       customer_name: response.data.customer_name,
+       customer_level: response.data.customer_level,
+       quantity: response.data.quantity,
+       updated_at: response.data.updated_at,
+     }
+     showBasicInfoEditor.value = false
+     message.success('信息已保存')
+   } catch (error) {
+     message.error(error.response?.data?.detail || '信息保存失败')
+   } finally {
+     basicInfoSaving.value = false
+   }
+ }
 function requestEditorClose() {
   if (editorSaveState.value === 'saving') return
   if (editorRef.value?.requestClose) {

@@ -31,6 +31,7 @@ export function completeInquiryStage(id, payload = {}) { return api.post(`/order
 export function rejectInquiryStage(id, payload = {}) { return api.post(`/orders/${id}/reject-stage`, payload) }
 export function changeOrderLifecycle(id, action, comment = '') { return api.post(`/orders/${id}/lifecycle`, { action, comment }) }
 export function updateProjectNo(id, projectNo) { return api.put(`/orders/${id}/project-no`, { project_no: projectNo }) }
+export function updateOrderBasicInfo(id, data) { return api.put(`/orders/${id}/basic-info`, data) }
 export function getInquiryEditorConfig(id, fileId) { return api.get(`/orders/${id}/files/${fileId}/editor-config`) }
 export function getInquiryEditorSessions(id) { return api.get(`/orders/${id}/editor-sessions`) }
 export function getOrderHistory(id) {

@@ -51,6 +51,37 @@ def _ensure_order_is_active(order: Order) -> None:
         raise ValueError("订单已结案完成，不能继续流转")
 
 
+def can_edit_basic_info(order: Order, user: User) -> bool:
+    """Return whether the user may edit the order summary fields."""
+    return user.role == "admin" or order.created_by == user.id
+
+
+async def update_order_basic_info(
+    db: AsyncSession,
+    order: Order,
+    user: User,
+    customer_name: str,
+    customer_level: Optional[str] = None,
+    quantity: Optional[float] = None,
+) -> Order:
+    """Update customer, customer level, and quantity without changing workflow state."""
+    if not can_edit_basic_info(order, user):
+        raise PermissionError("仅发起人或管理员可以修改订单基本信息")
+
+    customer_name = (customer_name or "").strip()
+    customer_level = (customer_level or "").strip() or None
+    if not customer_name:
+        raise ValueError("客户名称不能为空")
+    if quantity is not None and quantity < 0:
+        raise ValueError("数量不能小于0")
+
+    order.customer_name = customer_name
+    order.customer_level = customer_level
+    order.quantity = quantity
+    await db.flush()
+    return order
+
+
 async def change_order_lifecycle(
     db: AsyncSession, order: Order, user: User, action: str, comment: str = ""
 ) -> Order:

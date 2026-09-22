@@ -138,3 +138,61 @@ class OrderFlowLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 await service.change_order_lifecycle(db, order, creator, "restore")
             await service.change_order_lifecycle(db, order, admin, "restore")
             self.assertEqual("in_progress", order.status)
+
+    async def test_creator_can_update_basic_info_without_flow_changes_or_history(self):
+        order_id, creator_id, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            creator = await db.get(User, creator_id)
+            original = (order.current_stage_code, order.current_node_id, order.status, order.version)
+
+            updated = await service.update_order_basic_info(
+                db, order, creator, "  New Customer  ", "  A Customer ", 12.5
+            )
+
+            self.assertEqual("New Customer", updated.customer_name)
+            self.assertEqual("A Customer", updated.customer_level)
+            self.assertEqual(12.5, updated.quantity)
+            self.assertEqual(original, (updated.current_stage_code, updated.current_node_id, updated.status, updated.version))
+            history = (await db.execute(select(OrderHistory).where(OrderHistory.order_id == order.id))).scalars().all()
+            self.assertEqual([], history)
+
+    async def test_admin_can_update_basic_info_on_terminated_order(self):
+        order_id, _, admin_id = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            admin = await db.get(User, admin_id)
+            order.status = "terminated"
+            original_version = order.version
+
+            updated = await service.update_order_basic_info(
+                db, order, admin, "Admin Updated", None, None
+            )
+
+            self.assertEqual("Admin Updated", updated.customer_name)
+            self.assertIsNone(updated.customer_level)
+            self.assertIsNone(updated.quantity)
+            self.assertEqual("terminated", updated.status)
+            self.assertEqual(original_version, updated.version)
+
+    async def test_non_creator_non_admin_cannot_update_basic_info(self):
+        order_id, _, _ = await self._seed()
+        async with self.sessions() as db:
+            outsider = User(wecom_userid="outsider", display_name="Outsider", password_hash="", role="approver")
+            db.add(outsider)
+            await db.flush()
+            order = await db.get(Order, order_id)
+
+            with self.assertRaises(PermissionError):
+                await service.update_order_basic_info(db, order, outsider, "Should Not Update", None, 1)
+
+    async def test_basic_info_rejects_blank_customer_and_negative_quantity(self):
+        order_id, creator_id, _ = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            creator = await db.get(User, creator_id)
+
+            with self.assertRaises(ValueError):
+                await service.update_order_basic_info(db, order, creator, "  ", None, 1)
+            with self.assertRaises(ValueError):
+                await service.update_order_basic_info(db, order, creator, "Customer", None, -1)

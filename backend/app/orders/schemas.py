@@ -12,6 +12,13 @@ class OrderCreate(BaseModel):
     delivery_date: Optional[datetime] = None
 
 
+class OrderBasicInfoUpdate(BaseModel):
+    """Request body for updating editable order summary fields."""
+    customer_name: str = Field(..., min_length=1, max_length=128)
+    customer_level: Optional[str] = Field(default=None, max_length=64)
+    quantity: Optional[float] = Field(default=None, ge=0)
+
+
 class InquiryCreateResponse(BaseModel):
     id: int
     inquiry_no: str
@@ -48,6 +55,7 @@ class OrderResponse(BaseModel):
     can_complete_stage: bool = False
     can_reject_stage: bool = False
     can_upload_files: bool = False
+    can_edit_basic_info: bool = False
     completion_target_stage_codes: list[str] = []
     reject_target_stage_codes: list[str] = []
 

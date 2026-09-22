@@ -43,4 +43,14 @@ describe('order detail layout', () => {
     expect(pageSource).toContain("doc.creator_name || '—'")
     expect(pageSource).toContain('v-for="doc in visibleSupplyDocuments"')
   })
+
+  it('replaces the material shortcut with creator-or-admin basic info editing', () => {
+    expect(pageSource).toContain('信息修改')
+    expect(pageSource).toContain('can_edit_basic_info')
+    expect(pageSource).toContain('updateOrderBasicInfo')
+    expect(pageSource).toContain('customerNameDraft')
+    expect(pageSource).toContain('customerLevelDraft')
+    expect(pageSource).toContain('quantityDraft')
+    expect(pageSource).not.toContain('查看资料')
+  })
 })

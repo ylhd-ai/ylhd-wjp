@@ -130,6 +130,7 @@ async def get_order(
     )
     resp.current_handler_name = await service.get_current_handler_name(db, order)
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
+    resp.can_edit_basic_info = service.can_edit_basic_info(order, current_user)
     resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)
     try:
@@ -141,6 +142,34 @@ async def get_order(
         resp.reject_target_stage_codes = sorted(rule.reject_targets)
         resp.can_upload_files = rule.file_policy in ("upload", "edit")
     return resp
+
+
+@router.put("/{order_id}/basic-info", response_model=schemas.OrderResponse)
+async def update_order_basic_info(
+    order_id: int,
+    body: schemas.OrderBasicInfoUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_business_user),
+):
+    """Update editable order summary fields without changing workflow state."""
+    order = await _get_order_detail_access(db, order_id, current_user)
+    try:
+        updated = await service.update_order_basic_info(
+            db,
+            order,
+            current_user,
+            body.customer_name,
+            body.customer_level,
+            body.quantity,
+        )
+        await db.refresh(updated)
+        resp = schemas.OrderResponse.model_validate(updated)
+        resp.can_edit_basic_info = service.can_edit_basic_info(updated, current_user)
+        return resp
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get(
