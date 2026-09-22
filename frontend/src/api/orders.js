@@ -27,6 +27,7 @@ export function uploadInquiryFiles(id, data) {
 }
 export function deleteInquiryFile(id, fileId) { return api.delete(`/orders/${id}/files/${fileId}`) }
 export function downloadInquiryFile(id, fileId) { return api.get(`/orders/${id}/files/${fileId}/download`, { responseType: 'blob' }) }
+export function downloadAllInquiryFiles(id) { return api.get('/orders/' + id + '/files/download-all', { responseType: 'blob' }) }
 export function completeInquiryStage(id, payload = {}) { return api.post(`/orders/${id}/complete-stage`, payload) }
 export function rejectInquiryStage(id, payload = {}) { return api.post(`/orders/${id}/reject-stage`, payload) }
 export function changeOrderLifecycle(id, action, comment = '') { return api.post(`/orders/${id}/lifecycle`, { action, comment }) }

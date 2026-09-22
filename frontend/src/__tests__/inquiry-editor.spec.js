@@ -3,6 +3,7 @@ import { createDocEditor, editorErrorMessage, editorPlaceholderId, editorSaveMes
 import editorSource from '../components/InquiryExcelEditor.vue?raw'
 import orderDetailSource from '../pages/OrderDetailPage.vue?raw'
 import nginxConfig from '../../nginx.conf?raw'
+import ordersSource from '../api/orders.js?raw'
 
 describe('inquiry file collaboration', () => {
   it('creates the OnlyOffice editor in the expected container', () => {
@@ -52,6 +53,14 @@ describe('inquiry file collaboration', () => {
     expect(orderDetailSource).toContain('editorSaveBlocked || !completeTarget')
     expect(orderDetailSource).toContain('if (editorSaveBlocked.value) return')
     expect(orderDetailSource).toContain(':close-on-esc="false"')
+  })
+  it('supports folder upload and downloading all inquiry files', () => {
+    expect(orderDetailSource).toContain('上传文件夹')
+    expect(orderDetailSource).toContain('webkitdirectory')
+    expect(orderDetailSource).toContain('webkitRelativePath')
+    expect(orderDetailSource).toContain('downloadAllInquiryFiles')
+    expect(orderDetailSource).toContain('下载全部资料')
+    expect(ordersSource).toContain('downloadAllInquiryFiles')
   })
 })
   it('keeps ERP synchronization automatic in the detail view', () => {

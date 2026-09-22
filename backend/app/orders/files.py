@@ -6,7 +6,9 @@ import shutil
 import os
 import hashlib
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkstemp
+from pathlib import PurePosixPath
+import zipfile
 
 from fastapi import UploadFile
 from sqlalchemy import func, select
@@ -35,19 +37,26 @@ def _inquiry_dir(order: Order) -> Path:
 
 
 def _attachment_relative_path(filename: str) -> str:
-    safe_name = Path(filename).name
-    if not safe_name or safe_name in {".", ".."} or safe_name != filename:
+    raw_name = str(filename or "").replace("\\", "/")
+    if not raw_name or raw_name.startswith("/") or re.match(r"^[A-Za-z]:/", raw_name):
         raise ValueError("附件名称不合法")
-    return safe_name
+    parts = raw_name.split("/")
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("附件名称不合法")
+    return str(PurePosixPath(*parts))
 
 
 def resolve_attachment_path(order: Order, attachment: InquiryFile) -> Path:
     base = _inquiry_dir(order)
-    relative_path = attachment.current_path or attachment.original_name
-    target = (base / relative_path).resolve()
-    if target.parent != base:
+    relative_path = _attachment_relative_path(attachment.current_path or attachment.original_name)
+    target = (base / Path(*PurePosixPath(relative_path).parts)).resolve()
+    if target == base or base not in target.parents:
         raise ValueError("附件路径不合法")
     return target
+
+
+def relative_path_for_attachment(attachment: InquiryFile) -> str:
+    return _attachment_relative_path(attachment.current_path or attachment.original_name)
 
 
 def resolve_version_path(order: Order, version: InquiryFileVersion) -> Path:
@@ -68,7 +77,8 @@ async def _new_version(
     user: User,
     save_source: str,
 ) -> InquiryFile:
-    suffix = Path(filename).suffix.lower()
+    relative_path = _attachment_relative_path(filename)
+    suffix = Path(relative_path).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
         raise ValueError("不支持的附件格式")
     settings = get_settings()
@@ -76,12 +86,11 @@ async def _new_version(
         raise ValueError("附件不能为空")
     if len(content) > settings.inquiry_max_file_bytes:
         raise ValueError("单个附件不能超过20MB")
-    relative_path = _attachment_relative_path(filename)
-    target = ( _inquiry_dir(order) / relative_path).resolve()
+    target = (_inquiry_dir(order) / Path(*PurePosixPath(relative_path).parts)).resolve()
     base = _inquiry_dir(order)
-    if target.parent != base:
+    if target == base or base not in target.parents:
         raise ValueError("附件路径不合法")
-    base.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     old_path = None
     if attachment.current_path:
         old_path = resolve_attachment_path(order, attachment)
@@ -114,7 +123,7 @@ async def _new_version(
         event_type="file_saved" if save_source != "upload" else "uploaded",
         operator_id=user.id,
         stage_code=order.current_stage_code,
-        detail=Path(filename).name,
+        detail=PurePosixPath(relative_path).name,
     ))
     return attachment
 
@@ -136,19 +145,17 @@ async def store_uploaded_file(
 ) -> InquiryFile:
     if file_policy is not None:
         await ensure_file_policy(file_policy, "upload")
-    filename = Path(upload.filename or "").name
-    if not filename:
-        raise ValueError("附件名称不能为空")
-    if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
+    relative_path = _attachment_relative_path(upload.filename or "")
+    filename = PurePosixPath(relative_path).name
+    if Path(relative_path).suffix.lower() not in ALLOWED_SUFFIXES:
         raise ValueError("不支持的附件格式")
-    duplicate = await db.scalar(select(InquiryFile.id).where(
+    existing = (await db.execute(select(InquiryFile).where(
         InquiryFile.order_id == order.id,
-        InquiryFile.original_name == filename,
         InquiryFile.deleted_at.is_(None),
-    ).limit(1))
-    if duplicate:
+    ))).scalars().all()
+    if any((item.current_path or item.original_name) == relative_path for item in existing):
         raise ValueError("命名存在冲突，请改名后再上传")
-    if (_inquiry_dir(order) / filename).exists():
+    if (_inquiry_dir(order) / Path(*PurePosixPath(relative_path).parts)).exists():
         raise ValueError("命名存在冲突，请改名后再上传")
     live_count = await db.scalar(
         select(func.count(InquiryFile.id)).where(
@@ -161,7 +168,7 @@ async def store_uploaded_file(
     attachment = InquiryFile(order_id=order.id, original_name=filename, uploaded_by=user.id)
     db.add(attachment)
     await db.flush()
-    await _new_version(db, order, attachment, await upload.read(), filename, upload.content_type, user, "upload")
+    await _new_version(db, order, attachment, await upload.read(), relative_path, upload.content_type, user, "upload")
     return attachment
 
 
@@ -170,7 +177,10 @@ async def save_file_version(
 ) -> InquiryFile:
     if attachment.content_hash == hashlib.sha256(content).hexdigest():
         return attachment
-    return await _new_version(db, order, attachment, content, attachment.original_name, attachment.content_type, user, save_source)
+    return await _new_version(
+        db, order, attachment, content, attachment.current_path or attachment.original_name,
+        attachment.content_type, user, save_source,
+    )
 
 
 async def delete_uploaded_file(db: AsyncSession, order: Order, attachment: InquiryFile) -> None:
@@ -184,6 +194,47 @@ async def delete_uploaded_file(db: AsyncSession, order: Order, attachment: Inqui
         if path.is_file():
             path.unlink()
 
+
+def create_inquiry_zip(order: Order, attachments: list[InquiryFile], versions: dict[int, InquiryFileVersion] | None = None) -> Path | None:
+    versions = versions or {}
+    entries: list[tuple[Path, str]] = []
+    for attachment in attachments:
+        try:
+            if attachment.current_path:
+                relative_path = relative_path_for_attachment(attachment)
+                source = resolve_attachment_path(order, attachment)
+            elif attachment.id in versions:
+                version = versions[attachment.id]
+                relative_path = _attachment_relative_path(version.relative_path)
+                source = resolve_version_path(order, version)
+            else:
+                relative_path = relative_path_for_attachment(attachment)
+                source = resolve_attachment_path(order, attachment)
+        except ValueError:
+            continue
+        if source.is_file():
+            entries.append((source, relative_path))
+    if not entries:
+        return None
+
+    descriptor, temporary_path = mkstemp(prefix=f"inquiry-{order.id}-", suffix=".zip")
+    os.close(descriptor)
+    zip_path = Path(temporary_path)
+    try:
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for source, relative_path in entries:
+                archive.write(source, arcname=relative_path)
+    except Exception:
+        remove_temp_file(zip_path)
+        raise
+    return zip_path
+
+
+def remove_temp_file(path: Path) -> None:
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 async def archive_inquiry_folder(db: AsyncSession, order: Order, actor: User) -> OrderArchive:
     if not order.inquiry_no:

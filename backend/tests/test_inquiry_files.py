@@ -1,5 +1,6 @@
 import os
 import unittest
+import zipfile
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -250,6 +251,52 @@ class InquiryFilesTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "归档目标已存在"):
                     await files.archive_inquiry_folder(db, order, user)
 
+    async def test_nested_paths_are_preserved_and_traversal_is_rejected(self):
+        with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):
+            order_id, user_id = await self._seed(temp_dir)
+            async with self.sessions() as db:
+                order = await db.get(Order, order_id)
+                user = await db.get(User, user_id)
+                first = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="项目A/报价.xlsx", file=BytesIO(b"a")), user
+                )
+                second = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="项目B/报价.xlsx", file=BytesIO(b"b")), user
+                )
+                self.assertEqual("项目A/报价.xlsx", first.current_path)
+                self.assertEqual("项目B/报价.xlsx", second.current_path)
+                self.assertEqual("报价.xlsx", first.original_name)
+                self.assertEqual((Path(temp_dir) / "XJ-FILE-001" / "项目A" / "报价.xlsx").read_bytes(), b"a")
+                with self.assertRaisesRegex(ValueError, "命名存在冲突"):
+                    await files.store_uploaded_file(
+                        db, order, UploadFile(filename="项目A/报价.xlsx", file=BytesIO(b"duplicate")), user
+                    )
+                for filename in ("../outside.xlsx", "/absolute.xlsx", "项目A/../outside.xlsx"):
+                    with self.assertRaisesRegex(ValueError, "附件名称不合法"):
+                        await files.store_uploaded_file(
+                            db, order, UploadFile(filename=filename, file=BytesIO(b"unsafe")), user
+                        )
+
+    async def test_zip_preserves_nested_paths_and_skips_missing_files(self):
+        with TemporaryDirectory() as temp_dir, patch("app.orders.files.get_settings", return_value=self._settings(temp_dir)):
+            order_id, user_id = await self._seed(temp_dir)
+            async with self.sessions() as db:
+                order = await db.get(Order, order_id)
+                user = await db.get(User, user_id)
+                first = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="A/a.xlsx", file=BytesIO(b"a")), user
+                )
+                second = await files.store_uploaded_file(
+                    db, order, UploadFile(filename="B/b.xlsx", file=BytesIO(b"b")), user
+                )
+                zip_path = files.create_inquiry_zip(order, [first, second])
+                try:
+                    with zipfile.ZipFile(zip_path) as archive:
+                        self.assertEqual(["A/a.xlsx", "B/b.xlsx"], sorted(archive.namelist()))
+                        self.assertEqual(b"a", archive.read("A/a.xlsx"))
+                        self.assertEqual(b"b", archive.read("B/b.xlsx"))
+                finally:
+                    files.remove_temp_file(zip_path)
     def test_contract_upload_is_between_drawing_confirmation_and_customer_order(self):
         codes = [stage.code for stage in STAGES]
         self.assertEqual(codes[codes.index(DRAWING_CONFIRM) + 1], CONTRACT_UPLOAD)

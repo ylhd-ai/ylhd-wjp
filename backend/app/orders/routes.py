@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, desc
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from app.db.session import get_db
 from app.auth.models import User
 from app.auth.middleware import require_business_user, require_admin
@@ -237,6 +238,7 @@ async def list_inquiry_files(
         items.append({
             "id": attachment.id,
             "original_name": attachment.original_name,
+            "relative_path": attachment.current_path or (version.relative_path if version else attachment.original_name),
             "uploaded_by": attachment.uploaded_by,
             "current_version": 0,
             "size_bytes": size_bytes if path is None or path.is_file() else 0,
@@ -257,12 +259,49 @@ async def upload_inquiry_files(
     order = await _get_order_detail_access(db, order_id, current_user)
     if not await service.can_upload_inquiry_files(db, order, current_user):
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
+    attachments = []
     try:
-        attachments = [await inquiry_files.store_uploaded_file(db, order, upload, current_user, file_policy="upload") for upload in files]
+        for upload in files:
+            attachments.append(await inquiry_files.store_uploaded_file(db, order, upload, current_user, file_policy="upload"))
         return {"ids": [attachment.id for attachment in attachments]}
     except ValueError as exc:
+        for attachment in attachments:
+            await inquiry_files.delete_uploaded_file(db, order, attachment)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+
+@router.get("/{order_id}/files/download-all")
+async def download_all_inquiry_files(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_business_user),
+):
+    order = await _get_order_detail_access(db, order_id, current_user)
+    attachments = (await db.execute(
+        select(InquiryFile).where(
+            InquiryFile.order_id == order_id,
+            InquiryFile.deleted_at.is_(None),
+        ).order_by(InquiryFile.id)
+    )).scalars().all()
+    versions = {}
+    for attachment in attachments:
+        if not attachment.current_path and attachment.current_version_id:
+            version = await db.get(InquiryFileVersion, attachment.current_version_id)
+            if version is not None:
+                versions[attachment.id] = version
+    try:
+        zip_path = inquiry_files.create_inquiry_zip(order, attachments, versions)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="资料打包失败") from exc
+    if zip_path is None:
+        raise HTTPException(status_code=404, detail="暂无可下载资料")
+    filename = f"询案_{order.inquiry_no or order.id}_资料.zip"
+    return FileResponse(
+        zip_path,
+        filename=filename,
+        media_type="application/zip",
+        background=BackgroundTask(inquiry_files.remove_temp_file, zip_path),
+    )
 
 @router.get("/{order_id}/files/{file_id}/download")
 async def download_inquiry_file(
