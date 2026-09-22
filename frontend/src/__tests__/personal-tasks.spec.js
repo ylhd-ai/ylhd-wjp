@@ -77,6 +77,10 @@ describe('personal tasks frontend contract', () => {
     expect(source).toContain('customer_name')
     expect(source).toContain('task-status')
     expect(source).toContain('formatDueStatus')
+    expect(source).toContain('应完成时间')
+    expect(source).toContain('orderDetailLocation')
+    expect(source).toContain("'/my-tasks'")
+    expect(source).not.toContain('当前节点：{{ task.stage_name')
   })
 
   it('keeps system-task navigation separate from manual-task mutations', () => {

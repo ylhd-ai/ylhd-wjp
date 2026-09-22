@@ -37,6 +37,7 @@ describe('order detail navigation', () => {
 
   it('allows exact internal list pages as return targets', () => {
     expect(resolveOrderDetailReturnTo('/orders?page=2')).toBe('/orders?page=2')
+    expect(resolveOrderDetailReturnTo('/my-tasks')).toBe('/my-tasks')
     expect(resolveOrderDetailReturnTo('/approval-history?page=2')).toBe('/orders')
   })
 

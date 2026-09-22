@@ -1,5 +1,6 @@
 const allowedReturnPaths = new Set([
   '/orders',
+  '/my-tasks',
   '/transition-history',
 ])
 

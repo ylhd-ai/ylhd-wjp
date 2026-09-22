@@ -66,8 +66,7 @@
               <p v-else class="task-meta">{{ task.note || '个人手工事项' }}<span v-if="task.customer_name"> · 关联客户：{{ task.customer_name }}</span></p>
 
               <div class="task-status">
-                <span v-if="task.task_type === 'system'">当前节点：{{ task.stage_name || '待处理' }}</span>
-                <span v-else>事项状态：{{ task.status === 'completed' ? '已完成' : '待处理' }}</span>
+                <span>应完成时间：{{ formatDueAt(task.due_at, task.task_type === 'system' ? '待配置' : '待安排') }}</span>
                 <span class="task-due" :class="{ overdue: dueInfo(task).overdue, completed: task.status === 'completed' }">{{ formatDueStatus(task) }}</span>
               </div>
             </div>
@@ -104,6 +103,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NButton, NDatePicker, NForm, NFormItem, NInput, NModal, NSelect, NSpin, useDialog, useMessage } from 'naive-ui'
 import { completeManualTask, createManualTask, deleteManualTask, getPersonalTasks, updateManualTask } from '../api/tasks'
+import { orderDetailLocation } from '../utils/order-navigation'
 
 const router = useRouter()
 const message = useMessage()
@@ -181,6 +181,12 @@ function formatDuration(milliseconds) {
   if (hours) return `${hours}小时${minutes}分钟`
   return `${minutes}分钟`
 }
+function formatDueAt(value, fallback = '待配置') {
+  if (!value) return fallback
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return fallback
+  return date.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+}
 function formatDueStatus(task) { return dueInfo(task).label }
 function resetForm() { form.value = { title: '', note: '', dueAt: null, priority: 'normal' }; editingTask.value = null }
 function openCreate() { resetForm(); showModal.value = true }
@@ -202,7 +208,7 @@ async function saveTask() {
 function confirmAction(content, action) { dialog.warning({ title: '请确认', content, positiveText: '确认', negativeText: '取消', onPositiveClick: action }) }
 function handleComplete(task) { confirmAction('完成后该事项会移入已完成，是否继续？', async () => { await completeManualTask(task.id); message.success('个人事项已完成'); await fetchTasks() }) }
 function handleDelete(task) { confirmAction('删除后无法恢复，是否删除该个人事项？', async () => { await deleteManualTask(task.id); message.success('个人事项已删除'); await fetchTasks() }) }
-function openOrder(orderId) { if (orderId) router.push(`/orders/${orderId}`) }
+function openOrder(orderId) { if (orderId) router.push(orderDetailLocation(orderId, '/my-tasks')) }
 async function fetchTasks() {
   loading.value = true
   errorMessage.value = ''
