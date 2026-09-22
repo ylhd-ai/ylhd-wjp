@@ -138,7 +138,7 @@ const logColumns = [
   { title: '处理人', key: 'assignees', minWidth: 140, render: row => row.assignees?.join('、') || '未配置' },
   { title: '触发类型', key: 'reminder_type', width: 110, render: row => row.reminder_type === 'overdue' ? '逾期提醒' : '异常提醒' },
   { title: '逾期时间', key: 'deadline_at', width: 170, render: row => formatTime(row.deadline_at) },
-  { title: '原提醒时间', key: 'trigger_at', width: 170, render: row => formatTime(row.trigger_at) },
+  { title: '提醒触发时间', key: 'trigger_at', width: 170, render: row => formatTime(row.trigger_at) },
   { title: '提醒状态', key: 'outbox_status', width: 110, render: row => h(NTag, { size: 'small', type: statusType(row) }, { default: () => statusLabel(row) }) },
 ]
 
