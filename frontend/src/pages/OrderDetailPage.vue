@@ -59,7 +59,7 @@
         </div>
         <div class="attachment-board">
           <div class="attachment-head"><strong>数据资料汇总</strong><label v-if="canUploadFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label></div>
-          <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button></n-space></div></n-list-item></n-list>
+          <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="confirmRemoveFile(file)">删除</n-button></n-space></div></n-list-item></n-list>
           <n-empty v-else description="暂无附件" size="small" />
         </div>
         <n-alert v-if="editorSaveState === 'saving'" type="info" :show-icon="true">正在保存在线编辑文件，请稍候，保存完成后才能提交。
@@ -130,7 +130,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NInputNumber, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
+import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NInputNumber, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useDialog, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateOrderBasicInfo, updateProjectNo, uploadInquiryFiles } from '../api/orders'
@@ -140,7 +140,7 @@ import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
 import { useUserStore } from '../stores/user'
 
 const props = defineProps({ id: [String, Number] })
-const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
+const route = useRoute(); const router = useRouter(); const message = useMessage(); const dialog = useDialog(); const userStore = useUserStore()
 const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), showBasicInfoEditor = ref(false), basicInfoSaving = ref(false), customerNameDraft = ref(''), customerLevelDraft = ref(''), quantityDraft = ref(null)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
@@ -321,7 +321,17 @@ async function completeStage(targetStageCode) { if (editorSaveBlocked.value) ret
 async function rejectStage() { if (editorSaveBlocked.value) return; submitting.value=true; try { await rejectInquiryStage(props.id, { target_stage_code: rejectTarget.value, comment: rejectReason.value.trim() }); showReject.value=false; rejectReason.value=''; rejectTarget.value=null; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
 async function changeLifecycle(action) { try { await changeOrderLifecycle(props.id,action); await load() } catch(e) { message.error(e.response?.data?.detail || '操作失败') } }
 async function uploadFiles(e) { const form=new FormData(); [...(e.target.files || [])].forEach(file=>form.append('files',file)); if(!form.has('files')) return; try { await uploadInquiryFiles(props.id,form); await load() } catch(err) { message.error(err.response?.data?.detail || '上传失败') } }
-async function removeFile(id) { try { await deleteInquiryFile(props.id,id); await load() } catch(e) { message.error(e.response?.data?.detail || '删除失败') } }; async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) }; function editExcel(file) { editingFile.value=file; editorSaveState.value='ready'; editorSaveError.value=''; showEditor.value=true }
+async function removeFile(id) { try { await deleteInquiryFile(props.id,id); await load() } catch(e) { message.error(e.response?.data?.detail || '删除失败') } }
+function confirmRemoveFile(file) {
+  dialog.warning({
+    title: '确认删除资料',
+    content: `确定删除“${file.original_name}”吗？删除后无法恢复。`,
+    positiveText: '确认删除',
+    negativeText: '取消',
+    onPositiveClick: () => removeFile(file.id),
+  })
+}
+async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) }; function editExcel(file) { editingFile.value=file; editorSaveState.value='ready'; editorSaveError.value=''; showEditor.value=true }
 onMounted(() => {
   load()
   startErpPolling()

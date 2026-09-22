@@ -19,6 +19,13 @@ describe('inquiry file collaboration', () => {
     expect(orderDetailSource).toContain('完成并流转')
     expect(orderDetailSource).toContain('资料汇总')
   })
+  it('requires confirmation before deleting a file', () => {
+    expect(orderDetailSource).toContain('@click="confirmRemoveFile(file)"')
+    expect(orderDetailSource).toContain("title: '确认删除资料'")
+    expect(orderDetailSource).toContain("positiveText: '确认删除'")
+    expect(orderDetailSource).toContain("negativeText: '取消'")
+    expect(orderDetailSource).toContain('onPositiveClick: () => removeFile(file.id)')
+  })
   it('provides a project number editor on the project supplement stage', () => {
     expect(orderDetailSource).toContain('project_form_supplement')
     expect(orderDetailSource).toContain('updateProjectNo')
