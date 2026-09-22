@@ -3,7 +3,7 @@
     <header class="page-heading">
       <div>
         <h1>时限与提醒</h1>
-        <p>时限规则独立管理；保存后立即影响当前未完成节点，不补发已成功发送的提醒。</p>
+        <p>统一维护各阶段节点时限和提醒对象；日志只展示系统计算出的逾期异常提醒。</p>
       </div>
       <n-button :loading="loading" @click="loadPage">刷新</n-button>
     </header>
@@ -13,21 +13,46 @@
       工作日模式：法定节假日历待接入，当前按自然日计算。
     </n-alert>
 
-    <n-card title="节点时限规则" :bordered="false" class="config-card">
+    <n-card title="阶段时限配置" :bordered="false" class="config-card">
       <template #header-extra>
         <n-input v-model:value="keyword" clearable placeholder="筛选节点名称或编码" style="width: 240px" />
       </template>
-      <n-data-table :columns="ruleColumns" :data="filteredRules" :loading="loading" :pagination="false" :scroll-x="920" />
+      <n-collapse v-model:expanded-names="expandedPhases" accordion class="sla-phases">
+        <n-collapse-item v-for="phase in phases" :key="phase.id" :name="phase.id">
+          <template #header>
+            <div class="phase-header">
+              <strong>{{ phase.label }}</strong>
+              <span>{{ phase.rules.length }} 个节点</span>
+            </div>
+          </template>
+          <div class="phase-rules">
+            <div v-for="rule in phase.rules" :key="rule.stage_code" class="sla-rule-row">
+              <div class="rule-name">
+                <strong>{{ stageName(rule) }}</strong>
+                <small>修改人：{{ rule.updated_by_name || '系统初始化' }} · 修改时间：{{ formatTime(rule.updated_at) }}</small>
+              </div>
+              <div class="rule-summary">
+                <span><b>处理时限</b>{{ minuteLabel(rule.limit_minutes) }}</span>
+                <span><b>首次提醒</b>{{ minuteLabel(rule.first_remind_minutes, '未设置') }}</span>
+                <span><b>逾期重复</b>{{ minuteLabel(rule.overdue_repeat_minutes, '不重复') }}</span>
+                <span><b>提醒对象</b>{{ recipientLabel(rule.recipient_types) }}</span>
+              </div>
+              <n-button size="small" secondary @click="openEditor(rule)">编辑</n-button>
+            </div>
+            <n-empty v-if="!phase.rules.length" description="暂无匹配节点" />
+          </div>
+        </n-collapse-item>
+      </n-collapse>
     </n-card>
 
-    <n-card title="提醒日志" :bordered="false" class="config-card">
-      <template #header-extra><span class="muted">仅记录系统已计算的提醒，不触发外部消息操作</span></template>
+    <n-card title="异常提醒日志" :bordered="false" class="config-card">
+      <template #header-extra><span class="muted">仅展示逾期异常提醒，不展示正常到期提醒</span></template>
       <n-data-table
         :columns="logColumns"
         :data="reminderLogs"
         :loading="logsLoading"
         :pagination="pagination"
-        :scroll-x="940"
+        :scroll-x="1160"
         @update:page="changeLogPage"
       />
     </n-card>
@@ -67,10 +92,12 @@
 <script setup>
 import { computed, h, onMounted, ref } from 'vue'
 import {
-  NAlert, NButton, NCard, NCheckbox, NCheckboxGroup, NDataTable, NForm, NFormItem, NFormItemGi,
-  NGrid, NInput, NInputNumber, NModal, NRadio, NRadioGroup, NSpace, NTag, NText, useMessage,
+  NAlert, NButton, NCard, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NDataTable,
+  NEmpty, NForm, NFormItem, NFormItemGi, NGrid, NInput, NInputNumber, NModal, NRadio,
+  NRadioGroup, NSpace, NTag, NText, useMessage,
 } from 'naive-ui'
 import { getReminderLogs, getSlaRules, updateSlaRule } from '../api/config'
+import { formatDateTime } from '../utils/time'
 
 const message = useMessage()
 const loading = ref(false)
@@ -80,42 +107,59 @@ const errorMessage = ref('')
 const keyword = ref('')
 const rules = ref([])
 const reminderLogs = ref([])
+const expandedPhases = ref([1])
 const showEditor = ref(false)
 const editingRule = ref(null)
 const logPage = ref(1)
 const logTotal = ref(0)
 const pageSize = 10
 
-const filteredRules = computed(() => {
+const phaseLabels = { 1: '询案阶段', 2: '立项开发阶段', 3: 'PMC 阶段', 4: '生产阶段', 5: '出货阶段', 6: '结案完成阶段' }
+const phases = computed(() => {
   const search = keyword.value.trim().toLowerCase()
-  if (!search) return rules.value
-  return rules.value.filter(rule => `${stageName(rule)} ${rule.stage_code || ''}`.toLowerCase().includes(search))
+  const grouped = new Map()
+  rules.value.forEach(rule => {
+    const searchable = [stageName(rule), rule.stage_code || ''].join(' ').toLowerCase()
+    if (search && !searchable.includes(search)) return
+    const id = rule.parent_node_id || 0
+    if (!grouped.has(id)) grouped.set(id, [])
+    grouped.get(id).push(rule)
+  })
+  return [...grouped.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([id, items]) => ({ id, label: phaseLabels[id] || '其他阶段', rules: items }))
 })
 const pagination = computed(() => ({ page: logPage.value, pageSize, itemCount: logTotal.value, showSizePicker: false }))
-const ruleColumns = [
-  { title: '节点', key: 'stage_name', minWidth: 220, render: row => stageName(row) },
-  { title: '时限', key: 'limit_minutes', width: 120, render: row => `${row.limit_minutes} 分钟` },
-  { title: '口径', key: 'calendar_mode', width: 110, render: row => row.calendar_mode === 'working_day' ? '工作日' : '自然日' },
-  { title: '首次提醒', key: 'first_remind_minutes', width: 130, render: row => row.first_remind_minutes == null ? '未设置' : `${row.first_remind_minutes} 分钟` },
-  { title: '逾期频率', key: 'overdue_repeat_minutes', width: 130, render: row => row.overdue_repeat_minutes == null ? '不重复' : `${row.overdue_repeat_minutes} 分钟` },
-  { title: '提醒对象', key: 'recipient_types', minWidth: 160, render: row => recipientLabel(row.recipient_types) },
-  { title: '操作', key: 'actions', width: 88, fixed: 'right', render: row => h(NButton, { size: 'small', onClick: () => openEditor(row) }, { default: () => '编辑' }) },
-]
 const logColumns = [
-  { title: '询案号', key: 'inquiry_no', minWidth: 130, render: row => row.inquiry_no || row.order_inquiry_no || `订单 #${row.order_id || '-'}` },
-  { title: '节点', key: 'stage_name', minWidth: 180, render: row => stageName(row) },
-  { title: '触发类型', key: 'reminder_type', width: 110, render: row => row.reminder_type === 'overdue' ? '逾期提醒' : '到期提醒' },
-  { title: '收件人数', key: 'recipient_count', width: 100, render: row => row.recipient_count ?? (row.recipients || []).length },
-  { title: '创建时间', key: 'created_at', width: 180, render: row => row.created_at || '-' },
-  { title: 'Outbox 状态', key: 'outbox_status', width: 130, render: row => h(NTag, { size: 'small', type: row.outbox_status === 'sent' ? 'success' : 'default' }, { default: () => row.outbox_status || (row.outbox_id ? '待处理' : '未入队') }) },
+  { title: '询案号', key: 'inquiry_no', minWidth: 130, render: row => row.inquiry_no || '订单 #' + (row.order_id || '-') },
+  { title: '立项号', key: 'project_no', minWidth: 120, render: row => row.project_no || '未填写' },
+  { title: '阶段', key: 'phase_name', minWidth: 130, render: row => row.phase_name || '未配置' },
+  { title: '节点', key: 'stage_name', minWidth: 180, render: row => row.stage_name || row.stage_code || '未配置' },
+  { title: '处理人', key: 'assignees', minWidth: 140, render: row => row.assignees?.join('、') || '未配置' },
+  { title: '触发类型', key: 'reminder_type', width: 110, render: row => row.reminder_type === 'overdue' ? '逾期提醒' : '异常提醒' },
+  { title: '逾期时间', key: 'deadline_at', width: 170, render: row => formatTime(row.deadline_at) },
+  { title: '原提醒时间', key: 'trigger_at', width: 170, render: row => formatTime(row.trigger_at) },
+  { title: '提醒状态', key: 'outbox_status', width: 110, render: row => h(NTag, { size: 'small', type: statusType(row) }, { default: () => statusLabel(row) }) },
 ]
 
 function stageName(rule) {
   return rule.stage_name || rule.stage_label || rule.stage_code || '未命名节点'
 }
+function formatTime(value) {
+  return formatDateTime(value)
+}
+function minuteLabel(minutes, emptyLabel = '未设置') {
+  return minutes == null ? emptyLabel : minutes + ' 分钟'
+}
 function recipientLabel(recipients = []) {
   const names = { assignee: '处理人', creator: '发起人', admin: '管理员' }
   return recipients.length ? recipients.map(item => names[item] || item).join('、') : '未设置'
+}
+function statusLabel(row) {
+  return ({ sent: '已发送', pending: '待处理', failed: '发送失败' })[row.outbox_status] || (row.outbox_id ? '待处理' : '未入队')
+}
+function statusType(row) {
+  return row.outbox_status === 'sent' ? 'success' : row.outbox_status === 'failed' ? 'error' : 'default'
 }
 function errorDetail(error, fallback) {
   return error.response?.data?.detail || fallback
@@ -194,5 +238,15 @@ onMounted(loadPage)
 .page-heading h1 { margin: 0; font-size: 28px; }
 .page-heading p, .muted { margin: 8px 0 0; color: #6b7c95; font-size: 13px; }
 :deep(.config-card) { border: 1px solid #e3eaf2; border-radius: 14px; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
-@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; } }
+.phase-header { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; }
+.phase-header span, .rule-name small { color: #8290a4; font-size: 12px; }
+.phase-rules { display: grid; gap: 10px; padding: 2px 4px 4px; }
+.sla-rule-row { display: grid; grid-template-columns: minmax(180px, 1.15fr) minmax(0, 2.5fr) auto; align-items: center; gap: 18px; padding: 14px 16px; border: 1px solid #edf1f5; border-radius: 10px; background: #fbfcfe; }
+.rule-name { display: grid; gap: 6px; }
+.rule-name small { line-height: 1.5; }
+.rule-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; color: #46566e; font-size: 13px; }
+.rule-summary span { display: inline-flex; gap: 5px; }
+.rule-summary b { color: #8290a4; font-weight: 400; }
+@media (max-width: 900px) { .sla-rule-row { grid-template-columns: 1fr auto; } .rule-summary { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; } .sla-rule-row { grid-template-columns: 1fr; } .rule-summary { grid-column: auto; grid-row: auto; } }
 </style>

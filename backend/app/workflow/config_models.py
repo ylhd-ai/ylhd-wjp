@@ -21,6 +21,7 @@ class WorkflowStageRule(Base):
     reminder_recipients_json = Column(Text, nullable=False, default="[]")
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
 
 
@@ -56,6 +57,8 @@ class StageReminderLog(Base):
     stage_code = Column(String(64), nullable=False)
     reminder_type = Column(String(32), nullable=False)
     trigger_at = Column(DateTime, nullable=False)
+    deadline_at = Column(DateTime, nullable=True)
+    assignee_user_ids_json = Column(Text, nullable=False, default="[]")
     recipients_json = Column(Text, nullable=False)
     outbox_id = Column(Integer, ForeignKey("notification_outbox.id"), nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())

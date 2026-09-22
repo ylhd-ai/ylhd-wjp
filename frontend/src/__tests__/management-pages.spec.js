@@ -31,6 +31,11 @@ describe('订单管理与流程配置页面结构', () => {
     expect(source).toContain('const expandedPhases = ref([])')
     expect(source).toContain('selectedStageCode.value = null')
     expect(source).toContain('保存当前节点')
+    expect(source).toContain('rule-header-actions')
+    expect(source).toContain('updated_by_name')
+    expect(source).toContain('updated_at')
+    expect(source).not.toContain('提醒对象')
+    expect(source).not.toContain('reminder_recipients')
     expect(source).toContain('reject_target_stage_codes')
     expect(source).toContain('special_target_stage_codes')
     expect(source).toContain('完成方式')
@@ -40,5 +45,18 @@ describe('订单管理与流程配置页面结构', () => {
     expect(source).not.toContain('NodeTransitionsEditor')
     expect(source).not.toContain('doRevertNode')
     expect(source).not.toContain('confirmEditNode')
+  })
+
+  it('按阶段折叠展示时限配置并按业务顺序展示异常提醒日志', () => {
+    const source = readPage('ReminderConfigPage.vue')
+
+    expect(source).toContain('sla-phases')
+    expect(source).toContain('n-collapse')
+    expect(source).toContain('phase.rules')
+    for (const title of ['询案号', '立项号', '阶段', '节点', '处理人', '触发类型', '逾期时间', '原提醒时间', '提醒状态']) {
+      expect(source).toContain(`title: '${title}'`)
+    }
+    expect(source).not.toContain('创建时间')
+    expect(source).not.toContain('Outbox 状态')
   })
 })

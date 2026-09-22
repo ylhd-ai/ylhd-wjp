@@ -21,6 +21,7 @@ _RECIPIENT_TYPES = {"assignee", "creator", "admin"}
 _SLA_CALENDAR_MODES = {"natural", "working_day"}
 _COMPLETION_MODE_TO_RUNTIME = {"manual": "manual", "erp": "erp", "automatic": "auto", "auto": "auto"}
 _RUNTIME_MODE_TO_API = {"manual": "manual", "erp": "erp", "auto": "automatic"}
+_PHASE_LABELS = {1: "询案阶段", 2: "立项开发阶段", 3: "PMC 阶段", 4: "生产阶段", 5: "出货阶段", 6: "结案完成阶段"}
 
 
 async def _write_audit(db: AsyncSession, admin: User, action: str, target: str, detail: dict) -> None:
@@ -142,8 +143,16 @@ async def delete_transition(transition_id: int, db: AsyncSession = Depends(get_d
     return {"ok": True}
 
 
-def _to_stage_rule_out(rule: config_service.StageRuleInput) -> schemas.WorkflowStageRuleOut:
+async def _display_names(db: AsyncSession, user_ids: set[int]) -> dict[int, str]:
+    if not user_ids:
+        return {}
+    rows = await db.execute(select(User.id, User.display_name).where(User.id.in_(user_ids)))
+    return {user_id: display_name for user_id, display_name in rows.all()}
+
+
+async def _to_stage_rule_out(db: AsyncSession, rule: config_service.StageRuleInput) -> schemas.WorkflowStageRuleOut:
     stage = _stage_or_404(rule.stage_code)
+    names = await _display_names(db, {rule.updated_by} if rule.updated_by else set())
     return schemas.WorkflowStageRuleOut(
         stage_code=rule.stage_code, stage_name=stage.label, parent_node_id=stage.parent_node_id,
         enabled=rule.enabled, completion_modes=[_RUNTIME_MODE_TO_API.get(mode, mode) for mode in sorted(rule.completion_modes)],
@@ -151,7 +160,8 @@ def _to_stage_rule_out(rule: config_service.StageRuleInput) -> schemas.WorkflowS
         assignee_user_ids=sorted(rule.assignee_user_ids), complete_target_stage_codes=sorted(rule.complete_targets),
         reject_target_stage_codes=sorted(rule.reject_targets),
         special_target_stage_codes={key: sorted(value) for key, value in rule.special_targets.items()},
-        reminder_recipients=sorted(rule.reminder_recipients),
+        updated_by_name=names.get(rule.updated_by, "系统初始化"),
+        updated_at=rule.updated_at,
     )
 
 
@@ -162,7 +172,7 @@ def _stage_rule_input_from_request(body: schemas.WorkflowStageRuleIn) -> config_
         file_policy=body.file_policy, requires_project_no=body.requires_project_no,
         complete_targets=set(body.complete_target_stage_codes), reject_targets=set(body.reject_target_stage_codes),
         special_targets={key: set(value) for key, value in body.special_target_stage_codes.items()},
-        reminder_recipients=set(body.reminder_recipients), assignee_user_ids=set(body.assignee_user_ids),
+        assignee_user_ids=set(body.assignee_user_ids),
     )
 
 
@@ -176,7 +186,7 @@ async def _validate_active_assignees(db: AsyncSession, user_ids: set[int]) -> No
 
 @router.get("/config/stages", response_model=list[schemas.WorkflowStageRuleOut])
 async def list_stage_configs(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
-    return [_to_stage_rule_out(rule) for rule in await config_service.ensure_stage_configs(db, admin)]
+    return [await _to_stage_rule_out(db, rule) for rule in await config_service.ensure_stage_configs(db, admin)]
 
 
 @router.put("/config/stages/{stage_code}", response_model=schemas.WorkflowStageRuleOut)
@@ -187,11 +197,11 @@ async def update_stage_config(stage_code: str, body: schemas.WorkflowStageRuleIn
     await _validate_active_assignees(db, set(body.assignee_user_ids))
     await config_service.ensure_stage_configs(db, admin)
     try:
-        updated = await config_service.update_stage_rule(db, _stage_rule_input_from_request(body))
+        updated = await config_service.update_stage_rule(db, _stage_rule_input_from_request(body), updated_by=admin.id)
     except (ValueError, LookupError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     await _write_audit(db, admin, "workflow_stage_update", f"stage:{stage_code}", body.model_dump())
-    return _to_stage_rule_out(updated)
+    return await _to_stage_rule_out(db, updated)
 
 
 async def _ensure_sla_rules(db: AsyncSession, admin: User) -> None:
@@ -210,16 +220,17 @@ def _parse_recipient_types(value: str | None) -> list[str]:
     return [str(item) for item in parsed] if isinstance(parsed, list) else []
 
 
-def _to_sla_rule_out(rule: StageSlaRule) -> schemas.StageSlaRuleOut:
+def _to_sla_rule_out(rule: StageSlaRule, updated_by_name: str = "系统初始化") -> schemas.StageSlaRuleOut:
     stage = _stage_or_404(rule.stage_code)
-    return schemas.StageSlaRuleOut(stage_code=rule.stage_code, stage_name=stage.label, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, first_remind_minutes=rule.first_remind_minutes, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types=_parse_recipient_types(rule.recipient_types_json))
+    return schemas.StageSlaRuleOut(stage_code=rule.stage_code, stage_name=stage.label, parent_node_id=stage.parent_node_id, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, first_remind_minutes=rule.first_remind_minutes, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types=_parse_recipient_types(rule.recipient_types_json), updated_by_name=updated_by_name, updated_at=rule.updated_at)
 
 
 @router.get("/sla-rules", response_model=list[schemas.StageSlaRuleOut])
 async def list_sla_rules(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
     await _ensure_sla_rules(db, admin)
     by_code = {row.stage_code: row for row in (await db.execute(select(StageSlaRule))).scalars().all()}
-    return [_to_sla_rule_out(by_code[stage.code]) for stage in STAGES]
+    names = await _display_names(db, {rule.updated_by for rule in by_code.values() if rule.updated_by})
+    return [_to_sla_rule_out(by_code[stage.code], names.get(by_code[stage.code].updated_by, "系统初始化")) for stage in STAGES]
 
 
 @router.put("/sla-rules/{stage_code}", response_model=schemas.StageSlaRuleOut)
@@ -236,8 +247,9 @@ async def update_sla_rule(stage_code: str, body: schemas.StageSlaRuleUpdate, db:
     rule.recipient_types_json = json.dumps(body.recipient_types, ensure_ascii=False)
     rule.updated_by = admin.id
     await db.flush()
+    await db.refresh(rule)
     await _write_audit(db, admin, "sla_rule_update", f"stage:{stage_code}", body.model_dump())
-    return _to_sla_rule_out(rule)
+    return _to_sla_rule_out(rule, admin.display_name or "系统管理员")
 
 
 @router.get("/reminder-logs", response_model=schemas.ReminderLogPageOut)
@@ -245,11 +257,22 @@ async def list_reminder_logs(page: int = 1, page_size: int = 20, db: AsyncSessio
     del admin
     if page < 1 or page_size < 1 or page_size > 100:
         raise HTTPException(status_code=422, detail="分页参数无效")
-    total = await db.scalar(select(func.count(StageReminderLog.id))) or 0
-    rows = (await db.execute(select(StageReminderLog, Order, NotificationOutbox.status).join(Order, Order.id == StageReminderLog.order_id).outerjoin(NotificationOutbox, NotificationOutbox.id == StageReminderLog.outbox_id).order_by(StageReminderLog.created_at.desc(), StageReminderLog.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
+    overdue_filter = StageReminderLog.reminder_type == "overdue"
+    total = await db.scalar(select(func.count(StageReminderLog.id)).where(overdue_filter)) or 0
+    rows = (await db.execute(select(StageReminderLog, Order, NotificationOutbox.status).join(Order, Order.id == StageReminderLog.order_id).outerjoin(NotificationOutbox, NotificationOutbox.id == StageReminderLog.outbox_id).where(overdue_filter).order_by(StageReminderLog.trigger_at.desc(), StageReminderLog.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
     items = []
+    assignee_ids_by_log: dict[int, list[int]] = {}
+    all_assignee_ids: set[int] = set()
+    for log, _, _ in rows:
+        try:
+            assignee_ids = [int(value) for value in json.loads(log.assignee_user_ids_json or "[]")]
+        except (TypeError, ValueError, json.JSONDecodeError):
+            assignee_ids = []
+        assignee_ids_by_log[log.id] = assignee_ids
+        all_assignee_ids.update(assignee_ids)
+    assignee_names = await _display_names(db, all_assignee_ids)
     for log, order, outbox_status in rows:
         stage = _stage_or_404(log.stage_code)
         recipients = _parse_recipient_types(log.recipients_json)
-        items.append(schemas.ReminderLogOut(id=log.id, order_id=log.order_id, inquiry_no=order.inquiry_no, stage_code=log.stage_code, stage_name=stage.label, reminder_type=log.reminder_type, trigger_at=log.trigger_at, recipients=recipients, recipient_count=len(recipients), outbox_id=log.outbox_id, outbox_status=outbox_status, created_at=log.created_at))
+        items.append(schemas.ReminderLogOut(id=log.id, order_id=log.order_id, inquiry_no=order.inquiry_no, project_no=order.project_no, phase_name=_PHASE_LABELS.get(stage.parent_node_id, "其他阶段"), stage_code=log.stage_code, stage_name=stage.label, reminder_type=log.reminder_type, assignees=[assignee_names[user_id] for user_id in assignee_ids_by_log[log.id] if user_id in assignee_names], deadline_at=log.deadline_at or log.trigger_at, trigger_at=log.trigger_at, recipients=recipients, recipient_count=len(recipients), outbox_id=log.outbox_id, outbox_status=outbox_status))
     return schemas.ReminderLogPageOut(items=items, total=total, page=page, page_size=page_size)

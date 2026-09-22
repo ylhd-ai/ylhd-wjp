@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,8 +24,9 @@ class StageRuleInput:
     complete_targets: set[str] = field(default_factory=set)
     reject_targets: set[str] = field(default_factory=set)
     special_targets: dict[str, set[str]] = field(default_factory=dict)
-    reminder_recipients: set[str] = field(default_factory=set)
     assignee_user_ids: set[int] = field(default_factory=set)
+    updated_by: int | None = None
+    updated_at: datetime | None = None
 
     @classmethod
     def from_model(
@@ -41,8 +43,9 @@ class StageRuleInput:
             complete_targets=_json_set(rule.complete_targets_json),
             reject_targets=_json_set(rule.reject_targets_json),
             special_targets=_json_target_map(rule.special_targets_json),
-            reminder_recipients=_json_set(rule.reminder_recipients_json),
             assignee_user_ids=assignee_user_ids or set(),
+            updated_by=rule.updated_by,
+            updated_at=rule.updated_at,
         )
 
 
@@ -56,7 +59,6 @@ class RuntimeStageRule:
     complete_targets: set[str]
     reject_targets: set[str]
     special_targets: dict[str, set[str]]
-    reminder_recipients: set[str]
     assignee_user_ids: set[int]
 
 
@@ -179,7 +181,7 @@ async def ensure_stage_configs(db: AsyncSession, admin: User) -> list[StageRuleI
         rule = existing.get(stage.code)
         if rule is None:
             default = default_rule_for_stage(stage, admin.id)
-            rule = _rule_model(default)
+            rule = _rule_model(default, admin.id)
             db.add(rule)
             await db.flush()
             for user_id in default.assignee_user_ids:
@@ -194,7 +196,7 @@ async def ensure_stage_configs(db: AsyncSession, admin: User) -> list[StageRuleI
     return await list_stage_rule_inputs(db)
 
 
-def _rule_model(rule: StageRuleInput) -> WorkflowStageRule:
+def _rule_model(rule: StageRuleInput, updated_by: int | None = None) -> WorkflowStageRule:
     return WorkflowStageRule(
         stage_code=rule.stage_code,
         enabled=rule.enabled,
@@ -207,11 +209,11 @@ def _rule_model(rule: StageRuleInput) -> WorkflowStageRule:
         # node save should disable fallback filling for an empty target.
         reject_targets_configured=False,
         special_targets_json=_serialize_targets(rule.special_targets),
-        reminder_recipients_json=_serialize_set(rule.reminder_recipients),
+        updated_by=updated_by,
     )
 
 
-async def update_stage_rule(db: AsyncSession, rule: StageRuleInput) -> StageRuleInput:
+async def update_stage_rule(db: AsyncSession, rule: StageRuleInput, updated_by: int | None = None) -> StageRuleInput:
     _validate_stage_rule(rule)
     model = await db.scalar(
         select(WorkflowStageRule).where(WorkflowStageRule.stage_code == rule.stage_code)
@@ -226,7 +228,8 @@ async def update_stage_rule(db: AsyncSession, rule: StageRuleInput) -> StageRule
     model.reject_targets_json = _serialize_set(rule.reject_targets)
     model.reject_targets_configured = True
     model.special_targets_json = _serialize_targets(rule.special_targets)
-    model.reminder_recipients_json = _serialize_set(rule.reminder_recipients)
+    if updated_by is not None:
+        model.updated_by = updated_by
     await db.flush()
     await db.execute(
         delete(WorkflowStageRuleAssignee).where(
@@ -270,6 +273,5 @@ async def get_order_stage_rule(db: AsyncSession, order: Order) -> RuntimeStageRu
         complete_targets=parsed.complete_targets,
         reject_targets=parsed.reject_targets,
         special_targets=parsed.special_targets,
-        reminder_recipients=parsed.reminder_recipients,
         assignee_user_ids=parsed.assignee_user_ids,
     )

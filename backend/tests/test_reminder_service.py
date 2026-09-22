@@ -2,6 +2,7 @@
 import os
 import unittest
 from datetime import datetime, timedelta
+import json
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 
@@ -88,6 +89,8 @@ class StageSlaReminderServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(created))
             self.assertEqual("overdue", created[0].reminder_type)
             self.assertEqual(self.now - timedelta(minutes=1), created[0].trigger_at)
+            self.assertEqual(self.now - timedelta(minutes=1), created[0].deadline_at)
+            self.assertIn(self.assignee.id, set(json.loads(created[0].assignee_user_ids_json)))
             outbox_rows = (await db.execute(select(NotificationOutbox))).scalars().all()
             self.assertEqual(1, len(outbox_rows))
             self.assertEqual("pending", outbox_rows[0].status)

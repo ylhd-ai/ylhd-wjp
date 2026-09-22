@@ -50,9 +50,15 @@
               <span class="stage-parent">{{ currentPhaseLabel }}</span>
               <strong>{{ currentRule?.stage_name || '请选择节点' }}</strong>
             </div>
-            <n-tag v-if="currentRule" :type="currentRule.enabled ? 'success' : 'default'">
-              {{ currentRule.enabled ? '已启用' : '已停用' }}
-            </n-tag>
+            <div v-if="currentRule" class="rule-header-actions">
+              <div class="rule-header-status">
+                <n-tag :type="currentRule.enabled ? 'success' : 'default'">
+                  {{ currentRule.enabled ? '已启用' : '已停用' }}
+                </n-tag>
+                <small>修改人：{{ currentRule.updated_by_name || '系统初始化' }} · 修改时间：{{ formatTime(currentRule.updated_at) }}</small>
+              </div>
+              <n-button type="primary" :loading="saving" @click="saveCurrentRule">保存当前节点</n-button>
+            </div>
           </div>
         </template>
 
@@ -106,20 +112,6 @@
             </n-form-item>
           </section>
 
-          <section class="form-section no-border">
-            <div class="section-heading"><strong>提醒对象</strong><span>具体时限在“时限与提醒”中单独设置。</span></div>
-            <n-checkbox-group v-model:value="currentRule.reminder_recipients">
-              <n-space>
-                <n-checkbox value="assignee">处理人</n-checkbox>
-                <n-checkbox value="creator">发起人</n-checkbox>
-                <n-checkbox value="admin">管理员</n-checkbox>
-              </n-space>
-            </n-checkbox-group>
-          </section>
-
-          <div class="form-actions">
-            <n-button type="primary" :loading="saving" @click="saveCurrentRule">保存当前节点</n-button>
-          </div>
         </n-form>
       </n-card>
     </section>
@@ -134,6 +126,7 @@ import {
   NSwitch, NTag, useMessage,
 } from 'naive-ui'
 import { getAdminUsers, getStageConfigs, updateStageConfig } from '../api/config'
+import { formatDateTime } from '../utils/time'
 
 const message = useMessage()
 const loading = ref(false)
@@ -168,8 +161,11 @@ function normalizeRule(rule) {
     complete_target_stage_codes: [...(rule.complete_target_stage_codes || [])],
     reject_target_stage_codes: [...(rule.reject_target_stage_codes || [])],
     special_target_stage_codes: { ...(rule.special_target_stage_codes || {}), skip: [...(rule.special_target_stage_codes?.skip || [])] },
-    reminder_recipients: [...(rule.reminder_recipients || [])],
   }
+}
+
+function formatTime(value) {
+  return formatDateTime(value)
 }
 
 function selectRule(stageCode) {
@@ -210,7 +206,6 @@ async function saveCurrentRule() {
       complete_target_stage_codes: currentRule.value.complete_target_stage_codes,
       reject_target_stage_codes: currentRule.value.reject_target_stage_codes,
       special_target_stage_codes: currentRule.value.special_target_stage_codes,
-      reminder_recipients: currentRule.value.reminder_recipients,
     })
     const index = rules.value.findIndex(rule => rule.stage_code === currentRule.value.stage_code)
     if (index >= 0) rules.value[index] = normalizeRule(response.data)
@@ -240,13 +235,16 @@ onMounted(loadPage)
 .node-button { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 10px 12px; border: 0; border-radius: 7px; background: transparent; color: #243b5a; cursor: pointer; text-align: left; }
 .node-button:hover, .node-button.selected { background: #e7f5ef; color: #079455; }
 .rule-title { justify-content: space-between; gap: 16px; }
-.rule-title > div { display: grid; gap: 5px; }
+.rule-title > div:first-child { display: grid; gap: 5px; }
 .rule-title strong { font-size: 18px; }
+.rule-header-actions { display: flex; align-items: center; gap: 16px; }
+.rule-header-status { display: grid; justify-items: end; gap: 5px; }
+.rule-header-status small { color: #8290a4; font-size: 12px; font-weight: 400; white-space: nowrap; }
 .rule-form { display: grid; gap: 8px; }
 .form-section { padding: 4px 0 22px; border-bottom: 1px solid #edf1f5; }
 .form-section.no-border { border-bottom: 0; padding-bottom: 0; }
 .section-heading { justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .section-heading strong { font-size: 15px; }
-.form-actions { display: flex; justify-content: flex-end; padding-top: 4px; }
 @media (max-width: 900px) { .editor-grid { grid-template-columns: 1fr; } .catalog-card { position: static; } }
+@media (max-width: 640px) { .rule-title, .rule-header-actions { align-items: flex-start; flex-direction: column; } .rule-header-status { justify-items: start; } .rule-header-status small { white-space: normal; } }
 </style>

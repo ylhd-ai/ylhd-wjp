@@ -67,12 +67,13 @@ class WorkflowStageRuleIn(BaseModel):
     complete_target_stage_codes: list[str] = Field(default_factory=list)
     reject_target_stage_codes: list[str] = Field(default_factory=list)
     special_target_stage_codes: dict[str, list[str]] = Field(default_factory=dict)
-    reminder_recipients: list[str] = Field(default_factory=list)
 
 
 class WorkflowStageRuleOut(WorkflowStageRuleIn):
     stage_name: str
     parent_node_id: int
+    updated_by_name: str = "系统初始化"
+    updated_at: datetime | None = None
 
 class ErpConfigOut(BaseModel):
     """Read-only ERP integration status; secrets never leave environment variables."""
@@ -96,21 +97,27 @@ class StageSlaRuleUpdate(BaseModel):
 class StageSlaRuleOut(StageSlaRuleUpdate):
     stage_code: str
     stage_name: str
+    parent_node_id: int
+    updated_by_name: str = "系统初始化"
+    updated_at: datetime | None = None
 
 
 class ReminderLogOut(BaseModel):
     id: int
     order_id: int
     inquiry_no: str | None = None
+    project_no: str | None = None
+    phase_name: str
     stage_code: str
     stage_name: str
     reminder_type: str
+    assignees: list[str] = Field(default_factory=list)
+    deadline_at: datetime
     trigger_at: datetime
     recipients: list[str] = Field(default_factory=list)
     recipient_count: int
     outbox_id: int | None = None
     outbox_status: str | None = None
-    created_at: datetime | None = None
 
 
 class ReminderLogPageOut(BaseModel):

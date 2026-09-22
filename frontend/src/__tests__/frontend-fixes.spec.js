@@ -126,6 +126,12 @@ describe('frontend regression fixes', () => {
     expect(apiSource).toContain("getReminderLogs")
     expect(pageSource).toContain('法定节假日历待接入，当前按自然日计算')
     expect(pageSource).toContain('getReminderLogs')
+    expect(pageSource).toContain('reminder_type === \'overdue\'')
+    expect(pageSource).toContain('deadline_at')
+    expect(pageSource).toContain('assignees')
+    expect(pageSource).toContain('statusLabel')
+    expect(pageSource).not.toContain('创建时间')
+    expect(pageSource).not.toContain('Outbox 状态')
   })
 
   it('keeps WeCom integration out of the admin UI and hints it in the workflow config page', () => {

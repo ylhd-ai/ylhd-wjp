@@ -97,6 +97,15 @@ async def _recipient_userids(
     return sorted(recipient for recipient in recipients if recipient)
 
 
+async def _assignee_userids(db: AsyncSession, stage_code: str) -> list[int]:
+    rows = await db.execute(
+        select(WorkflowStageRuleAssignee.user_id)
+        .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
+        .where(WorkflowStageRule.stage_code == stage_code)
+    )
+    return sorted(set(rows.scalars().all()))
+
+
 async def _already_recorded(
     db: AsyncSession,
     order_id: int,
@@ -147,6 +156,8 @@ async def scan_stage_sla_reminders(
         if not recipients:
             continue
         entered_at = order.current_stage_entered_at.replace(tzinfo=None)
+        deadline = entered_at + timedelta(minutes=sla_rule.limit_minutes)
+        assignee_user_ids = await _assignee_userids(db, order.current_stage_code)
         for reminder_type, trigger_at in _schedule_reminders(entered_at, sla_rule, current_time):
             if await _already_recorded(
                 db, order.id, order.current_stage_code, reminder_type, trigger_at
@@ -168,6 +179,8 @@ async def scan_stage_sla_reminders(
                         stage_code=order.current_stage_code,
                         reminder_type=reminder_type,
                         trigger_at=trigger_at,
+                        deadline_at=deadline,
+                        assignee_user_ids_json=json.dumps(assignee_user_ids),
                         recipients_json=json.dumps(recipients, ensure_ascii=False),
                         outbox_id=outbox_record.id,
                     )
