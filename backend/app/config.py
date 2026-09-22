@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     inquiry_staging_root: str = "E:/数据文件/询案暂存"
     inquiry_archive_root: str = "E:/最终的共享文件"
     inquiry_max_file_bytes: int = 20 * 1024 * 1024
-    inquiry_max_files: int = 10
+    inquiry_max_files: int = 100
 
     # OnlyOffice Document Server
     onlyoffice_url: str = "http://localhost/onlyoffice"

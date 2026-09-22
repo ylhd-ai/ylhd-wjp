@@ -21,6 +21,10 @@ from app.auth.models import User
 ALLOWED_SUFFIXES = {".xls", ".xlsx", ".pdf", ".docx", ".png", ".jpg", ".jpeg", ".zip"}
 INQUIRY_NO_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
+def is_excel_lock_file(filename: str) -> bool:
+    basename = PurePosixPath(str(filename or "").replace("\\", "/")).name
+    return basename.startswith("~$") and Path(basename).suffix.lower() in {".xls", ".xlsx"}
+
 
 def _root(path: str) -> Path:
     return Path(path).resolve()
@@ -147,6 +151,8 @@ async def store_uploaded_file(
         await ensure_file_policy(file_policy, "upload")
     relative_path = _attachment_relative_path(upload.filename or "")
     filename = PurePosixPath(relative_path).name
+    if is_excel_lock_file(relative_path):
+        raise ValueError(f"\u68c0\u6d4b\u5230 Excel \u4e34\u65f6\u6587\u4ef6\uff1a{filename}\uff0c\u8bf7\u5148\u5173\u95ed\u5bf9\u5e94\u5de5\u4f5c\u7c3f\u540e\u518d\u4e0a\u4f20")
     if Path(relative_path).suffix.lower() not in ALLOWED_SUFFIXES:
         raise ValueError("不支持的附件格式")
     existing = (await db.execute(select(InquiryFile).where(
@@ -164,7 +170,7 @@ async def store_uploaded_file(
         )
     )
     if (live_count or 0) >= get_settings().inquiry_max_files:
-        raise ValueError("每个询案最多上传10个附件")
+        raise ValueError(f"每个询案最多上传{get_settings().inquiry_max_files}个附件")
     attachment = InquiryFile(order_id=order.id, original_name=filename, uploaded_by=user.id)
     db.add(attachment)
     await db.flush()

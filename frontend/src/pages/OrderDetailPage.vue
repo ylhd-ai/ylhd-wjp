@@ -152,6 +152,7 @@ import { formatDateTime } from '../utils/time'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
 import { useUserStore } from '../stores/user'
 import { buildDirectoryEntries } from '../utils/inquiry-file-browser'
+import { buildInquiryUploadBatches, inspectInquiryUploadFiles } from '../utils/inquiry-upload'
 
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const dialog = useDialog(); const userStore = useUserStore()
@@ -406,12 +407,22 @@ function confirmLifecycle(action) {
   })
 }
 async function uploadFiles(e) {
-  const form = new FormData()
-  ;[...(e.target.files || [])].forEach(file => form.append('files', file, file.webkitRelativePath || file.name))
+  const selectedFiles = Array.from(e.target.files || [])
   e.target.value = ''
-  if (!form.has('files')) return
+  const inspection = inspectInquiryUploadFiles(selectedFiles, files.value.length)
+  if (inspection.error) {
+    message.error(inspection.error)
+    return
+  }
+  const batches = buildInquiryUploadBatches(inspection.files)
   try {
-    await uploadInquiryFiles(props.id, form)
+    for (const [index, batch] of batches.entries()) {
+      message.info(`正在上传第${index + 1}/${batches.length}批资料`)
+      const form = new FormData()
+      batch.forEach(file => form.append('files', file, file.webkitRelativePath || file.name))
+      await uploadInquiryFiles(props.id, form)
+    }
+    message.success(`已上传${inspection.files.length}个文件`)
     await load()
   } catch (err) {
     message.error(err.response?.data?.detail || '上传失败')

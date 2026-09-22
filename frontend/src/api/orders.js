@@ -23,7 +23,7 @@ export function createInquiry(data) {
 }
 export function listInquiryFiles(id) { return api.get(`/orders/${id}/files`) }
 export function uploadInquiryFiles(id, data) {
-  return api.post(`/orders/${id}/files`, data, { headers: { 'Content-Type': 'multipart/form-data' } })
+  return api.post(`/orders/${id}/files`, data)
 }
 export function deleteInquiryFile(id, fileId) { return api.delete(`/orders/${id}/files/${fileId}`) }
 export function downloadInquiryFile(id, fileId) { return api.get(`/orders/${id}/files/${fileId}/download`, { responseType: 'blob' }) }
