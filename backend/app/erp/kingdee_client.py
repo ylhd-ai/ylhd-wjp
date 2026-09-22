@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from hashlib import sha1
 from typing import Protocol
 
 import httpx
@@ -62,6 +63,7 @@ PLAN_ORDER_VIEW_FIELDS = (
 )
 PURCHASE_REQUISITION_FIELDS = (
     "FID",
+    "FEntity_FEntryID",
     "FBillNo",
     "FCreateDate",
     "FDocumentStatus",
@@ -76,6 +78,7 @@ PURCHASE_REQUISITION_FIELDS = (
 # before it is queried or used as a reminder recipient.
 PURCHASE_ORDER_FIELDS = (
     "FID",
+    "FPOOrderEntry_FEntryID",
     "FBillNo",
     "FCreateDate",
     "FDocumentStatus",
@@ -98,6 +101,7 @@ OUTSOURCE_ORDER_FIELDS = (
 )
 PRODUCTION_ORDER_FIELDS = (
     "FID",
+    "FMOEntryID",
     "FBillNo",
     "FCreateDate",
     "FDocumentStatus",
@@ -494,6 +498,7 @@ def _supply_requisition(row: Mapping[str, object]) -> SupplyDocumentRecord:
     return SupplyDocumentRecord(
         document_type="purchase_requisition",
         fid=_text(row.get("FID")),
+        entry_id=_optional_text(row.get("FEntity_FEntryID")),
         bill_no=_text(row.get("FBillNo")),
         created_at=_text(row.get("FCreateDate")),
         document_status=_text(row.get("FDocumentStatus")),
@@ -519,6 +524,7 @@ def _supply_purchase_order(
     return SupplyDocumentRecord(
         document_type="purchase_order",
         fid=_text(row.get("FID")),
+        entry_id=_optional_text(row.get("FPOOrderEntry_FEntryID")),
         bill_no=_text(row.get("FBillNo")),
         created_at=_text(row.get("FCreateDate")),
         document_status=_text(row.get("FDocumentStatus")),
@@ -548,9 +554,17 @@ def _supply_execution(
     expected_field = (
         "FPlanFinishDate" if document_type == "outsource_order" else "FPlanFinishDate"
     )
+    line_entry_id = _optional_text(row.get("FMOEntryID"))
+    if line_entry_id == "0":
+        line_entry_id = None
     return SupplyDocumentRecord(
         document_type=document_type,
         fid=_text(row.get("FID")),
+        entry_id=(
+            line_entry_id
+            if document_type == "production_order" and line_entry_id
+            else _fallback_supply_entry_id(row, document_type)
+        ),
         bill_no=_text(row.get("FBillNo")),
         created_at=_text(row.get("FCreateDate")),
         document_status=_text(row.get("FDocumentStatus")),
@@ -567,6 +581,18 @@ def _supply_execution(
         association_verified=False,
         eligible_for_auto_transition=False,
     )
+
+
+def _fallback_supply_entry_id(row: Mapping[str, object], document_type: str) -> str:
+    values = "|".join(
+        _text(row.get(field))
+        for field in (
+            "FMaterialId.FNumber", "FQty", "FStockInQty", "FStockInQuaQty",
+            "FPlanFinishDate", "FProjectNo", "F_UNW_xmbh",
+        )
+    )
+    digest = sha1(f"{document_type}|{values}".encode("utf-8"), usedforsecurity=False).hexdigest()
+    return f"fallback-{digest[:20]}"
 
 
 def _configured_field_name(value: object) -> str | None:

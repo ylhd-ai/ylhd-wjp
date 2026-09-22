@@ -43,6 +43,9 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
+def _sync_error(run: ErpSyncRun | None) -> str | None:
+    return run.error_message if run is not None and run.status == "failed" else None
+
 def _doc_out(row: ErpSupplyDocumentSnapshot) -> schemas.ErpSupplyDocOut:
     return schemas.ErpSupplyDocOut(
         id=row.id,
@@ -133,7 +136,7 @@ async def get_erp_detail(
 
     last_run = (await db.execute(
         select(ErpSyncRun)
-        .where(ErpSyncRun.binding_id == binding.id, ErpSyncRun.status == "failed")
+        .where(ErpSyncRun.binding_id == binding.id)
         .order_by(ErpSyncRun.id.desc())
         .limit(1)
     )).scalar_one_or_none()
@@ -153,7 +156,7 @@ async def get_erp_detail(
         quantity=payload.get("quantity"),
         delivery_date=payload.get("delivery_date"),
         supply_documents=[_doc_out(row) for row in docs],
-        last_error=last_run.error_message if last_run else None,
+        last_error=_sync_error(last_run),
     )
 
 
