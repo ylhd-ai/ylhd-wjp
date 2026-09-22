@@ -1,30 +1,17 @@
 """Authentication router: login endpoint."""
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-import bcrypt
 from jose import jwt
 from app.db.session import get_db
 from app.config import get_settings
 from app.auth.models import User
 from app.auth.middleware import get_current_user
+from app.auth.service import change_password as update_password, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["认证"])
-
-
-def verify_password(plain: str, hashed: str) -> bool:
-    """Verify a plaintext password against a bcrypt hash."""
-    try:
-        return bcrypt.checkpw(plain.encode(), hashed.encode())
-    except (ValueError, TypeError, AttributeError):
-        return False
-
-
-def hash_password(plain: str) -> str:
-    """Hash a plaintext password with bcrypt."""
-    return bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
 
 
 class LoginRequest(BaseModel):
@@ -43,6 +30,15 @@ class UserInfo(BaseModel):
 class LoginResponse(BaseModel):
     token: str
     user: UserInfo
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class PasswordChangeResponse(BaseModel):
+    detail: str
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -100,3 +96,18 @@ async def get_me(current_user: User = Depends(get_current_user)):
         wecom_userid=current_user.wecom_userid,
         can_create_orders=current_user.can_create_orders,
     )
+
+
+@router.put("/password", response_model=PasswordChangeResponse)
+async def change_password(
+    body: PasswordChangeRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Change the current user's local password."""
+    try:
+        update_password(current_user, body.current_password, body.new_password)
+        await db.flush()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return PasswordChangeResponse(detail="密码修改成功")

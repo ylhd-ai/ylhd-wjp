@@ -15,11 +15,13 @@
           <n-layout class="app-main">
             <n-layout-header class="app-header-light">
               <n-space align="center" :size="12">
-                <div class="user-context">
-                  <span class="user-name">{{ store.user?.name }}</span>
-                  <span class="user-role">{{ roleLabel }}</span>
-                </div>
-                <n-button quaternary size="small" @click="handleLogout">退出</n-button>
+                <n-dropdown :options="userMenuOptions" @select="handleUserMenu">
+                  <n-button quaternary class="user-menu-trigger" aria-label="用户菜单">
+                    <span class="user-name">{{ store.user?.name || '当前用户' }}</span>
+                    <span class="user-role">{{ roleLabel }}</span>
+                    <span class="user-menu-arrow">⌄</span>
+                  </n-button>
+                </n-dropdown>
               </n-space>
             </n-layout-header>
             <n-layout-content class="app-content">
@@ -29,6 +31,36 @@
         </n-layout>
       </n-dialog-provider>
     </n-message-provider>
+  <n-modal v-model:show="showProfile">
+    <n-card title="个人资料" closable style="width: 440px" @close="showProfile = false">
+      <div class="profile-grid">
+        <div><span>姓名</span><strong>{{ store.user?.name || '—' }}</strong></div>
+        <div><span>企业微信账号</span><strong>{{ store.user?.wecom_userid || '—' }}</strong></div>
+        <div><span>系统角色</span><strong>{{ roleLabel }}</strong></div>
+        <div><span>询案发起权限</span><strong>{{ store.canCreateOrders ? '允许' : '不允许' }}</strong></div>
+      </div>
+      <n-space justify="end"><n-button @click="showProfile = false">关闭</n-button></n-space>
+    </n-card>
+  </n-modal>
+  <n-modal v-model:show="showPassword">
+    <n-card title="修改密码" closable style="width: 440px" @close="showPassword = false">
+      <n-form class="password-form">
+        <n-form-item label="旧密码" required>
+          <n-input v-model:value="passwordForm.currentPassword" type="password" show-password-on="click" placeholder="请输入旧密码" />
+        </n-form-item>
+        <n-form-item label="新密码" required>
+          <n-input v-model:value="passwordForm.newPassword" type="password" show-password-on="click" placeholder="至少 6 位" />
+        </n-form-item>
+        <n-form-item label="确认新密码" required>
+          <n-input v-model:value="passwordForm.confirmPassword" type="password" show-password-on="click" placeholder="请再次输入新密码" />
+        </n-form-item>
+      </n-form>
+      <n-space justify="end">
+        <n-button @click="showPassword = false">取消</n-button>
+        <n-button type="primary" :loading="passwordSaving" @click="savePassword">保存密码</n-button>
+      </n-space>
+    </n-card>
+  </n-modal>
   </n-config-provider>
 </template>
 
@@ -67,19 +99,26 @@ export function buildMenuOptions(store) {
 </script>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   NConfigProvider, NLayout, NLayoutSider, NLayoutHeader, NLayoutContent,
-  NMenu, NButton, NSpace, NMessageProvider, NDialogProvider,
+  NMenu, NButton, NSpace, NDropdown, NModal, NCard, NForm, NFormItem, NInput,
+  NMessageProvider, NDialogProvider, useMessage,
 } from 'naive-ui'
 import { useUserStore } from '../stores/user'
 import { useAuth } from '../hooks/useAuth'
+import { changePassword } from '../api/auth'
 
 const router = useRouter()
 const route = useRoute()
 const store = useUserStore()
 const { doLogout } = useAuth()
+const message = useMessage()
+const showProfile = ref(false)
+const showPassword = ref(false)
+const passwordSaving = ref(false)
+const passwordForm = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 
 const activeKey = computed(() => route.path)
 const roleLabel = computed(() => ({
@@ -90,9 +129,51 @@ const roleLabel = computed(() => ({
   approver: '普通用户',
 }[store.role] || store.role))
 const menuOptions = computed(() => buildMenuOptions(store))
+const userMenuOptions = [
+  { label: '个人资料', key: 'profile' },
+  { label: '修改密码', key: 'password' },
+  { type: 'divider', key: 'divider' },
+  { label: '退出登录', key: 'logout' },
+]
 
 function handleMenu(key) { router.push(key) }
+function openPassword() {
+  passwordForm.currentPassword = ''
+  passwordForm.newPassword = ''
+  passwordForm.confirmPassword = ''
+  showPassword.value = true
+}
+function handleUserMenu(key) {
+  if (key === 'profile') showProfile.value = true
+  if (key === 'password') openPassword()
+  if (key === 'logout') handleLogout()
+}
 function handleLogout() { doLogout(); router.push('/login') }
+async function savePassword() {
+  if (!passwordForm.currentPassword) {
+    message.error('请输入旧密码')
+    return
+  }
+  if (passwordForm.newPassword.length < 6) {
+    message.error('新密码至少需要 6 位')
+    return
+  }
+  if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+    message.error('两次输入的密码不一致')
+    return
+  }
+  passwordSaving.value = true
+  try {
+    await changePassword(passwordForm.currentPassword, passwordForm.newPassword)
+    message.success('密码修改成功，请重新登录')
+    showPassword.value = false
+    handleLogout()
+  } catch (error) {
+    message.error(error.response?.data?.detail || '密码修改失败')
+  } finally {
+    passwordSaving.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -110,13 +191,22 @@ function handleLogout() { doLogout(); router.push('/login') }
 :deep(.app-menu .n-menu-item-content__icon) { color: #dbeafe !important; }
 .app-main { min-width: 0; }
 .app-header-light { height: 58px; display: flex; align-items: center; justify-content: flex-end; padding: 0 30px; background: #fff; border-bottom: 1px solid #e4eaf2; }
+.user-menu-trigger { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; }
 .user-context { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .user-name { color: var(--ui-ink); font-weight: 650; }
 .user-role { color: var(--ui-muted); }
+.user-menu-arrow { color: var(--ui-muted); font-size: 16px; line-height: 1; }
+.profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+.profile-grid > div { padding: 12px 14px; border-radius: 8px; background: #f7f9fc; }
+.profile-grid span, .profile-grid strong { display: block; }
+.profile-grid span { color: var(--ui-muted); font-size: 12px; margin-bottom: 5px; }
+.profile-grid strong { color: var(--ui-ink); font-size: 14px; word-break: break-all; }
+.password-form { margin-bottom: 20px; }
 .app-content { padding: 28px 30px 36px; overflow: auto; }
 @media (max-width: 720px) {
   .app-header-light { padding: 0 16px; }
   .app-content { padding: 16px; }
   .user-role { display: none; }
+  .profile-grid { grid-template-columns: 1fr; }
 }
 </style>
