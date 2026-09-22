@@ -88,6 +88,11 @@
       <section v-if="erpDetail?.bound" class="panel erp-panel">
         <div class="panel-heading"><div><span class="section-kicker">ERP 同步</span><h2>金蝶销售订单 {{ erpDetail.sales_order_no || erpDetail.sales_order_fid }}</h2><p>客户 {{ erpDetail.customer_name || '—' }} · 数量 {{ erpDetail.quantity || '—' }} · 交期 {{ erpDetail.delivery_date || '—' }}<template v-if="erpDetail.last_material_sync_at"> · 物料同步于 {{ formatTime(erpDetail.last_material_sync_at) }}</template></p><small v-if="isErpTrackingStage" class="erp-auto-status">后台自动同步中</small></div><n-button v-if="canRefreshErp" size="small" :loading="erpLoading" @click="refreshErp">手动重试</n-button></div>
         <n-alert v-if="erpDetail.last_error" type="error" :show-icon="true">最近一次同步失败：{{ erpDetail.last_error }}</n-alert>
+        <div v-if="isErpTrackingStage" class="erp-sync-monitor" :class="`is-${erpSyncStatus.kind}`" role="status" aria-live="polite">
+          <span class="erp-sync-indicator" aria-hidden="true"><span v-if="erpSyncStatus.kind === 'syncing'" class="erpSpinner"></span><span v-else class="erp-sync-dot"></span></span>
+          <div class="erp-sync-copy"><strong>{{ erpSyncStatus.label }}</strong><span>{{ erpSyncStatus.detail }}</span><small v-if="erpLastSyncAt">{{ erpLastSyncLabel }}: {{ formatTime(erpLastSyncAt) }}</small></div>
+          <span v-if="erpSyncStatus.kind !== 'syncing'" class="erp-sync-countdown">{{ erpNextCheckLabel }} {{ erpPollCountdown }}s</span>
+        </div>
         <n-table v-if="erpDetail.supply_documents.length" size="small" :bordered="false">
           <thead><tr><th>类别</th><th>单据号</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>状态</th></tr></thead>
           <tbody>
@@ -143,6 +148,20 @@ const stages = [
 ].map(([code, label, node, source]) => ({ code, label, node, source }))
 const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
 const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
+const ERP_POLL_INTERVAL_SECONDS = 10
+const erpPollCountdown = ref(ERP_POLL_INTERVAL_SECONDS)
+const erpSyncState = ref('waiting')
+let erpSyncInFlight = false
+const erpLastSyncAt = computed(() => erpDetail.value?.last_material_sync_at || erpDetail.value?.last_status_sync_at || null)
+const erpLastSyncLabel = 'ERP 最近同步'
+const erpNextCheckLabel = '下次检查'
+const erpSyncStatus = computed(() => {
+  if (erpDetail.value?.last_error) return { kind: 'error', label: 'ERP 同步异常', detail: erpDetail.value.last_error }
+  if (erpSyncState.value === 'syncing') return { kind: 'syncing', label: '正在检查 ERP 状态', detail: '正在获取最新订单与物料状态。' }
+  if (erpSyncState.value === 'success') return { kind: 'success', label: '本轮状态检查完成', detail: '页面已拿到最新后台同步结果。' }
+  if (erpSyncState.value === 'request-error') return { kind: 'error', label: '页面更新失败', detail: '保留当前数据，下一轮自动重试。' }
+  return { kind: 'waiting', label: '后台自动同步已开启', detail: '页面会按倒计时自动检查最新状态。' }
+})
 const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
 const erpTrackingStages = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'supply_orders_released'])
 const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.current_stage_code))
@@ -161,19 +180,35 @@ async function saveProjectNo() { const projectNo = projectNoDraft.value.trim(); 
 async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; projectNoDraft.value=order.value.project_no || ''; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []; loadErpDetail() } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
 async function loadErpDetail() { try { erpDetail.value = (await getErpDetail(props.id)).data } catch { erpDetail.value = { bound: false } } }
 async function refreshLiveState() {
-  if (!isErpTrackingStage.value) return
+  if (!isErpTrackingStage.value || erpSyncInFlight) return
+  erpSyncInFlight = true
+  erpSyncState.value = 'syncing'
   try {
     const [o, h, d] = await Promise.all([getOrder(props.id), getOrderHistory(props.id), getErpDetail(props.id)])
     order.value = o.data
     history.value = h.data
     erpDetail.value = d.data
+    erpSyncState.value = 'success'
   } catch {
-    // Background polling failures stay silent; the last visible snapshot remains available.
+    erpSyncState.value = 'request-error'
+  } finally {
+    erpSyncInFlight = false
+    erpPollCountdown.value = ERP_POLL_INTERVAL_SECONDS
   }
 }
 
 function startErpPolling() {
-  erpPollTimer = window.setInterval(refreshLiveState, 10000)
+  stopErpPolling()
+  erpPollCountdown.value = ERP_POLL_INTERVAL_SECONDS
+  erpPollTimer = window.setInterval(() => {
+    if (!isErpTrackingStage.value) return
+    if (erpPollCountdown.value <= 1) {
+      erpPollCountdown.value = ERP_POLL_INTERVAL_SECONDS
+      void refreshLiveState()
+      return
+    }
+    erpPollCountdown.value -= 1
+  }, 1000)
 }
 
 function stopErpPolling() {
@@ -215,4 +250,5 @@ onBeforeUnmount(stopErpPolling)
   .detail-status-tag.stage-node { color: #7551a1; background: #f4efff; }
  .detail-status-tag.state { color: #17845d; background: #e8f8f0; }
  .detail-hero .detail-summary-grid { grid-column: 1 / -1; margin-top: 2px; }
+ .erp-sync-monitor{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border:1px solid #cfe1f4;border-radius:10px;background:#f5faff}.erp-sync-indicator{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#dceeff;color:#176bd0;flex:0 0 auto}.erpSpinner{width:14px;height:14px;border:2px solid #9bc8f7;border-top-color:#176bd0;border-radius:50%;animation:erp-sync-spin 1s linear infinite}.erp-sync-dot{width:9px;height:9px;border-radius:50%;background:#2b84f7;animation:erp-sync-pulse 1.6s ease-in-out infinite}.erp-sync-copy{display:grid;gap:3px;min-width:0;flex:1}.erp-sync-copy strong{color:#1d4f87;font-size:13px}.erp-sync-copy span,.erp-sync-copy small{color:#71819a;font-size:12px}.erp-sync-countdown{color:#4b78a5;font-size:12px;white-space:nowrap}.erp-sync-monitor.is-success{border-color:#bde5d0;background:#f3fcf7}.erp-sync-monitor.is-success .erp-sync-indicator{background:#d9f4e5}.erp-sync-monitor.is-success .erp-sync-dot{background:#20a56f}.erp-sync-monitor.is-error{border-color:#f2c4c4;background:#fff7f7}.erp-sync-monitor.is-error .erp-sync-indicator{background:#fde3e3}.erp-sync-monitor.is-error .erp-sync-copy strong{color:#b23b3b}@keyframes erp-sync-spin{to{transform:rotate(360deg)}}@keyframes erp-sync-pulse{0%,100%{opacity:.45;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
 </style>
