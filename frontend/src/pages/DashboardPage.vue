@@ -18,7 +18,7 @@
         v-for="card in summaryCards"
         :key="card.key"
         type="button"
-        :class="['summary-card', { 'personal-task-card': card.key === 'personal_tasks' }]"
+        class="summary-card"
         @click="handleCardClick(card.filterKey)"
       >
         <span class="summary-label">{{ card.label }}</span>
@@ -77,7 +77,6 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NButton, NEmpty } from 'naive-ui'
 import { getOverview, getNodeDistribution, getSummary, ssePath } from '../api/dashboard'
-import { getPersonalTasks } from '../api/tasks'
 import { useSSE } from '../hooks/useSSE'
 import { orderDetailLocation } from '../utils/order-navigation'
 
@@ -93,7 +92,6 @@ const summary = ref({
 })
 const nodeData = ref([])
 const recentActivity = ref([])
-const personalTaskSummary = ref({ total: 0, pending: 0, today: 0, completed: 0 })
 let pollTimer = null
 
 const phaseDefinitions = [
@@ -105,7 +103,6 @@ const phaseDefinitions = [
 ]
 
 const summaryCards = computed(() => [
-  { key: 'personal_tasks', label: '我的待办', value: personalTaskSummary.value.pending || 0, helper: '系统任务 + 个人事项', tone: 'blue', filterKey: 'personal_tasks' },
   { key: 'in_progress', label: '进行中订单', value: summary.value.in_progress || 0, helper: '当前运行中', tone: 'green', filterKey: 'in_progress' },
   { key: 'pending_tasks', label: '当前待处理', value: summary.value.pending_tasks || 0, helper: '等待节点处理', tone: 'blue', filterKey: 'pending_tasks' },
   { key: 'pmc', label: 'PMC 阶段', value: countForNode(3), helper: '按阶段汇总', tone: 'purple', filterKey: 'node:3' },
@@ -169,10 +166,6 @@ function goOrders(query = {}) {
 }
 
 function handleCardClick(filterKey) {
-  if (filterKey === 'personal_tasks') {
-    router.push('/my-tasks')
-    return
-  }
   if (filterKey.startsWith('node:')) {
     goOrders({ node: filterKey.slice(5) })
     return
@@ -209,15 +202,6 @@ async function loadAll() {
   }
 }
 
-async function loadPersonalTaskSummary() {
-  try {
-    const response = await getPersonalTasks()
-    personalTaskSummary.value = { ...personalTaskSummary.value, ...(response.data?.summary || {}) }
-  } catch {
-    // The dashboard remains usable when the personal task endpoint is unavailable.
-  }
-}
-
 useSSE(ssePath(), {
   onMessage(data) {
     if (data && data.in_progress !== undefined) summary.value = { ...summary.value, ...data }
@@ -225,10 +209,9 @@ useSSE(ssePath(), {
 })
 
 onMounted(async () => {
-  await Promise.all([loadAll(), loadPersonalTaskSummary()])
+  await loadAll()
   pollTimer = setInterval(() => {
     loadAll()
-    loadPersonalTaskSummary()
   }, 30000)
 })
 
@@ -246,7 +229,6 @@ onUnmounted(() => {
 .summary-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
 .summary-card { min-height: 128px; padding: 19px 16px 15px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; color: #1e2b3d; text-align: left; cursor: pointer; box-shadow: 0 8px 22px rgba(21, 42, 70, .045); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .summary-card:hover { border-color: #a7c9ef; box-shadow: 0 12px 24px rgba(21, 42, 70, .1); transform: translateY(-2px); }
-.personal-task-card { border-color: #b7d1fb; background: linear-gradient(145deg, #fff, #f6f9ff); }
 .summary-label { display: block; color: #71819a; font-size: 12px; }
 .summary-value { display: block; margin: 13px 0 10px; font-size: 30px; line-height: 1; }
 .summary-helper { font-size: 12px; }
