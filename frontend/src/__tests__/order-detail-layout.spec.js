@@ -53,4 +53,11 @@ describe('order detail layout', () => {
     expect(pageSource).toContain('quantityDraft')
     expect(pageSource).not.toContain('查看资料')
   })
+
+  it('hides ERP material details at and after material kitting confirmation', () => {
+    expect(pageSource).toContain('showErpMaterialDetails')
+    expect(pageSource).toContain("stage.code === 'material_kitting_confirmed'")
+    expect(pageSource).toContain('v-if="showErpMaterialDetails && visibleSupplyDocuments.length"')
+    expect(pageSource).toContain('v-else-if="showErpMaterialDetails"')
+  })
 })

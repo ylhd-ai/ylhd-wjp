@@ -97,7 +97,7 @@
           <div class="erp-sync-copy"><strong>{{ erpSyncStatus.label }}</strong><span>{{ erpSyncStatus.detail }}</span><small v-if="erpLastSyncAt">{{ erpLastSyncLabel }}: {{ formatTime(erpLastSyncAt) }}</small></div>
           <span v-if="erpSyncStatus.kind !== 'syncing'" class="erp-sync-countdown">{{ erpNextCheckLabel }} {{ erpPollCountdown }}s</span>
         </div>
-        <n-table v-if="visibleSupplyDocuments.length" size="small" :bordered="false">
+        <n-table v-if="showErpMaterialDetails && visibleSupplyDocuments.length" size="small" :bordered="false">
           <thead><tr><th>类别</th><th>单据号</th><th>创建人</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>状态</th></tr></thead>
           <tbody>
             <tr v-for="doc in visibleSupplyDocuments" :key="doc.id" :style="doc.parent_id ? 'padding-left:16px' : ''">
@@ -106,7 +106,7 @@
             </tr>
           </tbody>
         </n-table>
-        <n-empty v-else description="尚未同步到下推物料明细" size="small" />
+        <n-empty v-else-if="showErpMaterialDetails" description="尚未同步到下推物料明细" size="small" />
       </section>
 
       <div class="detail-grid">
@@ -116,7 +116,7 @@
         </section>
         <aside class="side-column">
           <section class="panel branch-card"><span class="section-kicker">订单状态</span><h2>{{ phaseName }}</h2><div class="branch-state"><span>当前节点</span><strong>{{ currentStageName }}</strong><p>{{ isErpTrackingStage ? '后台自动同步中，满足条件后自动流转。' : '计划订单下推和最终齐料确认由人工完成。' }}</p></div></section>
-          <section class="panel history-card"><div class="panel-heading"><div><span class="section-kicker">流转记录</span><h2>流转记录</h2></div></div><div v-if="history.length" class="history-scroll"><div class="history-list"><div v-for="item in history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}<template v-if="historyComment(item)"> · {{ historyComment(item) }}</template></p></div></div></div></div><n-empty v-else description="暂无流转记录" size="small" /></section>
+          <section class="panel history-card"><div class="panel-heading"><div><span class="section-kicker">流转记录</span><h2>流转记录</h2></div></div><div v-if="history.length" class="history-scroll"><div class="history-list"><div v-for="item in history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}<template v-if="historyComment(item)"> · {{ historyComment(item) }}</template></p></div></div></div></div><n-empty v-else-if="showErpMaterialDetails" description="暂无流转记录" size="small" /></section>
         </aside>
       </div>
     </main>
@@ -153,6 +153,11 @@ const stages = [
   ['shipment_application','出货申请',5], ['shipment_finance_review','出货申请财务复核',5], ['oqc_sampling','OQC 抽检',5], ['finished_goods_shipped','成品发货',5], ['case_closed','结案完成',6]
 ].map(([code, label, node, source]) => ({ code, label, node, source }))
 const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
+const materialKittingIndex = stages.findIndex(stage => stage.code === 'material_kitting_confirmed')
+const showErpMaterialDetails = computed(() => {
+  const currentIndex = stages.findIndex(stage => stage.code === order.value?.current_stage_code)
+  return currentIndex === -1 || currentIndex < materialKittingIndex
+})
 const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
 const ERP_POLL_INTERVAL_SECONDS = 10
 const erpPollCountdown = ref(ERP_POLL_INTERVAL_SECONDS)
