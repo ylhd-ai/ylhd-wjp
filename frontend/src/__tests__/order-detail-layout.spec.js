@@ -57,6 +57,8 @@ describe('order detail layout', () => {
   it('hides ERP material details at and after material kitting confirmation', () => {
     expect(pageSource).toContain('showErpMaterialDetails')
     expect(pageSource).toContain("stage.code === 'material_kitting_confirmed'")
+    expect(pageSource).toContain("stage.code === 'supply_orders_released'")
+    expect(pageSource).toContain('currentIndex >= supplyOrdersIndex')
     expect(pageSource).toContain('v-if="showErpMaterialDetails && visibleSupplyDocuments.length"')
     expect(pageSource).toContain('v-else-if="showErpMaterialDetails"')
   })

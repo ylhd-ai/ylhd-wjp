@@ -154,10 +154,11 @@ const stages = [
   ['shipment_application','出货申请',5], ['shipment_finance_review','出货申请财务复核',5], ['oqc_sampling','OQC 抽检',5], ['finished_goods_shipped','成品发货',5], ['case_closed','结案完成',6]
 ].map(([code, label, node, source]) => ({ code, label, node, source }))
 const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
+const supplyOrdersIndex = stages.findIndex(stage => stage.code === 'supply_orders_released')
 const materialKittingIndex = stages.findIndex(stage => stage.code === 'material_kitting_confirmed')
 const showErpMaterialDetails = computed(() => {
   const currentIndex = stages.findIndex(stage => stage.code === order.value?.current_stage_code)
-  return currentIndex === -1 || currentIndex < materialKittingIndex
+  return currentIndex >= supplyOrdersIndex && currentIndex < materialKittingIndex
 })
 const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
 const ERP_POLL_INTERVAL_SECONDS = 10
