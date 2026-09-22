@@ -17,9 +17,9 @@
         </div>
         <div class="detail-actions">
           <n-button v-if="order.can_edit_basic_info" size="small" type="primary" @click="openBasicInfoEditor">信息修改</n-button>
-          <n-button v-if="isActive" size="small" @click="changeLifecycle('pause')">暂停</n-button>
+          <n-button v-if="isActive" size="small" @click="confirmLifecycle('pause')">暂停</n-button>
           <n-button v-if="order.status === 'paused'" size="small" type="primary" @click="changeLifecycle('resume')">恢复</n-button>
-          <n-button v-if="isActive || order.status === 'paused'" size="small" type="error" secondary @click="changeLifecycle('terminate')">终止</n-button>
+          <n-button v-if="isActive || order.status === 'paused'" size="small" type="error" secondary @click="confirmLifecycle('terminate')">终止</n-button>
           <n-button v-if="order.status === 'terminated' && userStore.role === 'admin'" size="small" type="warning" @click="changeLifecycle('restore')">管理员恢复</n-button>
         </div>
         <section class="detail-summary-grid" aria-label="订单基础信息">
@@ -207,10 +207,19 @@ const rejectTargets = computed(() => order.value?.reject_target_stage_codes || [
 const toStageOption = code => ({ label: labels[code] || code, value: code })
 const completeTargetOptions = computed(() => completionTargets.value.map(toStageOption))
 const rejectTargetOptions = computed(() => rejectTargets.value.map(toStageOption))
-const phaseRail = computed(() => phaseNames.map((name, index) => ({ id: index + 1, name, state: index + 1 < (order.value?.current_node_id || 1) ? 'done' : index + 1 === (order.value?.current_node_id || 1) ? 'current' : 'pending' })))
+const isOrderCompleted = computed(() => order.value?.status === 'completed')
+const phaseRail = computed(() => {
+  if (isOrderCompleted.value) return phaseNames.map((name, index) => ({ id: index + 1, name, state: 'done' }))
+  const currentNode = order.value?.current_node_id || 1
+  return phaseNames.map((name, index) => ({ id: index + 1, name, state: index + 1 < currentNode ? 'done' : index + 1 === currentNode ? 'current' : 'pending' }))
+})
 const phaseStages = computed(() => stages.filter(stage => stage.node === (order.value?.current_node_id || 1)))
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
-function stageState(code) { const index = stages.findIndex(stage => stage.code === code); return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending' }
+function stageState(code) {
+  if (isOrderCompleted.value) return 'done'
+  const index = stages.findIndex(stage => stage.code === code)
+  return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending'
+}
 function formatTime(value) { return formatDateTime(value) }
 function openFileFolder(folder) { currentFilePath.value = folder.path }
 function goToFilePath(path) { currentFilePath.value = path }
@@ -368,6 +377,18 @@ function openReject() { if (editorSaveBlocked.value) return; rejectTarget.value 
 async function completeStage(targetStageCode) { if (editorSaveBlocked.value) return; submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
 async function rejectStage() { if (editorSaveBlocked.value) return; submitting.value=true; try { await rejectInquiryStage(props.id, { target_stage_code: rejectTarget.value, comment: rejectReason.value.trim() }); showReject.value=false; rejectReason.value=''; rejectTarget.value=null; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
 async function changeLifecycle(action) { try { await changeOrderLifecycle(props.id,action); await load() } catch(e) { message.error(e.response?.data?.detail || '操作失败') } }
+function confirmLifecycle(action) {
+  const terminating = action === 'terminate'
+  dialog.warning({
+    title: terminating ? '确认终止订单' : '确认暂停订单',
+    content: terminating
+      ? '终止后订单将停止流转，只有管理员恢复后才能继续处理，确定继续吗？'
+      : '暂停后订单将停止流转和相关提醒，确定继续吗？',
+    positiveText: terminating ? '确认终止' : '确认暂停',
+    negativeText: '取消',
+    onPositiveClick: () => changeLifecycle(action),
+  })
+}
 async function uploadFiles(e) {
   const form = new FormData()
   ;[...(e.target.files || [])].forEach(file => form.append('files', file, file.webkitRelativePath || file.name))

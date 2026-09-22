@@ -62,4 +62,17 @@ describe('order detail layout', () => {
     expect(pageSource).toContain('v-if="showErpMaterialDetails && visibleSupplyDocuments.length"')
     expect(pageSource).toContain('v-else-if="showErpMaterialDetails"')
   })
+
+  it('shows every phase and node as completed after the order is completed', () => {
+    expect(pageSource).toContain("order.value?.status === 'completed'")
+    expect(pageSource).toContain("state: 'done'")
+    expect(pageSource).toContain('if (isOrderCompleted.value) return \'done\'')
+  })
+
+  it('requires confirmation before pausing or terminating an order', () => {
+    expect(pageSource).toContain('@click="confirmLifecycle(\'pause\')"')
+    expect(pageSource).toContain('@click="confirmLifecycle(\'terminate\')"')
+    expect(pageSource).toContain('function confirmLifecycle(action)')
+    expect(pageSource).toContain('onPositiveClick: () => changeLifecycle(action)')
+  })
 })
