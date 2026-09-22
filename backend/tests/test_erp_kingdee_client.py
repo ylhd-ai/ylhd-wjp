@@ -321,8 +321,14 @@ class KingdeeClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("7", production_order.received_quantity)
         requisition_query = next(payload for payload in transport.query_payloads if payload["FormId"] == "PUR_Requisition")
         purchase_query = next(payload for payload in transport.query_payloads if payload["FormId"] == "PUR_PurchaseOrder")
+        outsource_query = next(payload for payload in transport.query_payloads if payload["FormId"] == "SUB_SUBREQORDER")
         self.assertIn("FApplicantId", requisition_query["FieldKeys"])
         self.assertNotIn("FCreatorId", purchase_query["FieldKeys"])
+        self.assertIn("FStockInQty", outsource_query["FieldKeys"])
+        self.assertIn("FPlanFinishDate", outsource_query["FieldKeys"])
+        self.assertNotIn("FReceiveQty", outsource_query["FieldKeys"])
+        self.assertIn("FProjectNo", outsource_query["FilterString"])
+        self.assertNotIn("F_UNW_xmbh", outsource_query["FilterString"])
 
     async def test_purchase_order_creator_uses_only_the_explicitly_configured_field(self) -> None:
         transport = RecordingTransport(

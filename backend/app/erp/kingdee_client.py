@@ -93,8 +93,8 @@ OUTSOURCE_ORDER_FIELDS = (
     "FMaterialId.FNumber",
     "FMaterialId.FName",
     "FQty",
-    "FReceiveQty",
-    "FDeliveryDate",
+    "FStockInQty",
+    "FPlanFinishDate",
 )
 PRODUCTION_ORDER_FIELDS = (
     "FID",
@@ -300,7 +300,7 @@ class KingdeeClient:
         outsource_orders = await self._query_supply_form(
             OUTSOURCE_ORDER_FORM_ID,
             OUTSOURCE_ORDER_FIELDS,
-            "F_UNW_xmbh",
+            "FProjectNo",
             plan_orders,
         )
         production_orders = await self._query_supply_form(
@@ -541,12 +541,12 @@ def _supply_execution(
     row: Mapping[str, object],
     document_type: str,
 ) -> SupplyDocumentRecord:
-    project_field = "F_UNW_xmbh"
+    project_field = "FProjectNo" if document_type == "outsource_order" else "F_UNW_xmbh"
     received_field = (
-        "FReceiveQty" if document_type == "outsource_order" else "FStockInQuaQty"
+        "FStockInQty" if document_type == "outsource_order" else "FStockInQuaQty"
     )
     expected_field = (
-        "FDeliveryDate" if document_type == "outsource_order" else "FPlanFinishDate"
+        "FPlanFinishDate" if document_type == "outsource_order" else "FPlanFinishDate"
     )
     return SupplyDocumentRecord(
         document_type=document_type,
