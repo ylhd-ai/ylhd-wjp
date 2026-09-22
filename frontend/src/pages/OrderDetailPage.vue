@@ -118,7 +118,7 @@
     </main>
     <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="!rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
     <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card title="选择流转目标" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" placeholder="请选择完成后的目标节点" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="!completeTarget" :loading="submitting" @click="completeStage(completeTarget)">确认流转</n-button></n-space></n-card></n-modal>
-    <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="showEditor=false" /></n-card></n-modal>
+    <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="waitForEditorSaved" /></n-card></n-modal>
   </n-spin>
 </template>
 
@@ -128,7 +128,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
-import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateProjectNo, uploadInquiryFiles } from '../api/orders'
+import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateProjectNo, uploadInquiryFiles } from '../api/orders'
 import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } from '../api/erpOrders'
 import { formatDateTime } from '../utils/time'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
@@ -137,7 +137,7 @@ import { useUserStore } from '../stores/user'
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
 const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), workspaceRef = ref(null)
-const editorRef = ref(null)
+const editorRef = ref(null), editorClosing = ref(false)
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
 const stages = [
@@ -193,7 +193,27 @@ function requestEditorClose() {
     editorRef.value.requestClose()
     return
   }
-  showEditor.value = false
+  waitForEditorSaved()
+}
+async function waitForEditorSaved() {
+  if (editorClosing.value) return
+  editorClosing.value = true
+  try {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const response = await getInquiryEditorSessions(props.id)
+      const session = response.data.find(item => item.file_id === Number(editingFile.value?.id))
+      if (!session || (!session.is_open && !session.has_unsaved_changes && !session.last_error)) {
+        showEditor.value = false
+        return
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 500))
+    }
+    message.warning('文件仍在保存，请稍后再关闭编辑器')
+  } catch (error) {
+    message.error(error.response?.data?.detail || '无法确认文件保存状态，请稍后重试')
+  } finally {
+    editorClosing.value = false
+  }
 }
 async function saveProjectNo() { const projectNo = projectNoDraft.value.trim(); if (!projectNo) { message.error('请输入立项号'); return } projectNoSaving.value = true; try { await updateProjectNo(props.id, projectNo); message.success('立项号已保存'); await load() } catch (e) { message.error(e.response?.data?.detail || '保存立项号失败') } finally { projectNoSaving.value = false } }
 async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; projectNoDraft.value=order.value.project_no || ''; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []; loadErpDetail() } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
