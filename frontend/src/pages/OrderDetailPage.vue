@@ -62,12 +62,16 @@
           <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="removeFile(file.id)">删除</n-button></n-space></div></n-list-item></n-list>
           <n-empty v-else description="暂无附件" size="small" />
         </div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
+        <n-alert v-if="editorSaveState === 'saving'" type="info" :show-icon="true">正在保存在线编辑文件，请稍候，保存完成后才能提交。
+        </n-alert>
+        <n-alert v-else-if="editorSaveState === 'error'" type="error" :show-icon="true">{{ editorSaveError }}
+        </n-alert>
+        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :disabled="editorSaveBlocked" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary :disabled="editorSaveBlocked" @click="openReject">驳回</n-button></div>
       </section>
 
       <section v-else class="flow-only panel">
         <div><span class="section-kicker">节点操作</span><h2>{{ currentStageName }}</h2><p>资料已归档。确认当前工作完成后，订单将流转至下一节点。</p></div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary @click="openReject">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :disabled="editorSaveBlocked" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary :disabled="editorSaveBlocked" @click="openReject">驳回</n-button></div>
       </section>
 
       <section v-if="showErpBind" class="panel erp-panel">
@@ -116,16 +120,16 @@
         </aside>
       </div>
     </main>
-    <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="!rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
-    <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card title="选择流转目标" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" placeholder="请选择完成后的目标节点" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="!completeTarget" :loading="submitting" @click="completeStage(completeTarget)">确认流转</n-button></n-space></n-card></n-modal>
-    <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="waitForEditorSaved" /></n-card></n-modal>
+    <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card title="选择流转目标" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" placeholder="请选择完成后的目标节点" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget)">确认流转</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="handleEditorCloseRequested" /></n-card></n-modal>
   </n-spin>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
+import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateProjectNo, uploadInquiryFiles } from '../api/orders'
@@ -137,7 +141,7 @@ import { useUserStore } from '../stores/user'
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const userStore = useUserStore()
 const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), workspaceRef = ref(null)
-const editorRef = ref(null), editorClosing = ref(false)
+const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
 const stages = [
@@ -166,6 +170,7 @@ const erpSyncStatus = computed(() => {
 const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
 const erpTrackingStages = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'supply_orders_released'])
 const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.current_stage_code))
+const editorSaveBlocked = computed(() => editorSaveState.value !== 'ready')
 let erpPollTimer = null
 const completionTargets = computed(() => order.value?.completion_target_stage_codes || [])
 const rejectTargets = computed(() => order.value?.reject_target_stage_codes || [])
@@ -189,11 +194,19 @@ function historyComment(item) {
 }
 function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 function requestEditorClose() {
+  if (editorSaveState.value === 'saving') return
   if (editorRef.value?.requestClose) {
     editorRef.value.requestClose()
     return
   }
-  waitForEditorSaved()
+  handleEditorCloseRequested()
+}
+function handleEditorCloseRequested() {
+  if (editorSaveState.value === 'saving') return
+  editorSaveState.value = 'saving'
+  editorSaveError.value = ''
+  showEditor.value = false
+  void waitForEditorSaved()
 }
 async function waitForEditorSaved() {
   if (editorClosing.value) return
@@ -203,14 +216,17 @@ async function waitForEditorSaved() {
       const response = await getInquiryEditorSessions(props.id)
       const session = response.data.find(item => item.file_id === Number(editingFile.value?.id))
       if (!session || (!session.is_open && !session.has_unsaved_changes && !session.last_error)) {
-        showEditor.value = false
+        editorSaveState.value = 'ready'
+        message.success('文件已保存，可以继续提交')
         return
       }
       await new Promise(resolve => window.setTimeout(resolve, 500))
     }
-    message.warning('文件仍在保存，请稍后再关闭编辑器')
+    editorSaveState.value = 'error'
+    editorSaveError.value = '文件保存状态暂未确认，请重新打开编辑器确认后再提交。'
   } catch (error) {
-    message.error(error.response?.data?.detail || '无法确认文件保存状态，请稍后重试')
+    editorSaveState.value = 'error'
+    editorSaveError.value = error.response?.data?.detail || '无法确认文件保存状态，请稍后重试。'
   } finally {
     editorClosing.value = false
   }
@@ -259,13 +275,13 @@ function stopErpPolling() {
 async function loadErpCandidates() { erpLoading.value = true; erpError.value = ''; try { erpCandidates.value = (await getErpCandidates(props.id)).data; erpSearched.value = true } catch (e) { erpError.value = e.response?.data?.detail || '查询金蝶订单失败' } finally { erpLoading.value = false } }
 async function bindCandidate(candidate) { erpError.value = ''; try { const r = await bindErpSalesOrder(props.id, { sales_order_fid: candidate.fid, sales_order_entry_id: candidate.entry_id }); message.success(r.data.detail || '已绑定'); await load() } catch (e) { erpError.value = e.response?.data?.detail || '绑定失败' } }
 async function refreshErp() { erpLoading.value = true; try { const r = await refreshErpSync(props.id); message.success(r.data.detail || (r.data.status === 'advanced' ? '已自动流转' : '金蝶条件尚未满足，继续等待')); await load() } catch (e) { message.error(e.response?.data?.detail || '刷新失败') } finally { erpLoading.value = false } }
-function onCompleteClick() { if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
-function openReject() { rejectTarget.value = rejectTargets.value.length === 1 ? rejectTargets.value[0] : null; rejectReason.value = ''; showReject.value = true }
-async function completeStage(targetStageCode) { submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
-async function rejectStage() { submitting.value=true; try { await rejectInquiryStage(props.id, { target_stage_code: rejectTarget.value, comment: rejectReason.value.trim() }); showReject.value=false; rejectReason.value=''; rejectTarget.value=null; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
+function onCompleteClick() { if (editorSaveBlocked.value) return; if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
+function openReject() { if (editorSaveBlocked.value) return; rejectTarget.value = rejectTargets.value.length === 1 ? rejectTargets.value[0] : null; rejectReason.value = ''; showReject.value = true }
+async function completeStage(targetStageCode) { if (editorSaveBlocked.value) return; submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
+async function rejectStage() { if (editorSaveBlocked.value) return; submitting.value=true; try { await rejectInquiryStage(props.id, { target_stage_code: rejectTarget.value, comment: rejectReason.value.trim() }); showReject.value=false; rejectReason.value=''; rejectTarget.value=null; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
 async function changeLifecycle(action) { try { await changeOrderLifecycle(props.id,action); await load() } catch(e) { message.error(e.response?.data?.detail || '操作失败') } }
 async function uploadFiles(e) { const form=new FormData(); [...(e.target.files || [])].forEach(file=>form.append('files',file)); if(!form.has('files')) return; try { await uploadInquiryFiles(props.id,form); await load() } catch(err) { message.error(err.response?.data?.detail || '上传失败') } }
-async function removeFile(id) { try { await deleteInquiryFile(props.id,id); await load() } catch(e) { message.error(e.response?.data?.detail || '删除失败') } }; async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) }; function editExcel(file) { editingFile.value=file; showEditor.value=true }
+async function removeFile(id) { try { await deleteInquiryFile(props.id,id); await load() } catch(e) { message.error(e.response?.data?.detail || '删除失败') } }; async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) }; function editExcel(file) { editingFile.value=file; editorSaveState.value='ready'; editorSaveError.value=''; showEditor.value=true }
 onMounted(() => {
   load()
   startErpPolling()
