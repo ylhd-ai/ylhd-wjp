@@ -35,4 +35,12 @@ describe('order detail layout', () => {
     expect(pageSource).toContain('border-radius:999px')
     expect(pageSource).toContain('justify-self:start')
   })
+
+  it('hides purchase requisitions and shows the ERP document creator', () => {
+    expect(pageSource).toContain('visibleSupplyDocuments')
+    expect(pageSource).toContain("doc.document_kind !== 'purchase_requisition'")
+    expect(pageSource).toContain('创建人')
+    expect(pageSource).toContain("doc.creator_name || '—'")
+    expect(pageSource).toContain('v-for="doc in visibleSupplyDocuments"')
+  })
 })
