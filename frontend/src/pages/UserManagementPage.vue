@@ -37,6 +37,7 @@
 import { h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NModal, NSelect, NSpace, NSwitch, NTag, NText, useMessage } from 'naive-ui'
 import { getAdminUsers, updateAdminUser } from '../api/config'
+import { stageLabels } from '../utils/constants'
 
 const message = useMessage()
 const users = ref([])
@@ -56,7 +57,7 @@ const columns = [
   { title: '业务角色', key: 'role', width: 130, render: row => roleLabels[row.role] || row.role },
   { title: '账号状态', key: 'is_active', width: 110, render: row => h(NTag, { type: row.is_active ? 'success' : 'default', size: 'small' }, { default: () => row.is_active ? '已启用' : '已停用' }) },
   { title: '订单录入', key: 'can_create_orders', width: 110, render: row => row.can_create_orders ? '允许' : '禁止' },
-  { title: '负责节点', key: 'assigned_stage_codes', minWidth: 220, render: row => (row.assigned_stage_codes || []).join('、') || '（未分配）' },
+  { title: '负责节点', key: 'assigned_stage_codes', minWidth: 220, render: row => (row.assigned_stage_codes || []).map(code => stageLabels[code] || code).join('、') || '（未分配）' },
   { title: '操作', key: 'actions', width: 88, fixed: 'right', render: row => h(NButton, { size: 'small', onClick: () => openEdit(row) }, { default: () => '编辑' }) },
 ]
 

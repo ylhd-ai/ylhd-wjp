@@ -60,4 +60,11 @@ describe('订单管理与流程配置页面结构', () => {
     expect(source).not.toContain('创建时间')
     expect(source).not.toContain('Outbox 状态')
   })
+
+  it('用户管理页将负责节点编码显示为中文名称', () => {
+    const source = readPage('UserManagementPage.vue')
+
+    expect(source).toContain("import { stageLabels } from '../utils/constants'")
+    expect(source).toContain('map(code => stageLabels[code] || code)')
+  })
 })
