@@ -2,7 +2,7 @@
   <n-spin :show="loading">
     <main v-if="order" class="order-detail">
       <div class="detail-title-row">
-        <n-button text class="back-link" @click="goBack">← 返回订单列表</n-button>
+        <n-button secondary class="back-link" @click="goBack">← 返回订单列表</n-button>
         <h1>订单详情</h1>
       </div>
 
@@ -112,7 +112,7 @@
         </section>
         <aside class="side-column">
           <section class="panel branch-card"><span class="section-kicker">订单状态</span><h2>{{ phaseName }}</h2><div class="branch-state"><span>当前节点</span><strong>{{ currentStageName }}</strong><p>{{ isErpTrackingStage ? '后台自动同步中，满足条件后自动流转。' : '计划订单下推和最终齐料确认由人工完成。' }}</p></div></section>
-          <section class="panel history-card"><div class="panel-heading"><div><span class="section-kicker">流转记录</span><h2>最近操作</h2></div></div><div v-if="history.length" class="history-list"><div v-for="item in history.slice(0, 5)" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }}<template v-if="item.comment"> · {{ item.comment }}</template></p></div></div></div><n-empty v-else description="暂无流转记录" size="small" /></section>
+          <section class="panel history-card"><div class="panel-heading"><div><span class="section-kicker">流转记录</span><h2>流转记录</h2></div></div><div v-if="history.length" class="history-scroll"><div class="history-list"><div v-for="item in history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}<template v-if="historyComment(item)"> · {{ historyComment(item) }}</template></p></div></div></div></div><n-empty v-else description="暂无流转记录" size="small" /></section>
         </aside>
       </div>
     </main>
@@ -175,7 +175,18 @@ const phaseRail = computed(() => phaseNames.map((name, index) => ({ id: index + 
 const phaseStages = computed(() => stages.filter(stage => stage.node === (order.value?.current_node_id || 1)))
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
 function stageState(code) { const index = stages.findIndex(stage => stage.code === code); return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending' }
-function formatTime(value) { return formatDateTime(value) }; function historyText(item) { return `${labels[item.from_stage_code] || '订单'} → ${labels[item.to_stage_code] || item.action}` }; function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+function formatTime(value) { return formatDateTime(value) }
+function historyText(item) {
+  const from = labels[item.from_stage_code] || '订单'
+  const to = labels[item.to_stage_code] || item.action
+  return from === to ? from : `${from} → ${to}`
+}
+function historyComment(item) {
+  const comment = (item.comment || '').trim()
+  const normalized = comment.replace(/\s*->\s*/g, ' → ')
+  return comment && normalized !== historyText(item) ? comment : ''
+}
+function goBack() { router.push(resolveOrderDetailReturnTo(route.query.return_to)) }; function scrollToWorkspace() { workspaceRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 async function saveProjectNo() { const projectNo = projectNoDraft.value.trim(); if (!projectNo) { message.error('请输入立项号'); return } projectNoSaving.value = true; try { await updateProjectNo(props.id, projectNo); message.success('立项号已保存'); await load() } catch (e) { message.error(e.response?.data?.detail || '保存立项号失败') } finally { projectNoSaving.value = false } }
 async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; projectNoDraft.value=order.value.project_no || ''; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []; loadErpDetail() } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
 async function loadErpDetail() { try { erpDetail.value = (await getErpDetail(props.id)).data } catch { erpDetail.value = { bound: false } } }
@@ -251,4 +262,10 @@ onBeforeUnmount(stopErpPolling)
  .detail-status-tag.state { color: #17845d; background: #e8f8f0; }
  .detail-hero .detail-summary-grid { grid-column: 1 / -1; margin-top: 2px; }
  .erp-sync-monitor{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border:1px solid #cfe1f4;border-radius:10px;background:#f5faff}.erp-sync-indicator{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#dceeff;color:#176bd0;flex:0 0 auto}.erpSpinner{width:14px;height:14px;border:2px solid #9bc8f7;border-top-color:#176bd0;border-radius:50%;animation:erp-sync-spin 1s linear infinite}.erp-sync-dot{width:9px;height:9px;border-radius:50%;background:#2b84f7;animation:erp-sync-pulse 1.6s ease-in-out infinite}.erp-sync-copy{display:grid;gap:3px;min-width:0;flex:1}.erp-sync-copy strong{color:#1d4f87;font-size:13px}.erp-sync-copy span,.erp-sync-copy small{color:#71819a;font-size:12px}.erp-sync-countdown{color:#4b78a5;font-size:12px;white-space:nowrap}.erp-sync-monitor.is-success{border-color:#bde5d0;background:#f3fcf7}.erp-sync-monitor.is-success .erp-sync-indicator{background:#d9f4e5}.erp-sync-monitor.is-success .erp-sync-dot{background:#20a56f}.erp-sync-monitor.is-error{border-color:#f2c4c4;background:#fff7f7}.erp-sync-monitor.is-error .erp-sync-indicator{background:#fde3e3}.erp-sync-monitor.is-error .erp-sync-copy strong{color:#b23b3b}@keyframes erp-sync-spin{to{transform:rotate(360deg)}}@keyframes erp-sync-pulse{0%,100%{opacity:.45;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+.back-link{justify-self:start;border:1px solid #b8c7d9;border-radius:999px;padding:6px 14px;color:#176bd0;background:#fff}
+.history-card{height:min(520px,calc(100vh - 320px));min-height:220px;overflow:hidden;display:flex;flex-direction:column}
+.history-card .panel-heading{flex:0 0 auto}
+.history-scroll{min-height:0;overflow-y:auto;flex:1;padding-right:4px}
+.history-list{display:grid;gap:13px}
+@media(max-width:980px){.history-card{height:auto;max-height:420px}}
 </style>

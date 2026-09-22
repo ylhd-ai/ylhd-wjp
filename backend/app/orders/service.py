@@ -216,7 +216,7 @@ async def complete_inquiry_stage(
         to_stage_code=next_stage.code,
         action=f"stage_{action_name}",
         operator_id=user.id,
-        comment=f"{stage.label} -> {next_stage.label}",
+        comment=f"{stage.label} → {next_stage.label}",
     ))
     if rule.file_policy in {"view", "edit_existing", "upload", "edit"} and next_rule.file_policy == "none":
         await inquiry_files.archive_inquiry_folder(db, order, user)
@@ -277,7 +277,7 @@ async def create_inquiry(
     customer_level: Optional[str] = None,
     quantity: Optional[float] = None,
 ) -> Order:
-    """Create an inquiry and place it at the first material update stage."""
+    """Create an inquiry and immediately enter the next material update stage."""
     if not user.can_create_orders:
         raise ValueError("没有询案发起权限")
     inquiry_no = (inquiry_no or "").strip()
@@ -312,16 +312,30 @@ async def create_inquiry(
         raise ValueError("询案发起节点未配置文件上传权限")
     for upload in uploads:
         await inquiry_files.store_uploaded_file(db, order, upload, user, file_policy=rule.file_policy)
+    stage = get_stage(order.current_stage_code)
+    if stage is None or stage.next_code is None:
+        raise ValueError("询案发起节点未配置下一个节点")
+    next_stage = get_stage(stage.next_code)
+    if next_stage is None:
+        raise ValueError("询案发起的下一个节点不存在")
+    next_rule = await _get_rule_for_stage(db, order, next_stage.code)
+    order.current_stage_code = next_stage.code
+    order.current_node_id = next_stage.parent_node_id
+    order.current_stage_entered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    order.status = "completed" if "auto" in next_rule.completion_modes and not next_rule.complete_targets else "in_progress"
+    order.version += 1
     db.add(OrderHistory(
         order_id=order.id,
-        from_node=0,
-        to_node=1,
-        from_stage_code="inquiry_start",
-        to_stage_code="inquiry_start",
+        from_node=stage.parent_node_id,
+        to_node=next_stage.parent_node_id,
+        from_stage_code=stage.code,
+        to_stage_code=next_stage.code,
         action="submit",
         operator_id=user.id,
-        comment="询案发起",
+        comment=f"{stage.label} → {next_stage.label}",
     ))
+    if rule.file_policy in {"view", "edit_existing", "upload", "edit"} and next_rule.file_policy == "none":
+        await inquiry_files.archive_inquiry_folder(db, order, user)
     await db.flush()
     return order
 

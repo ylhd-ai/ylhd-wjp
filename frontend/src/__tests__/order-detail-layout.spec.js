@@ -22,4 +22,17 @@ describe('order detail layout', () => {
     expect(pageSource).not.toMatch(/<div class="detail-meta"/)
     expect(pageSource).not.toMatch(/<div class="current-status-banner/)
   })
+
+  it('shows the complete transition history in a bounded scroll area with the operator', () => {
+    expect(pageSource).toContain('v-for="item in history"')
+    expect(pageSource).not.toContain('history.slice(0, 5)')
+    expect(pageSource).toContain('item.operator_name')
+    expect(pageSource).toContain('history-scroll')
+  })
+
+  it('uses a left-aligned outlined pill for returning to the order list', () => {
+    expect(pageSource).toContain('back-link')
+    expect(pageSource).toContain('border-radius:999px')
+    expect(pageSource).toContain('justify-self:start')
+  })
 })

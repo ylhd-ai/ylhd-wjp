@@ -262,7 +262,16 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
             ):
                 order = await service.create_inquiry(db, "XJ-NEW-001", "客户B", [upload], creator)
             self.assertEqual(order.inquiry_no, "XJ-NEW-001")
-            self.assertEqual(order.current_stage_code, "inquiry_start")
+            self.assertEqual(order.current_stage_code, BOM_SUPPLEMENT)
+            history = (await db.execute(
+                select(OrderHistory)
+                .where(OrderHistory.order_id == order.id)
+                .order_by(OrderHistory.id)
+            )).scalars().all()
+            self.assertEqual(1, len(history))
+            self.assertEqual("inquiry_start", history[0].from_stage_code)
+            self.assertEqual(BOM_SUPPLEMENT, history[0].to_stage_code)
+            self.assertEqual("submit", history[0].action)
 
     async def test_inquiry_creation_does_not_require_a_legacy_approval_level(self):
         async with self.sessions() as db:
@@ -288,7 +297,7 @@ class InquiryWorkflowTest(unittest.IsolatedAsyncioTestCase):
                 order = await service.create_inquiry(
                     db, "XJ-SELF-001", "Self Review Customer", [upload], creator
                 )
-            self.assertEqual("inquiry_start", order.current_stage_code)
+            self.assertEqual(BOM_SUPPLEMENT, order.current_stage_code)
 
     async def test_inquiry_creation_accepts_optional_customer_fields(self):
         async with self.sessions() as db:
