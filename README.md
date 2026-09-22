@@ -12,10 +12,18 @@
 生产容器由 Docker Compose 管理。前端通过 Nginx 在 80 端口提供静态页面，并反向代理 `/api/`、`/onlyoffice/` 和 OnlyOffice 的 `/cache/` 二进制资源。
 
 ```powershell
-docker compose up -d --build
-docker compose ps
-docker compose logs --tail 100 backend
+docker compose -f docker-compose.yml up -d --build backend frontend
+docker compose -f docker-compose.yml ps backend frontend
+docker compose -f docker-compose.yml logs --tail 100 backend
 ```
+
+生产启动和测试启动必须分开。后端测试使用独立的测试 Compose 服务：
+
+```powershell
+docker compose -p damo-test -f docker-compose.test.yml run --rm --build backend-test
+```
+
+不要使用生产 `backend` 服务执行测试。完整规则见：[开发与测试启动规范](docs/开发与测试启动规范.md)。
 
 服务包括 MySQL、Redis、backend、frontend、OnlyOffice 和 Adminer。OnlyOffice 日志采用 `10m × 3` 轮转限制，避免异常日志持续占满磁盘。
 

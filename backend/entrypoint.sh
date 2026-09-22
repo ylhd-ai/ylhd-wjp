@@ -3,6 +3,10 @@ set -e
 
 export PYTHONPATH=/app
 
+if [ "$#" -gt 0 ]; then
+  exec "$@"
+fi
+
 echo "Waiting for MySQL..."
 until python -c "import aiomysql; print('mysql driver ok')" 2>/dev/null; do
   sleep 2
