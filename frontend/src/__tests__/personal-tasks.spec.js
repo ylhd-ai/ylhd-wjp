@@ -55,6 +55,25 @@ describe('personal tasks frontend contract', () => {
     expect(source).toContain('deleteManualTask')
   })
 
+  it('matches the confirmed workbench layout with search, filters, tabs, and task cards', () => {
+    const source = read('pages/PersonalTasksPage.vue')
+
+    for (const token of [
+      'task-toolbar',
+      'task-tabs',
+      'task-card',
+      'task-check',
+      'searchQuery',
+      'priorityFilter',
+      'statusFilter',
+      '已逾期',
+      '本周已完成',
+      '按截止时间排序',
+    ]) {
+      expect(source).toContain(token)
+    }
+  })
+
   it('keeps system-task navigation separate from manual-task mutations', () => {
     const source = read('pages/PersonalTasksPage.vue')
 
