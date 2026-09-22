@@ -92,6 +92,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_DEMO_LOGIN_USER: "${VITE_DEMO_LOGIN_USER:-}"
+        VITE_DEMO_LOGIN_PASSWORD: "${VITE_DEMO_LOGIN_PASSWORD:-}"
     container_name: damo-frontend
     restart: unless-stopped
     ports:

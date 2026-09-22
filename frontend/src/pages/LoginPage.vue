@@ -24,7 +24,9 @@ const router = useRouter()
 const message = useMessage()
 const { doLogin } = useAuth()
 const loading = ref(false)
-const form = reactive({ wecomUserid: '', password: '' })
+const demoLoginUser = import.meta.env.VITE_DEMO_LOGIN_USER || ''
+const demoLoginPassword = import.meta.env.VITE_DEMO_LOGIN_PASSWORD || ''
+const form = reactive({ wecomUserid: demoLoginUser, password: demoLoginPassword })
 const rules = {
   wecomUserid: [{ required: true, message: '请输入企微 UserID' }],
   password: [{ required: true, message: '请输入密码' }]
