@@ -59,7 +59,20 @@
         </div>
         <div class="attachment-board">
           <div class="attachment-head"><strong>数据资料汇总</strong><div class="attachment-actions"><label v-if="canUploadFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label><label v-if="canUploadFiles" class="upload-trigger">上传文件夹<input type="file" multiple webkitdirectory directory accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label><n-button v-if="files.length" size="small" :loading="downloadingAll" @click="downloadAllFiles">下载全部资料</n-button></div></div>
-          <n-list v-if="files.length" bordered class="file-list"><n-list-item v-for="file in files" :key="file.id"><div class="file-row"><span>{{ file.relative_path || file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(file)">下载</n-button><n-button v-if="file.is_excel && file.can_edit" size="small" type="primary" @click="editExcel(file)">在线编辑</n-button><n-button v-if="file.can_delete" size="small" type="error" secondary @click="confirmRemoveFile(file)">删除</n-button></n-space></div></n-list-item></n-list>
+                    <div class="file-browser-toolbar">
+            <div class="file-breadcrumb" aria-label="资料目录">
+              <n-button v-for="crumb in fileBreadcrumbs" :key="crumb.path" text size="small" @click="goToFilePath(crumb.path)">{{ crumb.name }}</n-button>
+            </div>
+            <n-button v-if="currentFilePath" size="small" secondary @click="goToParentFilePath">返回上级</n-button>
+          </div>
+          <n-list v-if="fileEntries.folders.length || fileEntries.files.length" bordered class="file-list">
+            <n-list-item v-for="folder in fileEntries.folders" :key="`folder-${folder.path}`" class="folder-entry" role="button" tabindex="0" @dblclick="openFileFolder(folder)">
+              <div class="file-row"><span class="folder-name">📁 {{ folder.name }}</span><span class="folder-hint">双击打开</span></div>
+            </n-list-item>
+            <n-list-item v-for="entry in fileEntries.files" :key="entry.file.id">
+              <div class="file-row"><span>{{ entry.file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(entry.file)">下载</n-button><n-button v-if="entry.file.is_excel && entry.file.can_edit" size="small" type="primary" @click="editExcel(entry.file)">在线编辑</n-button><n-button v-if="entry.file.can_delete" size="small" type="error" secondary @click="confirmRemoveFile(entry.file)">删除</n-button></n-space></div>
+            </n-list-item>
+          </n-list>
           <n-empty v-else description="暂无附件" size="small" />
         </div>
         <n-alert v-if="editorSaveState === 'saving'" type="info" :show-icon="true">正在保存在线编辑文件，请稍候，保存完成后才能提交。
@@ -138,6 +151,7 @@ import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } fro
 import { formatDateTime } from '../utils/time'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
 import { useUserStore } from '../stores/user'
+import { buildDirectoryEntries } from '../utils/inquiry-file-browser'
 
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const dialog = useDialog(); const userStore = useUserStore()
@@ -145,6 +159,7 @@ const order = ref(null), history = ref([]), files = ref([]), loading = ref(true)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const downloadingAll = ref(false)
+const currentFilePath = ref('')
 const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
 const stages = [
   ['inquiry_start','询案发起',1], ['bom_supplement','项目可行性评估/报价 BOM 补充',1], ['finance_reference_price','财务提供参考报价',1], ['final_price_confirm','客户确认报价',1], ['product_drawing','产品出图',1], ['contract_confirm','合同确认',1], ['customer_order','客户下单',1],
@@ -176,6 +191,11 @@ const erpSyncStatus = computed(() => {
   return { kind: 'waiting', label: '后台自动同步已开启', detail: '页面会按倒计时自动检查最新状态。' }
 })
 const visibleSupplyDocuments = computed(() => (erpDetail.value?.supply_documents || []).filter(doc => doc.document_kind !== 'purchase_requisition'))
+const fileEntries = computed(() => buildDirectoryEntries(files.value, currentFilePath.value))
+const fileBreadcrumbs = computed(() => {
+  const parts = currentFilePath.value ? currentFilePath.value.split('/') : []
+  return [{ name: '全部资料', path: '' }, ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') }))]
+})
 const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; const erpDocumentStatusLabels = { A: '暂存', B: '创建', C: '已审核', D: '重新审核', E: '已关闭', Z: '作废' }; function erpDocumentStatusLabel(status) { const normalized = String(status ?? '').trim().toUpperCase(); return erpDocumentStatusLabels[normalized] || status || '—' } function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
 const erpTrackingStages = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'supply_orders_released'])
 const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.current_stage_code))
@@ -192,6 +212,13 @@ const phaseStages = computed(() => stages.filter(stage => stage.node === (order.
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
 function stageState(code) { const index = stages.findIndex(stage => stage.code === code); return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending' }
 function formatTime(value) { return formatDateTime(value) }
+function openFileFolder(folder) { currentFilePath.value = folder.path }
+function goToFilePath(path) { currentFilePath.value = path }
+function goToParentFilePath() {
+  const parts = currentFilePath.value.split('/').filter(Boolean)
+  parts.pop()
+  currentFilePath.value = parts.join('/')
+}
 function historyText(item) {
   const from = labels[item.from_stage_code] || '订单'
   const to = labels[item.to_stage_code] || item.action
@@ -275,7 +302,25 @@ async function waitForEditorSaved() {
   }
 }
 async function saveProjectNo() { const projectNo = projectNoDraft.value.trim(); if (!projectNo) { message.error('请输入立项号'); return } projectNoSaving.value = true; try { await updateProjectNo(props.id, projectNo); message.success('立项号已保存'); await load() } catch (e) { message.error(e.response?.data?.detail || '保存立项号失败') } finally { projectNoSaving.value = false } }
-async function load() { loading.value = true; try { const [o,h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)]); order.value=o.data; projectNoDraft.value=order.value.project_no || ''; history.value=h.data; files.value=isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []; loadErpDetail() } catch (e) { message.error(e.response?.data?.detail || '加载失败') } finally { loading.value=false } }
+async function load() {
+  loading.value = true
+  try {
+    const [o, h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)])
+    order.value = o.data
+    projectNoDraft.value = order.value.project_no || ''
+    history.value = h.data
+    files.value = isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []
+    if (currentFilePath.value && !files.value.some(file => {
+      const path = String(file.relative_path || file.original_name || '').replaceAll('\\', '/')
+      return path === currentFilePath.value || path.startsWith(`${currentFilePath.value}/`)
+    })) currentFilePath.value = ''
+    loadErpDetail()
+  } catch (e) {
+    message.error(e.response?.data?.detail || '加载失败')
+  } finally {
+    loading.value = false
+  }
+}
 async function loadErpDetail() { try { erpDetail.value = (await getErpDetail(props.id)).data } catch { erpDetail.value = { bound: false } } }
 async function refreshLiveState() {
   if (!isErpTrackingStage.value || erpSyncInFlight) return
@@ -393,4 +438,5 @@ onBeforeUnmount(stopErpPolling)
 .history-scroll{min-height:0;overflow-y:auto;flex:1;padding-right:4px}
 .history-list{display:grid;gap:13px}
 @media(max-width:980px){.history-card{height:auto;max-height:420px}}
+.file-browser-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid #edf1f6;background:#fff}.file-breadcrumb{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.file-breadcrumb .n-button{padding:0 4px}.folder-entry{cursor:pointer;background:#fcfdff}.folder-entry:hover{background:#f2f7fd}.folder-name{font-weight:600;color:#2c5d91}.folder-hint{color:#8795a8;font-size:12px}@media(max-width:640px){.file-browser-toolbar{align-items:flex-start;flex-direction:column}}
 </style>

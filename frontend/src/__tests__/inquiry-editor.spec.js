@@ -21,7 +21,7 @@ describe('inquiry file collaboration', () => {
     expect(orderDetailSource).toContain('资料汇总')
   })
   it('requires confirmation before deleting a file', () => {
-    expect(orderDetailSource).toContain('@click="confirmRemoveFile(file)"')
+    expect(orderDetailSource).toContain('@click="confirmRemoveFile(entry.file)"')
     expect(orderDetailSource).toContain("title: '确认删除资料'")
     expect(orderDetailSource).toContain("positiveText: '确认删除'")
     expect(orderDetailSource).toContain("negativeText: '取消'")
@@ -61,6 +61,14 @@ describe('inquiry file collaboration', () => {
     expect(orderDetailSource).toContain('downloadAllInquiryFiles')
     expect(orderDetailSource).toContain('下载全部资料')
     expect(ordersSource).toContain('downloadAllInquiryFiles')
+  })
+  it('按文件夹浏览资料并支持返回上级', () => {
+    expect(orderDetailSource).toContain("import { buildDirectoryEntries } from '../utils/inquiry-file-browser'")
+    expect(orderDetailSource).toContain('currentFilePath')
+    expect(orderDetailSource).toContain('openFileFolder')
+    expect(orderDetailSource).toContain('返回上级')
+    expect(orderDetailSource).toContain('file-breadcrumb')
+    expect(orderDetailSource).toContain('dblclick="openFileFolder(folder)"')
   })
 })
   it('keeps ERP synchronization automatic in the detail view', () => {
