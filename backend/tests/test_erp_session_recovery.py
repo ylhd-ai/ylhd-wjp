@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -17,6 +18,7 @@ def kingdee_settings() -> SimpleNamespace:
         kingdee_timeout_seconds=5,
         kingdee_page_size=100,
         kingdee_max_retries=0,
+        kingdee_retry_backoff_seconds=0,
         kingdee_purchase_order_creator_field="",
     )
 
@@ -53,18 +55,50 @@ class SessionRecoveryTransport(httpx.AsyncBaseTransport):
         )
 
 
+class TransportRetryTransport(httpx.AsyncBaseTransport):
+    def __init__(self) -> None:
+        self.query_calls = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("ValidateUser.common.kdsvc"):
+            return httpx.Response(200, json={"LoginResultType": 1}, headers={"set-cookie": "sid=test; Path=/"})
+        self.query_calls += 1
+        if self.query_calls == 1:
+            raise httpx.ConnectError("temporary network error", request=request)
+        return httpx.Response(200, json={"Result": [["101"]]} if self.query_calls == 2 else {"Result": []})
+
+
 class ErpSessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
     async def test_session_expiration_relogs_in_and_replays_query_once(self) -> None:
         transport = SessionRecoveryTransport([{"LoginResultType": 1}, {"LoginResultType": 1}])
-        client = KingdeeClient(settings=kingdee_settings(), transport=transport)
+        settings = kingdee_settings()
+        settings.kingdee_retry_backoff_seconds = 1
+        client = KingdeeClient(settings=settings, transport=transport)
         try:
-            rows = await client.query_all("SAL_SaleOrder", ("FID",), "FID='101'")
+            with patch("app.erp.kingdee_client.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                rows = await client.query_all("SAL_SaleOrder", ("FID",), "FID='101'")
+                sleep.assert_awaited_once_with(1)
         finally:
             await client.aclose()
 
         self.assertEqual([{"FID": "101"}], rows)
         self.assertEqual(2, transport.login_calls)
         self.assertEqual(3, transport.query_calls)
+
+    async def test_transport_retry_waits_before_replaying_the_request(self) -> None:
+        transport = TransportRetryTransport()
+        settings = kingdee_settings()
+        settings.kingdee_max_retries = 1
+        settings.kingdee_retry_backoff_seconds = 1
+        client = KingdeeClient(settings=settings, transport=transport)
+        try:
+            with patch("app.erp.kingdee_client.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                rows = await client.query_all("SAL_SaleOrder", ("FID",), "FID='101'")
+                sleep.assert_awaited_once_with(1)
+        finally:
+            await client.aclose()
+
+        self.assertEqual([{"FID": "101"}], rows)
 
     async def test_failed_relogin_raises_after_one_recovery_attempt(self) -> None:
         transport = SessionRecoveryTransport([{"LoginResultType": 1}, {"LoginResultType": 0}])

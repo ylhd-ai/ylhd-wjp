@@ -412,10 +412,16 @@ class KingdeeClient:
         if not is_session_expired_error(_error_message(response)):
             return response
 
-        self._http.cookies.clear()
-        self._logged_in = False
-        await self._ensure_login()
-        return await self._post_once(path, payload)
+        recovery_attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
+        for attempt in range(recovery_attempts):
+            self._http.cookies.clear()
+            self._logged_in = False
+            await asyncio.sleep(self._retry_delay(attempt))
+            await self._ensure_login()
+            response = await self._post_once(path, payload)
+            if not is_session_expired_error(_error_message(response)):
+                return response
+        return response
 
     async def _post_once(self, path: str, payload: Mapping[str, object]) -> object:
         attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
@@ -430,7 +436,12 @@ class KingdeeClient:
                 last_error = exc
                 if attempt + 1 == attempts:
                     break
+                await asyncio.sleep(self._retry_delay(attempt))
         raise KingdeeApiError(f"金蝶接口请求失败：{last_error}") from last_error
+
+    def _retry_delay(self, attempt: int) -> float:
+        base = float(getattr(self._settings, "kingdee_retry_backoff_seconds", 1))
+        return max(base, 0) * (2 ** attempt)
 
 
 def _query_rows(payload: object) -> list[list[object]]:

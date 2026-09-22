@@ -12,6 +12,8 @@ from app.developer.routes import router as developer_router
 from app.personal_tasks.routes import router as personal_tasks_router
 from app.db.session import async_session
 from app.dashboard.retention import initialize_recent_activity, run_cleanup_loop
+from app.erp.gateway import SharedErpGateway
+from app.erp.kingdee_client import KingdeeClient
 from app.erp.sync_scheduler import run_erp_sync_loop
 from app.workflow.reminder_service import run_stage_sla_reminder_loop
 
@@ -44,6 +46,7 @@ app.include_router(personal_tasks_router)
 activity_cleanup_task: asyncio.Task | None = None
 stage_sla_reminder_task: asyncio.Task | None = None
 erp_sync_task: asyncio.Task | None = None
+erp_gateway: SharedErpGateway | None = None
 
 
 @app.on_event("startup")
@@ -52,10 +55,12 @@ async def initialize_runtime_state():
     async with async_session() as db:
         await initialize_recent_activity(db)
         await db.commit()
-    global activity_cleanup_task, stage_sla_reminder_task, erp_sync_task
+    global activity_cleanup_task, stage_sla_reminder_task, erp_sync_task, erp_gateway
+    erp_gateway = SharedErpGateway(KingdeeClient(settings))
+    app.state.erp_gateway = erp_gateway
     activity_cleanup_task = asyncio.create_task(run_cleanup_loop())
     stage_sla_reminder_task = asyncio.create_task(run_stage_sla_reminder_loop())
-    erp_sync_task = asyncio.create_task(run_erp_sync_loop())
+    erp_sync_task = asyncio.create_task(run_erp_sync_loop(erp_gateway))
 
 
 @app.on_event("shutdown")
@@ -65,6 +70,8 @@ async def stop_dashboard_activity_cleanup():
         task.cancel()
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
+    if erp_gateway is not None:
+        await erp_gateway.aclose()
 
 
 @app.get("/api/health")

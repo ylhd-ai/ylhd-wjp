@@ -14,4 +14,9 @@ describe('ERP 状态展示范围', () => {
     expect(pageSource).toContain('const showErpPanel = computed(() =>')
     expect(pageSource).toContain('isErpTrackingStage.value || showErpMaterialDetails.value')
   })
+
+  it('shows a retry error when the ERP refresh endpoint reports a failure', () => {
+    expect(pageSource).toContain("r.data.status === 'failed'")
+    expect(pageSource).toContain("message.error(r.data.detail || 'ERP 同步失败，请稍后重试')")
+  })
 })

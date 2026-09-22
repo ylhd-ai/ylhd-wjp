@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     kingdee_timeout_seconds: int = 30
     kingdee_page_size: int = 100
     kingdee_max_retries: int = 2
+    kingdee_retry_backoff_seconds: float = 1
     kingdee_purchase_order_creator_field: str = "FCreatorId.FName"
     erp_enabled: bool = False
     erp_status_sync_interval_minutes: int = 2

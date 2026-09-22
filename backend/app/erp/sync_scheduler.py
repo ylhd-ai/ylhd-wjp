@@ -10,8 +10,7 @@ from app.config import get_settings
 from app.db.session import async_session
 from app.developer.service import get_or_create_erp_runtime_config
 from app.erp import service as erp_service
-from app.erp.kingdee_client import KingdeeClient
-from app.erp.models import ErpOrderBinding, ErpSyncRun
+from app.erp.models import ErpOrderBinding
 from app.orders.models import Order
 from app.workflow.inquiry_stages import (
     ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED,
@@ -50,19 +49,15 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
         if stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
             if not _status_sync_due(binding, order, now, status_interval):
                 continue
-            try:
-                await erp_service.refresh_triggered_status(db, order.id, "periodic", gateway=gateway)
-            except Exception as error:
-                db.add(ErpSyncRun(
-                    binding_id=binding.id,
-                    order_id=order.id,
-                    trigger="periodic",
-                    sync_kind="status",
-                    status="failed",
-                    error_message=str(error),
-                    completed_at=datetime.now(UTC).replace(tzinfo=None),
-                ))
-                logger.warning("ERP status refresh failed for order %s: %s", order.id, error)
+            result = await erp_service.refresh_status_sync(
+                db, order.id, gateway=gateway, trigger="periodic",
+            )
+            if result["status"] == "failed":
+                logger.warning(
+                    "ERP status refresh failed for order %s: %s",
+                    order.id,
+                    result.get("error"),
+                )
             if order.current_stage_code == stage:
                 binding.last_status_sync_at = now
             processed += 1
@@ -81,10 +76,9 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
     return processed
 
 
-async def run_erp_sync_loop(interval_seconds: int | None = None) -> None:
+async def run_erp_sync_loop(gateway, interval_seconds: int | None = None) -> None:
     """Keep a lightweight loop alive and apply developer changes without restart."""
     settings = get_settings()
-    gateway = KingdeeClient(settings)
     interval = interval_seconds
     logger.info("ERP sync scheduler started; runtime settings are read from database")
     while True:

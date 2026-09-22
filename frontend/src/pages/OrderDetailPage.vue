@@ -371,7 +371,23 @@ function stopErpPolling() {
 }
 async function loadErpCandidates() { erpLoading.value = true; erpError.value = ''; try { erpCandidates.value = (await getErpCandidates(props.id)).data; erpSearched.value = true } catch (e) { erpError.value = e.response?.data?.detail || '查询金蝶订单失败' } finally { erpLoading.value = false } }
 async function bindCandidate(candidate) { erpError.value = ''; try { const r = await bindErpSalesOrder(props.id, { sales_order_fid: candidate.fid, sales_order_entry_id: candidate.entry_id }); message.success(r.data.detail || '已绑定'); await load() } catch (e) { erpError.value = e.response?.data?.detail || '绑定失败' } }
-async function refreshErp() { erpLoading.value = true; try { const r = await refreshErpSync(props.id); message.success(r.data.detail || (r.data.status === 'advanced' ? '已自动流转' : '金蝶条件尚未满足，继续等待')); await load() } catch (e) { message.error(e.response?.data?.detail || '刷新失败') } finally { erpLoading.value = false } }
+async function refreshErp() {
+  erpLoading.value = true
+  try {
+    const r = await refreshErpSync(props.id)
+    if (r.data.status === 'failed') {
+      message.error(r.data.detail || 'ERP 同步失败，请稍后重试')
+      await load()
+      return
+    }
+    message.success(r.data.detail || (r.data.status === 'advanced' ? '已自动流转' : '金蝶条件尚未满足，继续等待'))
+    await load()
+  } catch (e) {
+    message.error(e.response?.data?.detail || '刷新失败')
+  } finally {
+    erpLoading.value = false
+  }
+}
 function onCompleteClick() { if (editorSaveBlocked.value) return; if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
 function openReject() { if (editorSaveBlocked.value) return; rejectTarget.value = rejectTargets.value.length === 1 ? rejectTargets.value[0] : null; rejectReason.value = ''; showReject.value = true }
 async function completeStage(targetStageCode) { if (editorSaveBlocked.value) return; submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }

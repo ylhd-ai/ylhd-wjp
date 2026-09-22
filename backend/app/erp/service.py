@@ -108,6 +108,49 @@ async def refresh_triggered_status(
     return False
 
 
+async def refresh_status_sync(
+    db: AsyncSession,
+    order_id: int,
+    *,
+    gateway: object,
+    trigger: str = "periodic",
+) -> dict:
+    """Refresh an ERP status stage and persist both success and failure outcomes."""
+    order = await db.get(Order, order_id)
+    if order is None:
+        raise LookupError("order not found")
+    binding = (await db.execute(
+        select(ErpOrderBinding).where(ErpOrderBinding.order_id == order_id)
+    )).scalar_one_or_none()
+    if binding is None:
+        raise ValueError("ERP binding not found")
+
+    run = ErpSyncRun(
+        binding_id=binding.id,
+        order_id=order.id,
+        trigger=trigger,
+        sync_kind="status",
+        status="running",
+    )
+    db.add(run)
+    await db.flush()
+    try:
+        advanced = await refresh_triggered_status(
+            db, order_id, trigger, gateway=gateway,
+        )
+    except Exception as error:
+        run.status = "failed"
+        run.error_message = str(error)
+        run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+        await db.flush()
+        return {"status": "failed", "error": str(error)}
+
+    run.status = "success"
+    run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.flush()
+    return {"status": "advanced" if advanced else "waiting"}
+
+
 async def advance_from_erp(
     db: AsyncSession,
     order: Order,

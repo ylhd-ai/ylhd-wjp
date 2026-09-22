@@ -137,6 +137,9 @@ class ErpOrderServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, processed)
             self.assertEqual(PMC_CALCULATION_COMPLETE, order.current_stage_code)
             self.assertIsNone(binding.last_status_sync_at)
+            run = (await db.execute(select(ErpSyncRun))).scalar_one()
+            self.assertEqual("status", run.sync_kind)
+            self.assertEqual("success", run.status)
     async def test_scheduler_records_status_sync_failure_for_ui(self) -> None:
         from datetime import datetime
         from app.erp.sync_scheduler import run_sync_cycle
@@ -165,3 +168,32 @@ class ErpOrderServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("status", run.sync_kind)
             self.assertEqual("failed", run.status)
             self.assertIn("FQty", run.error_message)
+
+    async def test_erp_detail_hides_old_status_failure_after_entering_manual_stage(self) -> None:
+        from app.erp.routes import get_erp_detail
+
+        order_id, actor_id = await self._seed()
+        async with self.sessions() as db:
+            order = await db.get(Order, order_id)
+            actor = await db.get(User, actor_id)
+            order.current_stage_code = PLAN_ORDER_APPROVED
+            binding = ErpOrderBinding(
+                order_id=order.id, sales_order_fid="100", sales_order_entry_id="1001",
+                sales_order_no="SO-100", bound_by=actor_id,
+            )
+            db.add(binding)
+            await db.flush()
+            db.add(ErpSyncRun(
+                binding_id=binding.id, order_id=order.id, trigger="periodic",
+                sync_kind="status", status="failed", error_message="session expired",
+            ))
+            await db.flush()
+
+            detail = await get_erp_detail(order_id, db, actor)
+
+            self.assertIsNone(detail.last_error)
+
+            order.current_stage_code = PMC_CALCULATION_COMPLETE
+            current_stage_detail = await get_erp_detail(order_id, db, actor)
+
+            self.assertEqual(current_stage_detail.last_error, "ERP 正在重新连接，系统将自动重试")
