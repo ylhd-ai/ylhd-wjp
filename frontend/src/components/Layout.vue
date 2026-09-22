@@ -18,8 +18,6 @@
                 <n-dropdown :options="userMenuOptions" @select="handleUserMenu">
                   <n-button quaternary class="user-menu-trigger" aria-label="用户菜单">
                     <span class="user-name">{{ store.user?.name || '当前用户' }}</span>
-                    <span class="user-role">{{ roleLabel }}</span>
-                    <span class="user-menu-arrow">⌄</span>
                   </n-button>
                 </n-dropdown>
               </n-space>
@@ -194,8 +192,6 @@ async function savePassword() {
 .user-menu-trigger { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; }
 .user-context { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .user-name { color: var(--ui-ink); font-weight: 650; }
-.user-role { color: var(--ui-muted); }
-.user-menu-arrow { color: var(--ui-muted); font-size: 16px; line-height: 1; }
 .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
 .profile-grid > div { padding: 12px 14px; border-radius: 8px; background: #f7f9fc; }
 .profile-grid span, .profile-grid strong { display: block; }
@@ -206,7 +202,6 @@ async function savePassword() {
 @media (max-width: 720px) {
   .app-header-light { padding: 0 16px; }
   .app-content { padding: 16px; }
-  .user-role { display: none; }
   .profile-grid { grid-template-columns: 1fr; }
 }
 </style>

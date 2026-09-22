@@ -9,6 +9,9 @@ const layoutSource = fs.readFileSync(path.resolve(testDir, '../components/Layout
 describe('user settings', () => {
   it('opens profile, password, and logout actions from the user name menu', () => {
     expect(layoutSource).toContain('user-menu-trigger')
+    expect(layoutSource).toContain("store.user?.name || '当前用户'")
+    expect(layoutSource).not.toContain('class="user-role"')
+    expect(layoutSource).not.toContain('class="user-menu-arrow"')
     expect(layoutSource).toContain('个人资料')
     expect(layoutSource).toContain('修改密码')
     expect(layoutSource).toContain('退出登录')
