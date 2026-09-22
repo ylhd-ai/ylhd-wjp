@@ -77,6 +77,8 @@ describe('personal tasks frontend contract', () => {
     expect(source).toContain('customer_name')
     expect(source).toContain('task-status')
     expect(source).toContain('formatDueStatus')
+    expect(source).toContain('parseDateTime')
+    expect(source).toContain('距离逾期还有')
     expect(source).toContain('应完成时间')
     expect(source).toContain('orderDetailLocation')
     expect(source).toContain("'/my-tasks'")

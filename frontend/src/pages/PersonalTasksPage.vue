@@ -104,6 +104,7 @@ import { useRouter } from 'vue-router'
 import { NAlert, NButton, NDatePicker, NForm, NFormItem, NInput, NModal, NSelect, NSpin, useDialog, useMessage } from 'naive-ui'
 import { completeManualTask, createManualTask, deleteManualTask, getPersonalTasks, updateManualTask } from '../api/tasks'
 import { orderDetailLocation } from '../utils/order-navigation'
+import { parseDateTime } from '../utils/time'
 
 const router = useRouter()
 const message = useMessage()
@@ -152,25 +153,25 @@ const filteredTasks = computed(() => tasks.value.filter((task) => {
   return tabMatch && typeMatch && priorityMatch && statusMatch && (!search || text.includes(search))
 }).sort((left, right) => {
   if (left.status !== right.status) return left.status === 'completed' ? 1 : -1
-  const leftTime = left.due_at ? new Date(left.due_at).getTime() : Number.MAX_SAFE_INTEGER
-  const rightTime = right.due_at ? new Date(right.due_at).getTime() : Number.MAX_SAFE_INTEGER
+  const leftTime = parseDateTime(left.due_at)?.getTime() ?? Number.MAX_SAFE_INTEGER
+  const rightTime = parseDateTime(right.due_at)?.getTime() ?? Number.MAX_SAFE_INTEGER
   return leftTime - rightTime
 }))
 const empty = computed(() => !loading.value && !errorMessage.value && filteredTasks.value.length === 0)
 
 function dateKey(value) {
-  const date = value instanceof Date ? value : new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
+  const date = parseDateTime(value)
+  if (!date) return ''
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
 }
 function isDueToday(task) { return Boolean(task.due_at) && dateKey(task.due_at) === dateKey(new Date()) }
 function dueInfo(task) {
   if (task.status === 'completed') return { label: '已完成', overdue: false }
   if (!task.due_at) return { label: task.task_type === 'system' ? '待配置截止时间' : '待安排', overdue: false }
-  const due = new Date(task.due_at)
-  if (Number.isNaN(due.getTime())) return { label: '待配置截止时间', overdue: false }
+  const due = parseDateTime(task.due_at)
+  if (!due) return { label: '待配置截止时间', overdue: false }
   const diff = Date.now() - due.getTime()
-  return { label: diff > 0 ? `已逾期${formatDuration(diff)}` : `还有${formatDuration(-diff)}逾期`, overdue: diff > 0 }
+  return { label: diff > 0 ? `已逾期${formatDuration(diff)}` : `距离逾期还有${formatDuration(-diff)}`, overdue: diff > 0 }
 }
 function formatDuration(milliseconds) {
   const totalMinutes = Math.max(1, Math.floor(milliseconds / 60000))
@@ -183,14 +184,14 @@ function formatDuration(milliseconds) {
 }
 function formatDueAt(value, fallback = '待配置') {
   if (!value) return fallback
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return fallback
+  const date = parseDateTime(value)
+  if (!date) return fallback
   return date.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 function formatDueStatus(task) { return dueInfo(task).label }
 function resetForm() { form.value = { title: '', note: '', dueAt: null, priority: 'normal' }; editingTask.value = null }
 function openCreate() { resetForm(); showModal.value = true }
-function openEdit(task) { editingTask.value = task; form.value = { title: task.title || '', note: task.note || '', dueAt: task.due_at ? new Date(task.due_at).getTime() : null, priority: task.priority || 'normal' }; showModal.value = true }
+function openEdit(task) { editingTask.value = task; form.value = { title: task.title || '', note: task.note || '', dueAt: parseDateTime(task.due_at)?.getTime() ?? null, priority: task.priority || 'normal' }; showModal.value = true }
 async function saveTask() {
   try {
     await formRef.value?.validate()
