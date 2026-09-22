@@ -62,7 +62,6 @@ describe('personal tasks frontend contract', () => {
       'task-toolbar',
       'task-tabs',
       'task-card',
-      'task-check',
       'searchQuery',
       'priorityFilter',
       'statusFilter',
@@ -72,6 +71,12 @@ describe('personal tasks frontend contract', () => {
     ]) {
       expect(source).toContain(token)
     }
+    expect(source).not.toContain('task-check')
+    expect(source).toContain('project_no')
+    expect(source).toContain('inquiry_no')
+    expect(source).toContain('customer_name')
+    expect(source).toContain('task-status')
+    expect(source).toContain('formatDueStatus')
   })
 
   it('keeps system-task navigation separate from manual-task mutations', () => {

@@ -32,6 +32,7 @@ class PersonalTaskItem(BaseModel):
     status: Literal["pending", "completed"]
     order_id: int | None = None
     inquiry_no: str | None = None
+    project_no: str | None = None
     customer_name: str | None = None
     stage_name: str | None = None
     can_edit: bool = False

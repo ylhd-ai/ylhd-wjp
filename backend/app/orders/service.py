@@ -1,5 +1,5 @@
 """Order business logic with user-isolation filtering."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,7 @@ from app.auth.models import User, NodeTransition
 from app.workflow.level_models import OrderStageAssignee
 
 from app.workflow.config_service import get_order_stage_rule
-from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow.config_models import StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import get_stage
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
@@ -559,8 +559,11 @@ async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
     if user.role == "developer_admin":
         return []
     result = await db.execute(select(Order).where(Order.status.in_(("pending", "in_progress"))).order_by(Order.updated_at, Order.id))
+    orders = result.scalars().all()
+    sla_result = await db.execute(select(StageSlaRule))
+    sla_by_stage = {rule.stage_code: rule for rule in sla_result.scalars().all()}
     tasks: list[dict] = []
-    for order in result.scalars().all():
+    for order in orders:
         if not await _can_access_order(db, order, user):
             continue
         try:
@@ -572,7 +575,10 @@ async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
         stage = get_stage(order.current_stage_code)
         if stage is None:
             continue
-        tasks.append({"id": f"stage-{order.id}-{stage.code}", "task_type": "stage", "order_id": order.id, "inquiry_no": order.inquiry_no, "customer_name": order.customer_name, "current_node_id": order.current_node_id, "stage_code": stage.code, "stage_name": stage.label, "arrived_at": order.current_stage_entered_at or order.updated_at or order.created_at, "project_no_required": rule.requires_project_no})
+        arrived_at = order.current_stage_entered_at or order.updated_at or order.created_at
+        sla_rule = sla_by_stage.get(stage.code)
+        deadline_at = arrived_at + timedelta(minutes=sla_rule.limit_minutes) if sla_rule and arrived_at else None
+        tasks.append({"id": f"stage-{order.id}-{stage.code}", "task_type": "stage", "order_id": order.id, "inquiry_no": order.inquiry_no, "project_no": order.project_no, "customer_name": order.customer_name, "current_node_id": order.current_node_id, "stage_code": stage.code, "stage_name": stage.label, "arrived_at": arrived_at, "deadline_at": deadline_at, "project_no_required": rule.requires_project_no})
     return tasks
 
 async def list_orders(

@@ -13,7 +13,7 @@ from app.db.session import Base
 from app.orders.models import Order
 from app.personal_tasks import service
 from app.workflow import config_service
-from app.workflow.config_models import WorkflowStageRuleAssignee
+from app.workflow.config_models import StageSlaRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import PROJECT_FORM_SUPPLEMENT
 
 
@@ -48,9 +48,11 @@ class PersonalTasksTest(unittest.IsolatedAsyncioTestCase):
             rule = await config_service.get_stage_rule(db, PROJECT_FORM_SUPPLEMENT)
             rule.assignee_user_ids = {self.owner.id}
             await config_service.update_stage_rule(db, rule)
+            db.add(StageSlaRule(stage_code=PROJECT_FORM_SUPPLEMENT, limit_minutes=60, updated_by=self.admin.id))
             db.add(Order(
                 order_no="TASK-001",
                 inquiry_no="XJ-TASK-001",
+                project_no="PRJ-TASK-001",
                 customer_name="Demo Customer",
                 current_node_id=2,
                 current_stage_code=PROJECT_FORM_SUPPLEMENT,
@@ -83,6 +85,8 @@ class PersonalTasksTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(system["can_delete"])
         self.assertFalse(system["can_complete"])
         self.assertEqual("XJ-TASK-001", system["inquiry_no"])
+        self.assertEqual("PRJ-TASK-001", system["project_no"])
+        self.assertIsNotNone(system["due_at"])
 
     async def test_manual_task_can_be_completed_and_summary_updates(self):
         async with self.sessions() as db:
