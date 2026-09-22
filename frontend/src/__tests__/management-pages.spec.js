@@ -52,6 +52,7 @@ describe('订单管理与流程配置页面结构', () => {
 
     expect(source).toContain('sla-phases')
     expect(source).toContain('n-collapse')
+    expect(source).toContain('const expandedPhases = ref([])')
     expect(source).toContain('phase.rules')
     for (const title of ['询案号', '立项号', '阶段', '节点', '处理人', '触发类型', '逾期时间', '原提醒时间', '提醒状态']) {
       expect(source).toContain(`title: '${title}'`)
