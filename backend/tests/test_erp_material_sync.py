@@ -162,7 +162,7 @@ class ErpMaterialSyncTest(unittest.IsolatedAsyncioTestCase):
             )],
             documents=[
                 _supply("purchase_requisition", "301", "REQ-001", "M-304", requested="200"),
-                _supply("purchase_order", "302", "PO-001", "M-304", received="200"),
+                _supply("purchase_order", "302", "PO-001", "M-304", quantity="200", received="200"),
                 _supply("outsource_order", "304", "SUB-001", "M-510", quantity="300", received="300"),
                 _supply("production_order", "305", "MO-001", "M-772", quantity="500", received="500"),
             ],
@@ -175,6 +175,9 @@ class ErpMaterialSyncTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("advanced", result["status"])
             order, _ = await self._load(db)
             self.assertEqual("material_kitting_confirmed", order.current_stage_code)
+            rows = (await db.execute(select(ErpSupplyDocumentSnapshot))).scalars().all()
+            purchase_order = next(row for row in rows if row.document_kind == "purchase_order")
+            self.assertTrue(purchase_order.eligible_for_auto_transition)
             history = (await db.execute(select(OrderHistory).where(OrderHistory.order_id == self.order_id))).scalars().all()
             self.assertEqual(1, len(history))
 

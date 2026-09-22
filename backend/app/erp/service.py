@@ -270,7 +270,17 @@ async def refresh_material_sync(
     db.add_all(rows)
     await db.flush()
 
-    # Link child purchase orders to their requisition rows when the key matches.
+
+    # A purchase-order row has its own display status.  It must not participate
+    # in the aggregate readiness check because multiple purchase orders may
+    # jointly satisfy one requisition.
+    for row in rows:
+        if row.document_kind == "purchase_order":
+            row.eligible_for_auto_transition = (
+                row.quantity is not None
+                and row.received_quantity is not None
+                and row.received_quantity >= row.quantity
+            )    # Link child purchase orders to their requisition rows when the key matches.
     requisition_rows = {r.material_code: r for r in rows if r.document_kind == "purchase_requisition"}
     for row in rows:
         if row.document_kind == "purchase_order" and row.material_code in requisition_rows:
