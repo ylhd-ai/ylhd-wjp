@@ -90,7 +90,7 @@
         <div>
           <span class="eyebrow">节假日与批量调整</span>
           <h2>维护年度工作日例外</h2>
-          <p>管理员可以手工维护节假日、调休工作日和特殊班次，也可以导入 CSV/XLSX 批量调整。</p>
+          <p>管理员可以手工维护节假日、调休工作日和特殊班次，也可以导入表格文件批量调整。</p>
         </div>
         <div class="holiday-steps">
           <span><b>1</b>导入校验</span>

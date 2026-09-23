@@ -4,7 +4,7 @@
       <div>
         <span class="eyebrow">工作日历</span>
         <h2>{{ view === 'holiday' ? '节假日与批量调整' : '工作日历与部门归属' }}</h2>
-        <p>{{ view === 'holiday' ? '维护节假日、调休工作日和特殊班次，支持手工修改与 Excel/CSV 导入。' : '维护单休、双休、大小周模板，并配置部门默认使用的工作日历。' }}</p>
+        <p>{{ view === 'holiday' ? '维护节假日、调休工作日和特殊班次，支持手工修改与表格文件导入。' : '维护单休、双休、大小周模板，并配置部门默认使用的工作日历。' }}</p>
       </div>
       <n-button size="small" secondary :loading="loading" @click="loadCalendars">刷新日历</n-button>
     </header>
@@ -29,7 +29,7 @@
       <article>
         <span class="summary-label">工作时段</span>
         <strong>{{ periodSummary(selectedCalendar.weekly_periods) }}</strong>
-        <small>午休不计时 · Asia/Shanghai</small>
+        <small>午休不计时 · 中国上海时区</small>
       </article>
       <article>
         <span class="summary-label">绑定部门</span>
@@ -47,7 +47,7 @@
         </div>
         <div v-if="selectedCalendar" class="calendar-detail-grid">
           <div><span>日历类型</span><strong>{{ scheduleLabel(selectedCalendar.schedule_type) }}</strong></div>
-          <div><span>时区</span><strong>{{ selectedCalendar.timezone || 'Asia/Shanghai' }}</strong></div>
+          <div><span>时区</span><strong>{{ timezoneLabel(selectedCalendar.timezone) }}</strong></div>
           <div><span>工作日</span><strong>{{ workdaySummary(selectedCalendar.schedule_type) }}</strong></div>
           <div v-if="selectedCalendar.schedule_type === 'big_small_week'"><span>大小周起始</span><strong>{{ selectedCalendar.anchor_date || '未配置' }} / {{ selectedCalendar.anchor_is_big_week ? '大周' : '小周' }}</strong></div>
         </div>
@@ -68,7 +68,7 @@
         <div class="calendar-toolbar panel-actions">
           <n-button size="small" type="primary" :disabled="!selectedCalendar" @click="openExceptionEditor()">新增日期</n-button>
           <n-button size="small" :disabled="!selectedCalendar" @click="applyBatch">批量设置日期</n-button>
-          <label class="import-button"><input type="file" accept=".csv,.xlsx" @change="importFile" />导入 CSV/XLSX</label>
+          <label class="import-button"><input type="file" accept=".csv,.xlsx" @change="importFile" />导入表格文件</label>
         </div>
       </div>
       <div v-if="!showExceptions" class="empty-state compact">
@@ -159,6 +159,7 @@ function defaultException() { return { exception_date: '', exception_type: 'holi
 function makeWeeklyPeriods() { const lastDay = calendarForm.value.schedule_type === 'double_rest' ? 4 : 5; const values = [{ start: hours.value.morningStart, end: hours.value.morningEnd }, { start: hours.value.afternoonStart, end: hours.value.afternoonEnd }]; return Object.fromEntries(Array.from({ length: lastDay + 1 }, (_, day) => [day, values])) }
 function syncHours(row) { const first = Object.values(row?.weekly_periods || {})[0]?.[0]; const second = Object.values(row?.weekly_periods || {})[0]?.[1]; hours.value = { morningStart: first?.start || '08:00', morningEnd: first?.end || '12:00', afternoonStart: second?.start || '13:00', afternoonEnd: second?.end || '18:00' } }
 function scheduleLabel(value) { return scheduleOptions.find(item => item.value === value)?.label || value }
+function timezoneLabel(value) { return value === 'Asia/Shanghai' ? '中国上海时区' : value || '未配置' }
 function workdaySummary(value) { return value === 'double_rest' ? '周一至周五' : value === 'single_rest' ? '周一至周六' : '按大小周轮换' }
 function periodSummary(periods) { return Object.values(periods || {}).flat().map(item => `${item.start}-${item.end}`).filter((value, index, all) => all.indexOf(value) === index).join('、') || '未配置' }
 function toDate(value) { return value ? new Date(value).toISOString().slice(0, 10) : null }
@@ -208,7 +209,8 @@ async function saveException() {
 async function applyBatch() {
   const raw = window.prompt('请输入日期，多个日期用逗号分隔，例如 2026-10-01,2026-10-02')
   if (!raw) return
-  const type = window.prompt('请输入类型：holiday（节假日）、makeup_workday（调休工作日）或 special_schedule（特殊班次）', 'holiday') || 'holiday'
+  const typeLabel = window.prompt('请输入类型：节假日、调休工作日或特殊班次', '节假日') || '节假日'
+  const type = { 节假日: 'holiday', 调休工作日: 'makeup_workday', 特殊班次: 'special_schedule' }[typeLabel.trim()] || 'holiday'
   try { await batchCalendarExceptions(selectedId.value, { exception_dates: raw.split(/[,，\s]+/).filter(Boolean), exception_type: type, periods: [], description: '批量维护' }); await loadExceptions(); message.success('批量日期已保存') } catch (error) { message.error(errorDetail(error, '批量保存失败')) }
 }
 async function importFile(event) { const file = event.target.files?.[0]; if (!file) return; try { const result = (await importCalendarExceptions(selectedId.value, file)).data; if (result.errors?.length) message.warning(`导入 ${result.imported} 条，${result.errors.length} 条失败`); else message.success(`成功导入 ${result.imported} 条`); showExceptions.value = true; await loadExceptions() } catch (error) { message.error(errorDetail(error, '文件导入失败')) } finally { event.target.value = '' } }
