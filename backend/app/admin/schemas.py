@@ -92,12 +92,16 @@ class StageSlaRuleUpdate(BaseModel):
     first_remind_minutes: int | None = Field(default=None, ge=0, le=525600)
     overdue_repeat_minutes: int | None = Field(default=None, ge=1, le=525600)
     recipient_types: list[str] = Field(default_factory=list)
+    department_id: int | None = None
+    calendar_id: int | None = None
 
 
 class StageSlaRuleOut(StageSlaRuleUpdate):
     stage_code: str
     stage_name: str
     parent_node_id: int
+    department_id: int | None = None
+    calendar_id: int | None = None
     updated_by_name: str = "系统初始化"
     updated_at: datetime | None = None
 

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.admin import schemas
 from app.admin.models import AdminAuditLog
 from app.auth.middleware import require_admin
-from app.auth.models import NodeTransition, User
+from app.auth.models import Department, NodeTransition, User
 from app.db.session import get_db
 from app.orders.models import NotificationOutbox, Order
 from app.workflow import config_service
@@ -86,7 +86,7 @@ async def list_users(db: AsyncSession = Depends(get_db), current_user: User = De
     return [schemas.AdminUserOut(
         id=user.id, wecom_userid=user.wecom_userid, display_name=user.display_name,
         role=user.role, is_active=user.is_active, wecom_status=user.wecom_status,
-        can_create_orders=user.can_create_orders, assigned_stage_codes=assigned_codes.get(user.id, []),
+        can_create_orders=user.can_create_orders, department_id=user.department_id, assigned_stage_codes=assigned_codes.get(user.id, []),
     ) for user in result.scalars().all()]
 
 
@@ -95,6 +95,8 @@ async def update_user(user_id: int, body: schemas.AdminUserUpdate, db: AsyncSess
     user = await db.get(User, user_id)
     if user is None or user.role == "developer_admin":
         raise HTTPException(status_code=404, detail="业务用户不存在")
+    if body.department_id is not None and await db.get(Department, body.department_id) is None:
+        raise HTTPException(status_code=422, detail="部门不存在")
     before = {"role": user.role, "can_create_orders": user.can_create_orders}
     if body.role is not None and body.role != "admin" and user.role == "admin":
         active_admins = await db.scalar(select(func.count(User.id)).where(User.role == "admin", User.is_active.is_(True))) or 0
@@ -106,12 +108,13 @@ async def update_user(user_id: int, body: schemas.AdminUserUpdate, db: AsyncSess
         user.role = "user" if body.role in {"viewer", "approver"} else body.role
     if body.can_create_orders is not None:
         user.can_create_orders = body.can_create_orders
+    user.department_id = body.department_id
     await db.flush()
     await _write_audit(db, current_user, "user_update", f"user:{user.id}", {"before": before, "after": {"role": user.role, "can_create_orders": user.can_create_orders}})
     return schemas.AdminUserOut(
         id=user.id, wecom_userid=user.wecom_userid, display_name=user.display_name,
         role=user.role, is_active=user.is_active, wecom_status=user.wecom_status,
-        can_create_orders=user.can_create_orders, assigned_stage_codes=(await _assigned_stage_codes_by_user(db)).get(user.id, []),
+        can_create_orders=user.can_create_orders, department_id=user.department_id, assigned_stage_codes=(await _assigned_stage_codes_by_user(db)).get(user.id, []),
     )
 
 
@@ -222,7 +225,7 @@ def _parse_recipient_types(value: str | None) -> list[str]:
 
 def _to_sla_rule_out(rule: StageSlaRule, updated_by_name: str = "系统初始化") -> schemas.StageSlaRuleOut:
     stage = _stage_or_404(rule.stage_code)
-    return schemas.StageSlaRuleOut(stage_code=rule.stage_code, stage_name=stage.label, parent_node_id=stage.parent_node_id, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, first_remind_minutes=rule.first_remind_minutes, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types=_parse_recipient_types(rule.recipient_types_json), updated_by_name=updated_by_name, updated_at=rule.updated_at)
+    return schemas.StageSlaRuleOut(stage_code=rule.stage_code, stage_name=stage.label, parent_node_id=stage.parent_node_id, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, first_remind_minutes=rule.first_remind_minutes, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types=_parse_recipient_types(rule.recipient_types_json), department_id=rule.department_id, calendar_id=rule.calendar_id, updated_by_name=updated_by_name, updated_at=rule.updated_at)
 
 
 @router.get("/sla-rules", response_model=list[schemas.StageSlaRuleOut])
@@ -245,6 +248,8 @@ async def update_sla_rule(stage_code: str, body: schemas.StageSlaRuleUpdate, db:
     rule.first_remind_minutes = body.first_remind_minutes
     rule.overdue_repeat_minutes = body.overdue_repeat_minutes
     rule.recipient_types_json = json.dumps(body.recipient_types, ensure_ascii=False)
+    rule.department_id = body.department_id
+    rule.calendar_id = body.calendar_id
     rule.updated_by = admin.id
     await db.flush()
     await db.refresh(rule)

@@ -12,6 +12,7 @@
     <n-alert type="warning" :show-icon="false">
       工作日模式：法定节假日历待接入，当前按自然日计算。
     </n-alert>
+    <WorkCalendarAdmin />
 
     <n-card title="阶段时限配置" :bordered="false" class="config-card">
       <template #header-extra>
@@ -97,6 +98,7 @@ import {
   NRadioGroup, NSpace, NTag, NText, useMessage,
 } from 'naive-ui'
 import { getReminderLogs, getSlaRules, updateSlaRule } from '../api/config'
+import WorkCalendarAdmin from '../components/WorkCalendarAdmin.vue'
 import { formatDateTime } from '../utils/time'
 
 const message = useMessage()

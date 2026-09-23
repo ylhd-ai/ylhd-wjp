@@ -22,6 +22,7 @@
         <n-form-item label="账号状态">
           <n-tag :type="editUser.is_active ? 'success' : 'default'">{{ editUser.is_active ? '启用' : '停用（由开发者管理员维护）' }}</n-tag>
         </n-form-item>
+        <n-form-item label="部门"><n-select v-model:value="editUser.department_id" clearable :options="departmentOptions" /></n-form-item>
       </n-form>
       <template #footer>
         <n-space justify="end">
@@ -34,9 +35,9 @@
 </template>
 
 <script setup>
-import { h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NModal, NSelect, NSpace, NSwitch, NTag, NText, useMessage } from 'naive-ui'
-import { getAdminUsers, updateAdminUser } from '../api/config'
+import { getAdminUsers, getDepartments, updateAdminUser } from '../api/config'
 import { stageLabels } from '../utils/constants'
 
 const message = useMessage()
@@ -50,6 +51,8 @@ const roleOptions = [
   { label: '业务管理员', value: 'admin' },
   { label: '普通用户', value: 'user' },
 ]
+const departments = ref([])
+const departmentOptions = computed(() => departments.value.map(item => ({ label: item.name, value: item.id })))
 const roleLabels = { admin: '业务管理员', user: '普通用户', viewer: '普通用户', approver: '普通用户' }
 const columns = [
   { title: '系统账号', key: 'wecom_userid', minWidth: 160 },
@@ -63,6 +66,7 @@ const columns = [
 
 function detail(error, fallback) { return error.response?.data?.detail || fallback }
 async function fetchUsers() {
+  try { departments.value = (await getDepartments()).data || [] } catch (error) { errorMessage.value = detail(error, '部门列表加载失败') }
   loading.value = true
   errorMessage.value = ''
   try { users.value = (await getAdminUsers()).data || [] }
@@ -73,7 +77,7 @@ function openEdit(user) { editUser.value = { ...user, role: user.role === 'admin
 async function saveUser() {
   saving.value = true
   try {
-    await updateAdminUser(editUser.value.id, { role: editUser.value.role, can_create_orders: editUser.value.can_create_orders })
+    await updateAdminUser(editUser.value.id, { role: editUser.value.role, can_create_orders: editUser.value.can_create_orders, department_id: editUser.value.department_id ?? null })
     message.success('业务权限已保存')
     showEdit.value = false
     await fetchUsers()

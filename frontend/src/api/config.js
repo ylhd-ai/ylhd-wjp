@@ -11,3 +11,16 @@ export const updateStageConfig = (stageCode, body) => api.put(`/admin/config/sta
 export const getSlaRules = () => api.get('/admin/sla-rules')
 export const updateSlaRule = (stageCode, body) => api.put(`/admin/sla-rules/${stageCode}`, body)
 export const getReminderLogs = params => api.get('/admin/reminder-logs', { params })
+
+// Working calendar and holiday maintenance
+export const getWorkCalendars = () => api.get('/admin/work-calendars')
+export const createWorkCalendar = body => api.post('/admin/work-calendars', body)
+export const updateWorkCalendar = (id, body) => api.put(`/admin/work-calendars/${id}`, body)
+export const getCalendarExceptions = id => api.get(`/admin/work-calendars/${id}/exceptions`)
+export const createCalendarException = (id, body) => api.post(`/admin/work-calendars/${id}/exceptions`, body)
+export const getDepartments = () => api.get('/admin/work-calendars/departments')
+export const createDepartment = body => api.post('/admin/work-calendars/departments', body)
+export const updateDepartment = (id, body) => api.put(`/admin/work-calendars/departments/${id}`, body)
+export const updateCalendarException = (calendarId, exceptionId, body) => api.put(`/admin/work-calendars/${calendarId}/exceptions/${exceptionId}`, body)
+export const batchCalendarExceptions = (id, body) => api.post(`/admin/work-calendars/${id}/exceptions/batch`, body)
+export const importCalendarExceptions = (id, file) => { const form = new FormData(); form.append('file', file); return api.post(`/admin/work-calendars/${id}/exceptions/import`, form, { headers: { 'Content-Type': 'multipart/form-data' } }) }

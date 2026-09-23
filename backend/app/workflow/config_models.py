@@ -3,6 +3,7 @@ from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, T
 from sqlalchemy.sql import func
 
 from app.db.session import Base
+from app.workflow.calendar_models import WorkCalendar
 
 
 class WorkflowStageRule(Base):
@@ -45,6 +46,8 @@ class StageSlaRule(Base):
     first_remind_minutes = Column(Integer, nullable=True)
     overdue_repeat_minutes = Column(Integer, nullable=True)
     recipient_types_json = Column(Text, nullable=False, default="[]")
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    calendar_id = Column(Integer, ForeignKey("work_calendars.id"), nullable=True)
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 

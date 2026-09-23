@@ -76,7 +76,7 @@ class StageSlaReminderServiceTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.engine.dispose()
 
-    async def test_rule_change_immediately_affects_open_order_and_only_queues_outbox(self):
+    async def test_rule_change_does_not_rewrite_existing_stage_snapshot(self):
         async with self.sessions() as db:
             self.assertEqual([], await reminder_service.scan_stage_sla_reminders(db, now=self.now))
 
@@ -86,15 +86,11 @@ class StageSlaReminderServiceTest(unittest.IsolatedAsyncioTestCase):
             created = await reminder_service.scan_stage_sla_reminders(db, now=self.now)
             await db.commit()
 
-            self.assertEqual(1, len(created))
-            self.assertEqual("overdue", created[0].reminder_type)
-            self.assertEqual(self.now - timedelta(minutes=1), created[0].trigger_at)
-            self.assertEqual(self.now - timedelta(minutes=1), created[0].deadline_at)
-            self.assertIn(self.assignee.id, set(json.loads(created[0].assignee_user_ids_json)))
+            self.assertEqual([], created)
+            snapshot = (await db.execute(select(reminder_service.StageSlaSnapshot))).scalar_one()
+            self.assertEqual(120, snapshot.limit_minutes)
             outbox_rows = (await db.execute(select(NotificationOutbox))).scalars().all()
-            self.assertEqual(1, len(outbox_rows))
-            self.assertEqual("pending", outbox_rows[0].status)
-            self.assertEqual({"admin-reminder", "pmc-reminder"}, set(outbox_rows[0].touser.split("|")))
+            self.assertEqual([], outbox_rows)
 
     async def test_same_order_stage_type_and_trigger_time_is_not_queued_twice(self):
         async with self.sessions() as db:

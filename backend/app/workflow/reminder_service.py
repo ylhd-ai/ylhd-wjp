@@ -24,6 +24,8 @@ from app.workflow.config_models import (
     WorkflowStageRule,
     WorkflowStageRuleAssignee,
 )
+from app.workflow.calendar_models import StageSlaSnapshot
+from app.workflow.calendar_service import CalendarSnapshot, add_working_minutes, load_calendar_snapshot
 
 logger = logging.getLogger(__name__)
 TERMINAL_ORDER_STATUSES = {"completed", "terminated", "cancelled", "rejected", "paused"}
@@ -39,32 +41,42 @@ def _json_values(value: str | None) -> set[str]:
     return {str(item) for item in payload} if isinstance(payload, list) else set()
 
 
-def _schedule_reminders(
-    entered_at: datetime,
-    rule: StageSlaRule,
-    now: datetime,
-) -> list[tuple[str, datetime]]:
-    """Return deterministic reminder keys due at *now* for one open stage."""
+def _schedule_reminders(entered_at: datetime, rule: StageSlaRule, now: datetime, calendar: CalendarSnapshot | None = None, deadline: datetime | None = None, first_at: datetime | None = None) -> list[tuple[str, datetime]]:
+    """Return due reminder keys using natural or effective working minutes."""
     schedules: list[tuple[str, datetime]] = []
-    first_remind = rule.first_remind_minutes
-    deadline = entered_at + timedelta(minutes=rule.limit_minutes)
-    if first_remind is not None and first_remind < rule.limit_minutes:
-        first_at = entered_at + timedelta(minutes=first_remind)
+    if deadline is None:
+        deadline = add_working_minutes(entered_at, rule.limit_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.limit_minutes)
+    if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
+        if first_at is None:
+            first_at = add_working_minutes(entered_at, rule.first_remind_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.first_remind_minutes)
         if first_at <= now:
             schedules.append(("due", first_at))
-
     if deadline > now:
         return schedules
-
     schedules.append(("overdue", deadline))
     if not rule.overdue_repeat_minutes:
         return schedules
-
-    repeat_at = deadline + timedelta(minutes=rule.overdue_repeat_minutes)
+    repeat_at = add_working_minutes(deadline, rule.overdue_repeat_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else deadline + timedelta(minutes=rule.overdue_repeat_minutes)
     while repeat_at <= now:
         schedules.append(("overdue", repeat_at))
-        repeat_at += timedelta(minutes=rule.overdue_repeat_minutes)
+        repeat_at = add_working_minutes(repeat_at, rule.overdue_repeat_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else repeat_at + timedelta(minutes=rule.overdue_repeat_minutes)
     return schedules
+
+
+async def _get_or_create_snapshot(db: AsyncSession, order: Order, rule: StageSlaRule, entered_at: datetime) -> tuple[StageSlaSnapshot, CalendarSnapshot | None]:
+    existing = await db.scalar(select(StageSlaSnapshot).where(StageSlaSnapshot.order_id == order.id, StageSlaSnapshot.stage_code == order.current_stage_code, StageSlaSnapshot.entered_at == entered_at))
+    if existing is not None:
+        calendar = await load_calendar_snapshot(db, existing.calendar_id) if existing.calendar_mode == "working_day" else None
+        return existing, calendar
+    calendar = await load_calendar_snapshot(db, rule.calendar_id) if rule.calendar_mode == "working_day" else None
+    deadline = add_working_minutes(entered_at, rule.limit_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.limit_minutes)
+    first_at = None
+    if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
+        first_at = add_working_minutes(entered_at, rule.first_remind_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.first_remind_minutes)
+    snapshot = StageSlaSnapshot(order_id=order.id, stage_code=order.current_stage_code, entered_at=entered_at, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, calendar_id=calendar.calendar_id if calendar else None, calendar_version=calendar.version if calendar else None, deadline_at=deadline, first_remind_at=first_at, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types_json=rule.recipient_types_json)
+    db.add(snapshot)
+    await db.flush()
+    return snapshot, calendar
 
 
 async def _recipient_userids(
@@ -130,9 +142,7 @@ async def scan_stage_sla_reminders(
 ) -> list[StageReminderLog]:
     """Queue all currently due SLA reminders for incomplete orders.
 
-    Rules are queried for every scan, so saving an SLA change immediately
-    affects all unfinished orders at that node.  The reminder log's unique key
-    makes the same order, stage, type and scheduled trigger timestamp idempotent.
+    A snapshot is created when an order enters a stage, so later policy edits do not rewrite its deadline.
     """
     current_time = (now or datetime.utcnow()).replace(tzinfo=None)
     sla_rules = (await db.execute(select(StageSlaRule))).scalars().all()
@@ -156,9 +166,10 @@ async def scan_stage_sla_reminders(
         if not recipients:
             continue
         entered_at = order.current_stage_entered_at.replace(tzinfo=None)
-        deadline = entered_at + timedelta(minutes=sla_rule.limit_minutes)
+        snapshot, calendar = await _get_or_create_snapshot(db, order, sla_rule, entered_at)
+        deadline = snapshot.deadline_at
         assignee_user_ids = await _assignee_userids(db, order.current_stage_code)
-        for reminder_type, trigger_at in _schedule_reminders(entered_at, sla_rule, current_time):
+        for reminder_type, trigger_at in _schedule_reminders(entered_at, sla_rule, current_time, calendar, snapshot.deadline_at, snapshot.first_remind_at):
             if await _already_recorded(
                 db, order.id, order.current_stage_code, reminder_type, trigger_at
             ):
