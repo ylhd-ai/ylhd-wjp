@@ -3,8 +3,8 @@
     <header class="calendar-admin-header">
       <div>
         <span class="eyebrow">工作日历</span>
-        <h2>{{ view === 'holiday' ? '节假日与批量调整' : '工作日历与部门归属' }}</h2>
-        <p>{{ view === 'holiday' ? '维护节假日、调休工作日和特殊班次，支持手工修改与表格文件导入。' : '维护单休、双休、大小周模板，并配置部门默认使用的工作日历。' }}</p>
+        <h2>{{ view === 'holiday' ? '节假日与批量调整' : '工作日历模板' }}</h2>
+        <p>{{ view === 'holiday' ? '维护节假日、调休工作日和特殊班次，支持手工修改与表格文件导入。' : '维护单休、双休、大小周模板，供流程节点选择使用。' }}</p>
       </div>
       <n-button size="small" secondary :loading="loading" @click="loadCalendars">刷新日历</n-button>
     </header>
@@ -32,9 +32,9 @@
         <small>午休不计时 · 中国上海时区</small>
       </article>
       <article>
-        <span class="summary-label">绑定部门</span>
-        <strong>{{ departmentCount }} 个</strong>
-        <small>使用该日历的部门</small>
+        <span class="summary-label">节点规则</span>
+        <strong>按节点配置</strong>
+        <small>节点可单独选择工作日历</small>
       </article>
     </section>
     <div v-else class="empty-state">暂无工作日历，请先新建一个日历模板。</div>
@@ -51,14 +51,6 @@
           <div><span>工作日</span><strong>{{ workdaySummary(selectedCalendar.schedule_type) }}</strong></div>
           <div v-if="selectedCalendar.schedule_type === 'big_small_week'"><span>大小周起始</span><strong>{{ selectedCalendar.anchor_date || '未配置' }} / {{ selectedCalendar.anchor_is_big_week ? '大周' : '小周' }}</strong></div>
         </div>
-      </section>
-
-      <section class="calendar-panel">
-        <div class="panel-header">
-          <div><span class="eyebrow">部门归属</span><h3>部门默认日历</h3></div>
-          <n-button size="small" type="primary" @click="openDepartmentEditor()">新增部门</n-button>
-        </div>
-        <n-data-table :columns="departmentColumns" :data="departments" :pagination="false" />
       </section>
     </template>
 
@@ -99,15 +91,6 @@
       </n-form>
       <template #footer><n-space justify="end"><n-button @click="calendarEditorVisible = false">取消</n-button><n-button type="primary" :loading="saving" @click="saveCalendar">保存</n-button></n-space></template>
     </n-modal>
-
-    <n-modal v-model:show="departmentEditorVisible" preset="card" :title="departmentEditing ? '编辑部门' : '新增部门'" style="width: min(520px, calc(100vw - 32px))">
-      <n-form label-placement="top">
-        <n-form-item label="部门名称"><n-input v-model:value="departmentForm.name" placeholder="请输入部门名称" /></n-form-item>
-        <n-form-item label="部门编码"><n-input v-model:value="departmentForm.code" placeholder="请输入部门编码" /></n-form-item>
-        <n-form-item label="默认工作日历"><n-select v-model:value="departmentForm.default_calendar_id" :options="calendarOptions" clearable placeholder="请选择默认工作日历" /></n-form-item>
-      </n-form>
-      <template #footer><n-space justify="end"><n-button @click="departmentEditorVisible = false">取消</n-button><n-button type="primary" :loading="saving" @click="saveDepartment">保存</n-button></n-space></template>
-    </n-modal>
     <n-modal v-model:show="exceptionEditorVisible" preset="card" :title="exceptionEditing ? '编辑例外日期' : '新增例外日期'" style="width: min(520px, calc(100vw - 32px))">
       <n-form label-placement="top">
         <n-form-item label="日期"><n-date-picker v-model:value="exceptionTimestamp" type="date" /></n-form-item>
@@ -122,7 +105,7 @@
 <script setup>
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NDataTable, NDatePicker, NForm, NFormItem, NFormItemGi, NGrid, NInput, NModal, NSpace, NSelect, NSwitch, NText, useMessage } from 'naive-ui'
-import { batchCalendarExceptions, createCalendarException, createDepartment, createWorkCalendar, getCalendarExceptions, getDepartments, getWorkCalendars, importCalendarExceptions, updateCalendarException, updateDepartment, updateWorkCalendar } from '../api/config'
+import { batchCalendarExceptions, createCalendarException, createWorkCalendar, getCalendarExceptions, getWorkCalendars, importCalendarExceptions, updateCalendarException, updateWorkCalendar } from '../api/config'
 
 const props = defineProps({ view: { type: String, default: 'calendar' } })
 const message = useMessage()
@@ -131,33 +114,22 @@ const saving = ref(false)
 const exceptionsLoading = ref(false)
 const calendars = ref([])
 const exceptions = ref([])
-const departments = ref([])
 const selectedId = ref(null)
+const calendarOptions = computed(() => calendars.value.map(item => ({ label: item.is_default ? item.name + '\uFF08\u9ED8\u8BA4\uFF09' : item.name, value: item.id })))
 const showExceptions = ref(false)
 const calendarEditorVisible = ref(false)
 const exceptionEditorVisible = ref(false)
-const departmentEditorVisible = ref(false)
 const calendarEditing = ref(null)
-const departmentEditing = ref(null)
 const exceptionEditing = ref(null)
 const anchorTimestamp = ref(null)
 const exceptionTimestamp = ref(null)
 const calendarForm = ref(defaultCalendar())
 const hours = ref({ morningStart: '08:00', morningEnd: '12:00', afternoonStart: '13:00', afternoonEnd: '18:00' })
 const exceptionForm = ref(defaultException())
-const departmentForm = ref(defaultDepartment())
 
 const scheduleOptions = [{ label: '双休', value: 'double_rest' }, { label: '单休', value: 'single_rest' }, { label: '大小周', value: 'big_small_week' }]
 const exceptionTypeOptions = [{ label: '节假日/休息日', value: 'holiday' }, { label: '调休工作日', value: 'makeup_workday' }, { label: '特殊工作时段', value: 'special_schedule' }]
-const calendarOptions = computed(() => calendars.value.map(item => ({ label: `${item.name}${item.is_default ? '（默认）' : ''}`, value: item.id })))
 const selectedCalendar = computed(() => calendars.value.find(item => item.id === selectedId.value))
-const departmentCount = computed(() => departments.value.filter(item => item.default_calendar_id === selectedId.value).length)
-const departmentColumns = [
-  { title: '部门', key: 'name' },
-  { title: '部门编码', key: 'code' },
-  { title: '默认日历', key: 'default_calendar_id', render: row => calendars.value.find(item => item.id === row.default_calendar_id)?.name || '未指定' },
-  { title: '操作', key: 'actions', width: 90, render: row => h(NButton, { size: 'small', onClick: () => openDepartmentEditor(row) }, { default: () => '编辑' }) },
-]
 const exceptionColumns = [
   { title: '日期', key: 'exception_date' },
   { title: '类型', key: 'exception_type', render: row => exceptionTypeOptions.find(item => item.value === row.exception_type)?.label || row.exception_type },
@@ -169,7 +141,6 @@ const exceptionColumns = [
 function createCalendarCode() { return `calendar_${Date.now()}` }
 function defaultCalendar() { return { code: createCalendarCode(), name: '', schedule_type: 'double_rest', timezone: 'Asia/Shanghai', weekly_periods: {}, is_default: false, is_active: true, anchor_date: null, anchor_is_big_week: null } }
 function defaultException() { return { exception_date: '', exception_type: 'holiday', periods: [], description: '', is_active: true } }
-function defaultDepartment() { return { code: '', name: '', default_calendar_id: selectedId.value, is_active: true } }
 function makeWeeklyPeriods() { const lastDay = calendarForm.value.schedule_type === 'double_rest' ? 4 : 5; const values = [{ start: hours.value.morningStart, end: hours.value.morningEnd }, { start: hours.value.afternoonStart, end: hours.value.afternoonEnd }]; return Object.fromEntries(Array.from({ length: lastDay + 1 }, (_, day) => [day, values])) }
 function syncHours(row) { const first = Object.values(row?.weekly_periods || {})[0]?.[0]; const second = Object.values(row?.weekly_periods || {})[0]?.[1]; hours.value = { morningStart: first?.start || '08:00', morningEnd: first?.end || '12:00', afternoonStart: second?.start || '13:00', afternoonEnd: second?.end || '18:00' } }
 function scheduleLabel(value) { return scheduleOptions.find(item => item.value === value)?.label || value }
@@ -183,7 +154,6 @@ async function loadCalendars() {
   try {
     calendars.value = (await getWorkCalendars()).data || []
     if (!selectedId.value || !calendars.value.some(item => item.id === selectedId.value)) selectedId.value = calendars.value[0]?.id || null
-    departments.value = (await getDepartments()).data || []
     if (showExceptions.value) await loadExceptions()
   } catch (error) {
     message.error(errorDetail(error, '工作日历加载失败'))
@@ -228,29 +198,6 @@ async function applyBatch() {
   try { await batchCalendarExceptions(selectedId.value, { exception_dates: raw.split(/[,，\s]+/).filter(Boolean), exception_type: type, periods: [], description: '批量维护' }); await loadExceptions(); message.success('批量日期已保存') } catch (error) { message.error(errorDetail(error, '批量保存失败')) }
 }
 async function importFile(event) { const file = event.target.files?.[0]; if (!file) return; try { const result = (await importCalendarExceptions(selectedId.value, file)).data; if (result.errors?.length) message.warning(`导入 ${result.imported} 条，${result.errors.length} 条失败`); else message.success(`成功导入 ${result.imported} 条`); showExceptions.value = true; await loadExceptions() } catch (error) { message.error(errorDetail(error, '文件导入失败')) } finally { event.target.value = '' } }
-function openDepartmentEditor(row = null) {
-  departmentEditing.value = row
-  departmentForm.value = row ? { ...row } : defaultDepartment()
-  departmentEditorVisible.value = true
-}
-async function saveDepartment() {
-  saving.value = true
-  try {
-    const response = departmentEditing.value
-      ? await updateDepartment(departmentEditing.value.id, departmentForm.value)
-      : await createDepartment(departmentForm.value)
-    const row = response.data
-    departments.value = departmentEditing.value
-      ? departments.value.map(item => item.id === row.id ? row : item)
-      : [...departments.value, row]
-    departmentEditorVisible.value = false
-    message.success('部门已保存')
-  } catch (error) {
-    message.error(errorDetail(error, '部门保存失败'))
-  } finally {
-    saving.value = false
-  }
-}
 watch(() => props.view, () => { showExceptions.value = false })
 onMounted(loadCalendars)
 </script>

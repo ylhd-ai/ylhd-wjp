@@ -72,6 +72,7 @@
                 <span><b>首次提醒</b>{{ minuteLabel(rule.first_remind_minutes, '未设置') }}</span>
                 <span><b>逾期重复</b>{{ minuteLabel(rule.overdue_repeat_minutes, '不重复') }}</span>
                 <span><b>提醒对象</b>{{ recipientLabel(rule.recipient_types) }}</span>
+                <span><b>工作日历</b>{{ calendarLabel(rule.calendar_id) }}</span>
               </div>
               <n-button size="small" secondary @click="openEditor(rule)">编辑规则</n-button>
             </div>
@@ -132,6 +133,9 @@
               <n-space><n-radio value="natural">自然日</n-radio><n-radio value="working_day">工作日</n-radio></n-space>
             </n-radio-group>
           </n-form-item-gi>
+          <n-form-item-gi span="1 s:2" label="适用工作日历">
+            <n-select v-model:value="editingRule.calendar_id" :options="calendarOptions" clearable placeholder="跟随系统默认日历" />
+          </n-form-item-gi>
           <n-form-item-gi span="1 s:2" label="首次提醒（分钟，可留空）">
             <n-input-number v-model:value="editingRule.first_remind_minutes" :min="0" :max="525599" clearable style="width: 100%" />
           </n-form-item-gi>
@@ -159,7 +163,7 @@ import {
   NEmpty, NForm, NFormItem, NFormItemGi, NGrid, NInput, NInputNumber, NModal, NRadio,
   NRadioGroup, NSpace, NTag, NText, useMessage,
 } from 'naive-ui'
-import { getReminderLogs, getSlaRules, updateSlaRule } from '../api/config'
+import { getReminderLogs, getSlaRules, getWorkCalendars, updateSlaRule } from '../api/config'
 import WorkCalendarAdmin from '../components/WorkCalendarAdmin.vue'
 import { formatDateTime } from '../utils/time'
 
@@ -171,6 +175,7 @@ const errorMessage = ref('')
 const keyword = ref('')
 const rules = ref([])
 const reminderLogs = ref([])
+const calendars = ref([])
 const expandedPhases = ref([])
 const activeTab = ref('node')
 const showEditor = ref(false)
@@ -178,10 +183,11 @@ const editingRule = ref(null)
 const logPage = ref(1)
 const logTotal = ref(0)
 const pageSize = 10
+const calendarOptions = computed(() => calendars.value.map(item => ({ label: item.is_default ? `${item.name}（系统默认）` : item.name, value: item.id })))
 
 const tabs = [
   { key: 'node', label: '节点时限', hint: '阶段规则' },
-  { key: 'calendar', label: '工作日历', hint: '班制与部门' },
+  { key: 'calendar', label: '工作日历', hint: '班制模板' },
   { key: 'holiday', label: '节假日与批量调整', hint: '例外日期' },
   { key: 'logs', label: '异常提醒日志', hint: '逾期结果' },
 ]
@@ -236,6 +242,9 @@ function stageName(rule) {
 function formatTime(value) {
   return formatDateTime(value)
 }
+function calendarLabel(calendarId) {
+  return calendars.value.find(item => item.id === calendarId)?.name || '系统默认日历'
+}
 function minuteLabel(minutes, emptyLabel = '未设置') {
   return minutes == null ? emptyLabel : minutes + ' 分钟'
 }
@@ -259,7 +268,12 @@ function normalizeRule(rule) {
     recipient_types: [...(rule.recipient_types || [])],
     first_remind_minutes: rule.first_remind_minutes ?? null,
     overdue_repeat_minutes: rule.overdue_repeat_minutes ?? null,
+    calendar_id: rule.calendar_id ?? null,
   }
+}
+async function loadCalendars() {
+  const response = await getWorkCalendars()
+  calendars.value = response.data || []
 }
 async function loadRules() {
   const response = await getSlaRules()
@@ -281,7 +295,7 @@ async function loadPage() {
   loading.value = true
   errorMessage.value = ''
   try {
-    await Promise.all([loadRules(), loadLogs()])
+    await Promise.all([loadRules(), loadCalendars(), loadLogs()])
   } catch (error) {
     errorMessage.value = errorDetail(error, '时限规则加载失败。')
   } finally {
@@ -301,6 +315,7 @@ async function saveRule() {
       first_remind_minutes: editingRule.value.first_remind_minutes,
       overdue_repeat_minutes: editingRule.value.overdue_repeat_minutes,
       recipient_types: editingRule.value.recipient_types,
+      calendar_id: editingRule.value.calendar_mode === 'working_day' ? editingRule.value.calendar_id : null,
     })
     const updated = normalizeRule(response.data)
     rules.value = rules.value.map(rule => rule.stage_code === updated.stage_code ? updated : rule)

@@ -8,7 +8,7 @@ const componentPath = path.resolve(
   '../components/WorkCalendarAdmin.vue',
 )
 
-describe('work calendar and department forms', () => {
+describe('work calendar maintenance', () => {
   it('shows the calendar identifier as read-only system metadata', () => {
     const source = fs.readFileSync(componentPath, 'utf8')
 
@@ -16,13 +16,14 @@ describe('work calendar and department forms', () => {
     expect(source).toContain(':disabled="true"')
   })
 
-  it('uses an in-page department form instead of browser prompts', () => {
+  it('does not expose department maintenance when node calendars are used', () => {
     const source = fs.readFileSync(componentPath, 'utf8')
 
-    expect(source).toContain('departmentEditorVisible')
-    expect(source).toContain('\u9ed8\u8ba4\u5de5\u4f5c\u65e5\u5386')
-    expect(source).toContain('openDepartmentEditor')
-    expect(source).not.toContain('createDepartmentByPrompt')
-    expect(source).not.toContain("window.prompt('\u8bf7\u8f93\u5165\u90e8\u95e8\u7f16\u7801')")
+    expect(source).toContain('\u4f8b\u5916\u65e5\u671f')
+    expect(source).toContain('\u8282\u5047\u65e5')
+    expect(source).not.toContain('getDepartments')
+    expect(source).not.toContain('createDepartment')
+    expect(source).not.toContain('departmentEditorVisible')
+    expect(source).not.toContain('\u90e8\u95e8\u5f52\u5c5e')
   })
 })
