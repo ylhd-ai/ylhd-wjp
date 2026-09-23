@@ -124,7 +124,7 @@ describe('frontend regression fixes', () => {
     expect(apiSource).toContain("getSlaRules")
     expect(apiSource).toContain("updateSlaRule")
     expect(apiSource).toContain("getReminderLogs")
-    expect(pageSource).toContain('法定节假日历待接入，当前按自然日计算')
+    expect(pageSource).toContain('当前按工作日历计算时限，默认工作时间为 08:00-12:00、13:00-18:00，午休时间不计入时限。')
     expect(pageSource).toContain('getReminderLogs')
     expect(pageSource).toContain('reminder_type === \'overdue\'')
     expect(pageSource).toContain('deadline_at')
