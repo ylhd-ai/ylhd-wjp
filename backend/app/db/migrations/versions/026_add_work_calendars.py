@@ -154,7 +154,7 @@ def upgrade() -> None:
 
     existing_codes = {row[0] for row in bind.execute(sa.text("SELECT code FROM work_calendars"))}
     templates = [
-        ("double_rest", "双休工作日历", "weekly", _default_periods([0, 1, 2, 3, 4]), True),
+        ("double_rest", "双休工作日历", "double_rest", _default_periods([0, 1, 2, 3, 4]), True),
         ("single_rest", "单休工作日历", "single_rest", _default_periods([0, 1, 2, 3, 4, 5]), False),
         ("big_small_week", "大小周工作日历", "big_small_week", _default_periods([0, 1, 2, 3, 4, 5]), False),
     ]

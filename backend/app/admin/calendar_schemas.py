@@ -24,6 +24,8 @@ class WorkCalendarCreate(BaseModel):
     @field_validator("schedule_type")
     @classmethod
     def validate_schedule_type(cls, value: str) -> str:
+        if value == "weekly":
+            return "double_rest"
         if value not in {"double_rest", "single_rest", "big_small_week"}:
             raise ValueError("schedule_type 无效")
         return value
