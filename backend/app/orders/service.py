@@ -13,6 +13,7 @@ from app.workflow.level_models import OrderStageAssignee
 from app.workflow.config_service import get_order_stage_rule
 from app.workflow.config_models import StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import get_stage
+from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
 from app.dashboard import models as _dashboard_models  # noqa: F401 - registers history mirroring
@@ -642,6 +643,12 @@ async def list_orders(
         stmt = stmt.where(and_(Order.status == "completed", week_cond(Order.updated_at)))
     elif filter_type == "month_completed":
         stmt = stmt.where(and_(Order.status == "completed", month_cond(Order.updated_at)))
+    elif filter_type == "month_new":
+        stmt = stmt.where(month_new_condition())
+    elif filter_type == "delivery_risk":
+        stmt = stmt.where(delivery_risk_condition())
+    elif filter_type == "stage_overdue":
+        stmt = stmt.where(stage_overdue_condition())
     stmt = _apply_user_filter(stmt, user)
     if my_nodes_only:
         stmt = stmt.where(Order.created_by != user.id)

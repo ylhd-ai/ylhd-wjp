@@ -37,7 +37,8 @@ describe('continuous-flow order detail', () => {
     expect(userManagementSource).not.toContain('审批人')
     expect(dashboardSource).not.toContain("\${item.inquiry_no || '订单'} \${item.event_label || '状态更新'}")
     expect(constantsSource).not.toContain('pending_approval')
-    expect(dashboardSource).toContain('pending_tasks')
+    expect(dashboardSource).not.toContain('pending_tasks')
+    expect(dashboardSource).toContain('stage_overdue')
     expect(constantsSource).toContain('pending_tasks')
   })
   it('uses the approved dark shell for the production application', () => {

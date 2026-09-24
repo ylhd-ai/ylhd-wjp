@@ -95,7 +95,7 @@ async def list_orders(
     stage: str | None = Query(default=None),
     handler: int | None = Query(default=None, ge=1),
     filter_type: str | None = Query(default=None,
-        description="dashboard card filter: today_new/in_progress/pending_tasks/paused/abnormal/today_completed/week_completed/month_completed"),
+        description="dashboard card filter: today_new/in_progress/pending_tasks/paused/abnormal/today_completed/week_completed/month_completed/month_new/delivery_risk/stage_overdue"),
     my_nodes_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),

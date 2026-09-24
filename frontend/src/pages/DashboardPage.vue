@@ -84,11 +84,12 @@ const router = useRouter()
 const loading = ref(false)
 const errorMessage = ref('')
 const summary = ref({
+  total_orders: 0,
   in_progress: 0,
-  pending_tasks: 0,
-  paused_orders: 0,
-  erp_sync_abnormal: 0,
-  today_completed: 0,
+  month_new: 0,
+  month_completed: 0,
+  delivery_risk: 0,
+  stage_overdue: 0,
 })
 const nodeData = ref([])
 const recentActivity = ref([])
@@ -103,12 +104,12 @@ const phaseDefinitions = [
 ]
 
 const summaryCards = computed(() => [
-  { key: 'in_progress', label: '进行中订单', value: summary.value.in_progress || 0, helper: '当前运行中', tone: 'green', filterKey: 'in_progress' },
-  { key: 'pending_tasks', label: '当前待处理', value: summary.value.pending_tasks || 0, helper: '等待节点处理', tone: 'blue', filterKey: 'pending_tasks' },
-  { key: 'pmc', label: 'PMC 阶段', value: countForNode(3), helper: '按阶段汇总', tone: 'purple', filterKey: 'node:3' },
-  { key: 'paused_orders', label: '已暂停订单', value: summary.value.paused_orders || 0, helper: '等待恢复处理', tone: 'orange', filterKey: 'paused' },
-  { key: 'erp_sync_abnormal', label: 'ERP 同步异常', value: summary.value.erp_sync_abnormal || 0, helper: '来自已接入 ERP 的实际同步结果', tone: 'red', filterKey: 'abnormal' },
-  { key: 'today_completed', label: '今日已结案', value: summary.value.today_completed || 0, helper: '结案完成后自动归档', tone: 'green', filterKey: 'today_completed' },
+  { key: 'total_orders', label: '订单总量', value: summary.value.total_orders || 0, helper: '当前全部订单', tone: 'blue', filterKey: '' },
+  { key: 'in_progress', label: '在制订单', value: summary.value.in_progress || 0, helper: '尚未结案的订单', tone: 'green', filterKey: 'in_progress' },
+  { key: 'month_new', label: '本月新增', value: summary.value.month_new || 0, helper: '本月新建订单', tone: 'blue', filterKey: 'month_new' },
+  { key: 'month_completed', label: '本月结案', value: summary.value.month_completed || 0, helper: '本月完成归档', tone: 'green', filterKey: 'month_completed' },
+  { key: 'delivery_risk', label: '交期风险', value: summary.value.delivery_risk || 0, helper: '已逾期或 7 日内到期', tone: 'orange', filterKey: 'delivery_risk' },
+  { key: 'stage_overdue', label: '节点超时', value: summary.value.stage_overdue || 0, helper: '超过当前节点时限', tone: 'red', filterKey: 'stage_overdue' },
 ])
 
 const phaseRows = computed(() => {
@@ -166,6 +167,10 @@ function goOrders(query = {}) {
 }
 
 function handleCardClick(filterKey) {
+  if (!filterKey) {
+    goOrders()
+    return
+  }
   if (filterKey.startsWith('node:')) {
     goOrders({ node: filterKey.slice(5) })
     return

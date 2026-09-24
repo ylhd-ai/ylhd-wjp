@@ -58,4 +58,7 @@ export const filterTypeMap = {
   abnormal:        { label: '异常订单' },
   week_completed:  { label: '本周完成' },
   month_completed: { label: '本月完成' },
+  month_new: { label: '本月新增' },
+  delivery_risk: { label: '交期风险' },
+  stage_overdue: { label: '节点超时' },
 }

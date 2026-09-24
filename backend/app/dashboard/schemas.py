@@ -10,6 +10,9 @@ class SummaryResponse(BaseModel):
     abnormal: int
     week_completed: int
     month_completed: int
+    month_new: int = 0
+    delivery_risk: int = 0
+    stage_overdue: int = 0
     pending_tasks: int = 0
     paused_orders: int = 0
     today_completed: int = 0

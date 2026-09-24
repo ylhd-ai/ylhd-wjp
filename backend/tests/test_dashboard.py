@@ -17,6 +17,7 @@ from app.dashboard.models import DashboardActivity
 from app.dashboard.retention import cleanup_recent_activity
 from app.db.session import Base
 from app.orders.models import Order, OrderHistory
+from app.workflow.calendar_models import StageSlaSnapshot
 
 
 class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
@@ -90,6 +91,31 @@ class DashboardOverviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(12, activity_page["total"])
             self.assertEqual(2, len(activity_page["items"]))
 
+    async def test_summary_counts_month_new_delivery_risk_and_current_stage_overdue(self):
+        async with self.sessions() as db:
+            user = User(wecom_userid="summary-metric-user", display_name="Summary Metric User", password_hash="", role="viewer")
+            db.add(user)
+            await db.flush()
+            now = datetime.utcnow()
+            current_entered_at = now - timedelta(hours=2)
+            near_due = Order(order_no="METRIC-NEAR", customer_name="Near", status="in_progress", created_by=user.id, delivery_date=now + timedelta(days=1), current_stage_code="bom_supplement", current_stage_entered_at=current_entered_at)
+            overdue_delivery = Order(order_no="METRIC-OVERDUE", customer_name="Overdue", status="in_progress", created_by=user.id, delivery_date=now - timedelta(days=1), current_stage_code="bom_supplement", current_stage_entered_at=now)
+            later_delivery = Order(order_no="METRIC-LATER", customer_name="Later", status="in_progress", created_by=user.id, delivery_date=now + timedelta(days=9))
+            no_delivery = Order(order_no="METRIC-NO-DATE", customer_name="No Date", status="in_progress", created_by=user.id)
+            completed_near_due = Order(order_no="METRIC-COMPLETED", customer_name="Completed", status="completed", created_by=user.id, delivery_date=now + timedelta(days=1), updated_at=now)
+            db.add_all([near_due, overdue_delivery, later_delivery, no_delivery, completed_near_due])
+            await db.flush()
+            db.add_all([
+                StageSlaSnapshot(order_id=near_due.id, stage_code="bom_supplement", entered_at=current_entered_at, limit_minutes=60, calendar_mode="natural", deadline_at=now - timedelta(hours=1), recipient_types_json="[]"),
+                StageSlaSnapshot(order_id=near_due.id, stage_code="bom_supplement", entered_at=now - timedelta(days=1), limit_minutes=60, calendar_mode="natural", deadline_at=now - timedelta(hours=3), recipient_types_json="[]"),
+            ])
+            await db.commit()
+
+            summary = await queries.get_summary(db)
+
+            self.assertEqual(5, summary["month_new"])
+            self.assertEqual(2, summary["delivery_risk"])
+            self.assertEqual(1, summary["stage_overdue"])
     async def test_recent_activity_is_retained_for_seven_days_and_cleanup_is_isolated(self):
         async with self.sessions() as db:
             user = User(wecom_userid="retention-user", display_name="Retention User", password_hash="", role="viewer")

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, case, exists, or_
 from app.orders.models import Order
+from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
 from app.dashboard.models import DashboardActivity
 from app.dashboard.retention import activity_cutoff
 from app.auth.models import User
@@ -53,12 +54,19 @@ async def get_summary(db: AsyncSession, user: User | None = None) -> dict:
     today_completed = await db.scalar(_scope_orders(select(func.count(Order.id)).where(Order.status == "completed", func.date(Order.updated_at) == func.current_date()), user))
     total_orders = await db.scalar(_scope_orders(select(func.count(Order.id)), user))
     month_amount = await db.scalar(_scope_orders(select(func.coalesce(func.sum(Order.amount), 0)).where(Order.status == "completed", month_cond(Order.updated_at)), user))
+    now = datetime.utcnow()
+    month_new = await db.scalar(_scope_orders(select(func.count(Order.id)).where(month_new_condition()), user))
+    delivery_risk = await db.scalar(_scope_orders(select(func.count(Order.id)).where(delivery_risk_condition(now)), user))
+    stage_overdue = await db.scalar(_scope_orders(select(func.count(Order.id)).where(stage_overdue_condition(now)), user))
 
     return {
         "today_new": today_new or 0,
         "abnormal": abnormal or 0,
         "week_completed": week_completed or 0,
         "in_progress": in_progress or 0,
+        "month_new": month_new or 0,
+        "delivery_risk": delivery_risk or 0,
+        "stage_overdue": stage_overdue or 0,
         "month_completed": month_completed or 0,
         "pending_tasks": pending_tasks or 0,
         "paused_orders": paused_orders or 0,
