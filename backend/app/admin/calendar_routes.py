@@ -136,6 +136,7 @@ async def create_calendar(body: WorkCalendarCreate, db: AsyncSession = Depends(g
     )
     db.add(row)
     await db.flush()
+    await db.refresh(row)
     return _calendar_out(row)
 
 
@@ -158,6 +159,7 @@ async def update_calendar(calendar_id: int, body: WorkCalendarUpdate, db: AsyncS
     row.version += 1
     row.updated_by = admin.id
     await db.flush()
+    await db.refresh(row)
     return _calendar_out(row)
 
 

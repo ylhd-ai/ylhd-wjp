@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.admin import calendar_routes, calendar_schemas
 from app.auth.models import User
 from app.db.session import Base
+from app.orders.models import Order  # noqa: F401 - register the orders table for metadata setup
 from app.workflow.calendar_models import WorkCalendar, WorkCalendarException
 
 
@@ -47,5 +48,14 @@ class WorkCalendarAdminApiTest(unittest.IsolatedAsyncioTestCase):
                 await calendar_routes.create_calendar(body, db=db, admin=admin)
 
 
+    async def test_update_returns_persisted_calendar_without_lazy_loading(self):
+        async with self.sessions() as db:
+            admin = await db.get(User, self.admin_id)
+            created = await calendar_routes.create_calendar(calendar_schemas.WorkCalendarCreate(code="editable_calendar", name="editable calendar"), db=db, admin=admin)
+            stored = await db.get(WorkCalendar, created.id)
+            db.expire(stored, ["updated_at"])
+            updated = await calendar_routes.update_calendar(created.id, calendar_schemas.WorkCalendarUpdate(code="editable_calendar", name="updated calendar"), db=db, admin=admin)
+            self.assertEqual("updated calendar", updated.name)
+            self.assertIsNotNone(updated.updated_at)
 if __name__ == "__main__":
     unittest.main()
