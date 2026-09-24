@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db, async_session
-from app.auth.middleware import require_business_user, require_business_sse_user
+from app.auth.middleware import BUSINESS_ROLES, require_business_user, require_business_sse_user
 from app.auth.models import User
 from app.dashboard import queries, schemas
 
@@ -42,7 +42,7 @@ async def get_risk_orders(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    if current_user.role != "admin":
+    if current_user.role not in BUSINESS_ROLES:
         return schemas.RiskOrderPage(items=[], total=0, page=page, page_size=page_size)
     data = await queries.get_risk_orders_page(db, page=page, page_size=page_size)
     return schemas.RiskOrderPage(**data)
@@ -55,7 +55,7 @@ async def get_recent_activity(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    if current_user.role != "admin":
+    if current_user.role not in BUSINESS_ROLES:
         return schemas.RecentActivityPage(items=[], total=0, page=page, page_size=page_size)
     data = await queries.get_recent_activity_page(db, page=page, page_size=page_size)
     return schemas.RecentActivityPage(**data)
@@ -95,7 +95,7 @@ async def get_node_distribution(
     current_user: User = Depends(require_business_user),
 ):
     """Get order count per workflow node."""
-    if current_user.role != "admin":
+    if current_user.role not in BUSINESS_ROLES:
         return []
     data = await queries.get_node_distribution(db)
     return [schemas.NodeDistribution(**d) for d in data]
@@ -107,7 +107,7 @@ async def get_avg_time(
     current_user: User = Depends(require_business_user),
 ):
     """Get average time spent at each node."""
-    if current_user.role != "admin":
+    if current_user.role not in BUSINESS_ROLES:
         return []
     data = await queries.get_avg_node_time(db)
     return [schemas.AvgNodeTime(**d) for d in data]

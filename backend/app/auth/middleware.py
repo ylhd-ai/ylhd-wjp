@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.auth.models import User
 
 security = HTTPBearer()
+BUSINESS_ROLES = frozenset({"admin", "user", "viewer", "approver"})
 
 
 async def _get_user_from_token(token: str, db: AsyncSession) -> User:
@@ -74,7 +75,7 @@ async def require_business_user(current_user: User = Depends(get_current_user)) 
     """Allow business users and business administrators, never technical administrators."""
     if current_user.role == "developer_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="开发者管理员不能访问业务数据")
-    if current_user.role not in {"admin", "user", "viewer", "approver"}:
+    if current_user.role not in BUSINESS_ROLES:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号未配置业务身份")
     return current_user
 

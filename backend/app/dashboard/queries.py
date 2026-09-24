@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta
 """SQL aggregation queries for the Dashboard."""
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, case, exists, or_
+from sqlalchemy import select, func, text, case, exists, or_, false
 from app.orders.models import Order
 from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
 from app.dashboard.models import DashboardActivity
 from app.dashboard.retention import activity_cutoff
 from app.auth.models import User
+from app.auth.middleware import BUSINESS_ROLES
 from app.workflow.graph import NODES
 from app.config import get_settings
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
@@ -16,8 +17,10 @@ from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssig
 
 def _scope_orders(statement, user: User | None):
     """Apply the same order scope used by business users in the order service."""
-    if user is None or user.role == "admin":
+    if user is None or user.role in BUSINESS_ROLES:
         return statement
+    if user.role not in BUSINESS_ROLES:
+        return statement.where(false())
     assigned_stage = exists(
         select(1)
         .select_from(WorkflowStageRuleAssignee)
@@ -270,7 +273,7 @@ async def get_overview(db: AsyncSession, user: User | None = None) -> dict:
     """Return the complete dashboard payload without leaking user-scoped data."""
     summary = await get_summary(db, user=user)
     status_distribution = await get_status_distribution(db, user=user)
-    if user is not None and user.role != "admin":
+    if user is not None and user.role not in BUSINESS_ROLES:
         return {
             "summary": summary,
             "status_distribution": status_distribution,
