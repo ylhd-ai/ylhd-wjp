@@ -56,6 +56,7 @@
         :data="orders"
         :pagination="pagination"
         :loading="loading"
+        :row-class-name="orderRowClassName"
         @page-change="(p) => updateListContext({ page: p })"
         @page-size-change="(s) => updateListContext({ pageSize: s, page: 1 })"
       />
@@ -91,6 +92,7 @@ const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: tr
 const nodeOpts = [1, 2, 3, 4, 5, 6].map((id) => ({ label: phaseLabels[id] || nodeLabels[id], value: id }))
 const stageOpts = Object.entries(stageLabels).map(([value, label]) => ({ label, value }))
 const lifecycleOpts = Object.entries(filterTypeMap).map(([value, item]) => ({ label: item.label, value }))
+const orderRowClassName = row => row.status === 'completed' ? 'completed-order-row' : ''
 
 const activeFilter = computed(() => {
   if (!filterType.value) return null
@@ -307,6 +309,8 @@ onMounted(async () => {
 .order-list-card :deep(.n-data-table-td) { height: 84px; padding: 12px; color: #223047; font-size: 13px; border-bottom-color: #e7edf4; vertical-align: middle; }
 .order-list-card :deep(.n-data-table-th:not(:first-child)), .order-list-card :deep(.n-data-table-td:not(:first-child)) { border-left: 1px solid #f0f3f7; }
 .order-list-card :deep(.n-data-table-tr:hover .n-data-table-td) { background: #f7fbff; }
+.order-list-card :deep(.n-data-table-tr.completed-order-row .n-data-table-td) { background: #effaf3; }
+.order-list-card :deep(.n-data-table-tr.completed-order-row:hover .n-data-table-td) { background: #e3f6ea; }
 .order-list-card :deep(.n-data-table-pagination) { margin-top: 18px; }
 .order-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .order-line.inquiry { color: #223047; font-size: 13px; }
