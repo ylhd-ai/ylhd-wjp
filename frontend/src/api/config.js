@@ -18,6 +18,7 @@ export const createWorkCalendar = body => api.post('/admin/work-calendars', body
 export const updateWorkCalendar = (id, body) => api.put(`/admin/work-calendars/${id}`, body)
 export const getCalendarExceptions = id => api.get(`/admin/work-calendars/${id}/exceptions`)
 export const createCalendarException = (id, body) => api.post(`/admin/work-calendars/${id}/exceptions`, body)
+export const deleteCalendarException = (calendarId, exceptionId) => api.delete(`/admin/work-calendars/${calendarId}/exceptions/${exceptionId}`)
 export const getDepartments = () => api.get('/admin/work-calendars/departments')
 export const createDepartment = body => api.post('/admin/work-calendars/departments', body)
 export const updateDepartment = (id, body) => api.put(`/admin/work-calendars/departments/${id}`, body)

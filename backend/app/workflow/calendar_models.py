@@ -31,6 +31,8 @@ class WorkCalendarException(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     calendar_id = Column(Integer, ForeignKey("work_calendars.id", ondelete="CASCADE"), nullable=False, index=True)
     exception_date = Column(Date, nullable=False)
+    range_start_date = Column(Date, nullable=True)
+    range_end_date = Column(Date, nullable=True)
     exception_type = Column(String(32), nullable=False)
     periods_json = Column(Text, nullable=False, default="[]")
     source = Column(String(16), nullable=False, default="manual")

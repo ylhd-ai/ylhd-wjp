@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import uuid
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.admin.calendar_schemas import (
     CalendarBatchApply,
     CalendarExceptionCreate,
+    CalendarExceptionRangeUpdate,
     CalendarExceptionOut,
     CalendarImportResult,
     WorkCalendarCreate,
@@ -51,9 +52,11 @@ def _exception_out(row: WorkCalendarException) -> CalendarExceptionOut:
         periods.append({"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")})
     return CalendarExceptionOut(
         id=row.id, calendar_id=row.calendar_id, exception_date=row.exception_date,
+        range_start_date=row.range_start_date or row.exception_date,
+        range_end_date=row.range_end_date or row.exception_date,
         exception_type=row.exception_type, periods=periods, description=row.description,
         is_active=row.is_active, source=row.source, import_batch_id=row.import_batch_id,
-        updated_by=row.updated_by, updated_at=row.updated_at,
+        updated_by=row.updated_by, created_at=row.created_at, updated_at=row.updated_at,
     )
 
 
@@ -61,6 +64,30 @@ def _decode_exception_periods(value: str):
     import json
     payload = json.loads(value or "[]")
     return tuple((time.fromisoformat(item[0]), time.fromisoformat(item[1])) for item in payload)
+
+
+def _date_range(start_date: date, end_date: date) -> list[date]:
+    if end_date < start_date:
+        raise HTTPException(status_code=400, detail="结束日期不能早于开始日期")
+    return [start_date + timedelta(days=offset) for offset in range((end_date - start_date).days + 1)]
+
+def _exception_group_key(row: WorkCalendarException):
+    return (
+        row.range_start_date or row.exception_date,
+        row.range_end_date or row.exception_date,
+        row.exception_type,
+        row.periods_json,
+        row.source,
+        row.description,
+        row.is_active,
+    )
+
+
+def _group_exception_rows(rows: list[WorkCalendarException]) -> list[WorkCalendarException]:
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(_exception_group_key(row), row)
+    return sorted(grouped.values(), key=lambda row: (row.range_start_date or row.exception_date, row.id))
 
 
 def _periods_from_body(periods):
@@ -168,7 +195,7 @@ async def list_exceptions(calendar_id: int, db: AsyncSession = Depends(get_db), 
     del admin
     _ensure_calendar_exists(await db.get(WorkCalendar, calendar_id))
     rows = (await db.execute(select(WorkCalendarException).where(WorkCalendarException.calendar_id == calendar_id).order_by(WorkCalendarException.exception_date))).scalars().all()
-    return [_exception_out(row) for row in rows]
+    return [_exception_out(row) for row in _group_exception_rows(rows)]
 
 
 @router.post("/{calendar_id}/exceptions", response_model=CalendarExceptionOut)
@@ -178,24 +205,78 @@ async def create_exception(calendar_id: int, body: CalendarExceptionCreate, db: 
     validate_periods({0: periods})
     row = await db.scalar(select(WorkCalendarException).where(WorkCalendarException.calendar_id == calendar_id, WorkCalendarException.exception_date == body.exception_date))
     if row is None:
-        row = WorkCalendarException(calendar_id=calendar_id, exception_date=body.exception_date)
+        row = WorkCalendarException(calendar_id=calendar_id, exception_date=body.exception_date, range_start_date=body.exception_date, range_end_date=body.exception_date)
         db.add(row)
+    else:
+        row.range_start_date = row.range_start_date or body.exception_date
+        row.range_end_date = row.range_end_date or body.exception_date
     row.exception_type, row.periods_json, row.source, row.description, row.is_active, row.updated_by = body.exception_type, _encode_exception_periods(periods), "manual", body.description, body.is_active, admin.id
     await db.flush()
+    await db.refresh(row)
     return _exception_out(row)
 
 
 @router.put("/{calendar_id}/exceptions/{exception_id}", response_model=CalendarExceptionOut)
-async def update_exception(calendar_id: int, exception_id: int, body: CalendarExceptionCreate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_business_admin)):
+async def update_exception(calendar_id: int, exception_id: int, body: CalendarExceptionRangeUpdate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_business_admin)):
     row = await db.get(WorkCalendarException, exception_id)
     if row is None or row.calendar_id != calendar_id:
         raise HTTPException(status_code=404, detail="例外日期不存在")
     periods = tuple((time.fromisoformat(item.start), time.fromisoformat(item.end)) for item in body.periods)
     validate_periods({0: periods})
-    row.exception_date, row.exception_type, row.periods_json = body.exception_date, body.exception_type, _encode_exception_periods(periods)
-    row.description, row.is_active, row.source, row.updated_by = body.description, body.is_active, "manual", admin.id
+    exception_dates = _date_range(body.start_date, body.end_date)
+    current_start = row.range_start_date or row.exception_date
+    current_end = row.range_end_date or row.exception_date
+    if row.range_start_date and row.range_end_date:
+        group_rows = (await db.execute(select(WorkCalendarException).where(
+            WorkCalendarException.calendar_id == calendar_id,
+            WorkCalendarException.range_start_date == current_start,
+            WorkCalendarException.range_end_date == current_end,
+        ))).scalars().all()
+    else:
+        group_rows = [row]
+    overlapping_rows = (await db.execute(select(WorkCalendarException).where(
+        WorkCalendarException.calendar_id == calendar_id,
+        WorkCalendarException.exception_date.in_(exception_dates),
+    ))).scalars().all()
+    rows_to_remove = {candidate.id: candidate for candidate in [*group_rows, *overlapping_rows]}
+    for candidate in rows_to_remove.values():
+        if candidate.id != row.id:
+            await db.delete(candidate)
     await db.flush()
+    row.exception_date = exception_dates[0]
+    row.range_start_date, row.range_end_date = body.start_date, body.end_date
+    row.exception_type, row.periods_json = body.exception_type, _encode_exception_periods(periods)
+    row.description, row.is_active, row.source, row.updated_by = body.description, body.is_active, "manual", admin.id
+    for exception_date in exception_dates[1:]:
+        db.add(WorkCalendarException(
+            calendar_id=calendar_id,
+            exception_date=exception_date,
+            range_start_date=body.start_date,
+            range_end_date=body.end_date,
+            exception_type=body.exception_type,
+            periods_json=_encode_exception_periods(periods),
+            source="manual",
+            description=body.description,
+            is_active=body.is_active,
+            updated_by=admin.id,
+        ))
+    await db.flush()
+    await db.refresh(row)
     return _exception_out(row)
+
+
+@router.delete("/{calendar_id}/exceptions/{exception_id}", status_code=204)
+async def delete_exception(calendar_id: int, exception_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(require_business_admin)):
+    row = await db.get(WorkCalendarException, exception_id)
+    if row is None or row.calendar_id != calendar_id:
+        raise HTTPException(status_code=404, detail="例外日期不存在")
+
+    group_key = _exception_group_key(row)
+    rows = (await db.execute(select(WorkCalendarException).where(WorkCalendarException.calendar_id == calendar_id))).scalars().all()
+    for candidate in rows:
+        if _exception_group_key(candidate) == group_key:
+            await db.delete(candidate)
+    await db.flush()
 
 
 @router.post("/{calendar_id}/exceptions/batch", response_model=list[CalendarExceptionOut])
@@ -203,15 +284,20 @@ async def batch_exceptions(calendar_id: int, body: CalendarBatchApply, db: Async
     _ensure_calendar_exists(await db.get(WorkCalendar, calendar_id))
     periods = tuple((time.fromisoformat(item.start), time.fromisoformat(item.end)) for item in body.periods)
     validate_periods({0: periods})
+    exception_dates = sorted(set(body.exception_dates))
+    range_start_date, range_end_date = exception_dates[0], exception_dates[-1]
     result = []
-    for exception_date in sorted(set(body.exception_dates)):
+    for exception_date in exception_dates:
         row = await db.scalar(select(WorkCalendarException).where(WorkCalendarException.calendar_id == calendar_id, WorkCalendarException.exception_date == exception_date))
         if row is None:
             row = WorkCalendarException(calendar_id=calendar_id, exception_date=exception_date)
             db.add(row)
+        row.range_start_date, row.range_end_date = range_start_date, range_end_date
         row.exception_type, row.periods_json, row.source, row.description, row.is_active, row.updated_by = body.exception_type, _encode_exception_periods(periods), "manual", body.description, True, admin.id
         result.append(row)
     await db.flush()
+    for row in result:
+        await db.refresh(row)
     return [_exception_out(row) for row in result]
 
 
@@ -261,6 +347,7 @@ async def import_exceptions(calendar_id: int, file: UploadFile = File(...), db: 
             row = existing or WorkCalendarException(calendar_id=calendar_id, exception_date=exception_date)
             if existing is None:
                 db.add(row)
+            row.range_start_date = row.range_end_date = exception_date
             row.exception_type, row.periods_json, row.source = exception_type, _encode_exception_periods(period_values), "import"
             row.import_batch_id, row.description, row.updated_by, row.is_active = batch.id, str(raw.get("说明") or raw.get("description") or ""), admin.id, True
             imported += 1

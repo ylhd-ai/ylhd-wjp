@@ -72,13 +72,32 @@ class CalendarExceptionCreate(BaseModel):
 class CalendarExceptionOut(CalendarExceptionCreate):
     id: int
     calendar_id: int
+    range_start_date: date | None
+    range_end_date: date | None
     source: str
     import_batch_id: int | None
     updated_by: int | None
+    created_at: datetime
     updated_at: datetime | None
 
     class Config:
         from_attributes = True
+
+
+class CalendarExceptionRangeUpdate(BaseModel):
+    start_date: date
+    end_date: date
+    exception_type: str = "holiday"
+    periods: list[WorkPeriod] = Field(default_factory=list)
+    description: str = Field(default="", max_length=255)
+    is_active: bool = True
+
+    @field_validator("exception_type")
+    @classmethod
+    def validate_exception_type(cls, value: str) -> str:
+        if value not in {"holiday", "makeup_workday", "special_schedule"}:
+            raise ValueError("exception_type 无效")
+        return value
 
 
 class CalendarBatchApply(BaseModel):
