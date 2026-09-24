@@ -49,8 +49,9 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
         if stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
             if not _status_sync_due(binding, order, now, status_interval):
                 continue
-            result = await erp_service.refresh_status_sync(
+            result = await erp_service.refresh_current_erp_stage(
                 db, order.id, gateway=gateway, trigger="periodic",
+                material_interval_minutes=runtime.material_sync_interval_minutes,
             )
             if result["status"] == "failed":
                 logger.warning(
@@ -58,20 +59,17 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
                     order.id,
                     result.get("error"),
                 )
-            if order.current_stage_code == stage:
-                binding.last_status_sync_at = now
-            processed += 1
+            if result["status"] != "syncing":
+                processed += 1
         elif stage == SUPPLY_ORDERS_RELEASED:
             if not _material_sync_due(binding, order, now):
                 continue
-            if binding.sync_lock_until is not None and binding.sync_lock_until > now:
-                continue
-            binding.sync_lock_until = now + timedelta(minutes=5)
-            await erp_service.refresh_material_sync(
+            result = await erp_service.refresh_current_erp_stage(
                 db, order.id, gateway=gateway, trigger="periodic",
                 material_interval_minutes=runtime.material_sync_interval_minutes,
             )
-            processed += 1
+            if result["status"] != "syncing":
+                processed += 1
         await db.commit()
     return processed
 

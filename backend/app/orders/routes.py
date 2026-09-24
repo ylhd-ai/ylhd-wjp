@@ -1,6 +1,6 @@
 """Order management API routes with role-based access control."""
 from datetime import datetime
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, desc
 from fastapi.responses import FileResponse
@@ -13,8 +13,24 @@ from app.orders.models import InquiryFile, InquiryFileVersion, Order
 from app.orders import files as inquiry_files
 from app.orders import onlyoffice
 from app.workflow import config_service
+from app.erp import service as erp_service
+from app.developer.service import get_or_create_erp_runtime_config
 
 router = APIRouter(prefix="/api/orders", tags=["订单管理"])
+
+
+async def sync_entered_erp_stage(db: AsyncSession, order: Order, *, gateway: object) -> dict:
+    """Fetch ERP data immediately after a normal flow enters an ERP stage."""
+    if not erp_service.is_erp_auto_sync_stage(order.current_stage_code):
+        return {"status": "skipped"}
+    runtime = await get_or_create_erp_runtime_config(db)
+    return await erp_service.refresh_current_erp_stage(
+        db,
+        order.id,
+        gateway=gateway,
+        trigger="entry",
+        material_interval_minutes=runtime.material_sync_interval_minutes,
+    )
 
 
 async def _get_order_detail_access(
@@ -406,6 +422,7 @@ async def delete_inquiry_file(
 @router.post("/{order_id}/complete-stage", response_model=schemas.OrderResponse)
 async def complete_inquiry_stage(
     order_id: int,
+    request: Request,
     body: schemas.StageAdvanceRequest | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
@@ -419,6 +436,11 @@ async def complete_inquiry_stage(
             target_stage_code=body.target_stage_code if body else None,
             transition_key=body.transition_key if body else None,
         )
+        if erp_service.is_erp_auto_sync_stage(updated.current_stage_code):
+            gateway = getattr(request.app.state, "erp_gateway", None)
+            if gateway is None:
+                raise HTTPException(status_code=503, detail="ERP 连接尚未初始化")
+            await sync_entered_erp_stage(db, updated, gateway=gateway)
         await db.refresh(updated)
         return updated
     except PermissionError as exc:

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import json
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erp.contracts import SalesOrderCandidate
@@ -20,6 +20,93 @@ from app.workflow.inquiry_stages import (
 
 
 ERP_AUDITED_STATUS_CODES = {"C"}
+ERP_AUTO_SYNC_STAGES = frozenset({
+    ERP_ORDER_REVIEWED,
+    PMC_CALCULATION_COMPLETE,
+    SUPPLY_ORDERS_RELEASED,
+})
+ERP_SYNC_LOCK_MINUTES = 5
+ERP_SYNC_MAX_CONSECUTIVE_STAGES = 3
+
+
+def is_erp_auto_sync_stage(stage_code: str | None) -> bool:
+    return stage_code in ERP_AUTO_SYNC_STAGES
+
+
+async def _acquire_sync_lock(db: AsyncSession, order_id: int) -> bool:
+    now = datetime.now(UTC).replace(tzinfo=None)
+    result = await db.execute(
+        update(ErpOrderBinding)
+        .where(ErpOrderBinding.order_id == order_id)
+        .where(or_(
+            ErpOrderBinding.sync_lock_until.is_(None),
+            ErpOrderBinding.sync_lock_until <= now,
+        ))
+        .values(sync_lock_until=now + timedelta(minutes=ERP_SYNC_LOCK_MINUTES))
+    )
+    await db.flush()
+    return result.rowcount == 1
+
+
+async def _release_sync_lock(db: AsyncSession, order_id: int) -> None:
+    await db.execute(
+        update(ErpOrderBinding)
+        .where(ErpOrderBinding.order_id == order_id)
+        .values(sync_lock_until=None)
+    )
+    await db.flush()
+
+
+async def refresh_current_erp_stage(
+    db: AsyncSession,
+    order_id: int,
+    *,
+    gateway: object,
+    trigger: str,
+    material_interval_minutes: int = 15,
+) -> dict:
+    """Synchronize the current ERP stage once, including immediate ERP successors.
+
+    The binding lease is shared by entry hooks, manual retries, and the
+    scheduler.  A caller that loses the lease must not make another ERP call.
+    """
+    if not await _acquire_sync_lock(db, order_id):
+        return {"status": "syncing"}
+
+    try:
+        last_result = {"status": "skipped"}
+        for _ in range(ERP_SYNC_MAX_CONSECUTIVE_STAGES):
+            order = await db.get(Order, order_id)
+            if order is None:
+                raise LookupError("订单不存在")
+            stage_code = order.current_stage_code
+            if stage_code not in ERP_AUTO_SYNC_STAGES:
+                return last_result
+
+            if stage_code == SUPPLY_ORDERS_RELEASED:
+                last_result = await refresh_material_sync(
+                    db,
+                    order_id,
+                    gateway=gateway,
+                    trigger=trigger,
+                    material_interval_minutes=material_interval_minutes,
+                )
+            else:
+                last_result = await refresh_status_sync(
+                    db, order_id, gateway=gateway, trigger=trigger,
+                )
+                binding = (await db.execute(
+                    select(ErpOrderBinding).where(ErpOrderBinding.order_id == order_id)
+                )).scalar_one()
+                if order.current_stage_code == stage_code:
+                    binding.last_status_sync_at = datetime.now(UTC).replace(tzinfo=None)
+                    await db.flush()
+
+            if last_result["status"] != "advanced":
+                return last_result
+        return last_result
+    finally:
+        await _release_sync_lock(db, order_id)
 
 
 async def bind_sales_order(

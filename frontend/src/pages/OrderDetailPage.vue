@@ -108,7 +108,6 @@
         <div v-if="isErpTrackingStage" class="erp-sync-monitor" :class="`is-${erpSyncStatus.kind}`" role="status" aria-live="polite">
           <span class="erp-sync-indicator" aria-hidden="true"><span v-if="erpSyncStatus.kind === 'syncing'" class="erpSpinner"></span><span v-else class="erp-sync-dot"></span></span>
           <div class="erp-sync-copy"><strong>{{ erpSyncStatus.label }}</strong><span>{{ erpSyncStatus.detail }}</span><small v-if="erpLastSyncAt">{{ erpLastSyncLabel }}: {{ formatTime(erpLastSyncAt) }}</small></div>
-          <span v-if="erpSyncStatus.kind !== 'syncing'" class="erp-sync-countdown">{{ erpNextCheckLabel }} {{ erpPollCountdown }}s</span>
         </div>
         <n-table v-if="showErpMaterialDetails && visibleSupplyDocuments.length" size="small" :bordered="false">
           <thead><tr><th>类别</th><th>单据号</th><th>创建人</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>状态</th></tr></thead>
@@ -141,7 +140,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NInputNumber, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useDialog, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
@@ -177,19 +176,15 @@ const showErpMaterialDetails = computed(() => {
   return currentIndex >= supplyOrdersIndex && currentIndex < materialKittingIndex
 })
 const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
-const ERP_POLL_INTERVAL_SECONDS = 10
-const erpPollCountdown = ref(ERP_POLL_INTERVAL_SECONDS)
 const erpSyncState = ref('waiting')
-let erpSyncInFlight = false
 const erpLastSyncAt = computed(() => erpDetail.value?.last_material_sync_at || erpDetail.value?.last_status_sync_at || null)
 const erpLastSyncLabel = 'ERP 最近同步'
-const erpNextCheckLabel = '下次检查'
 const erpSyncStatus = computed(() => {
   if (erpDetail.value?.last_error) return { kind: 'error', label: 'ERP 同步异常', detail: erpDetail.value.last_error }
-  if (erpSyncState.value === 'syncing') return { kind: 'syncing', label: '正在检查 ERP 状态', detail: '正在获取最新订单与物料状态。' }
-  if (erpSyncState.value === 'success') return { kind: 'success', label: '本轮状态检查完成', detail: '页面已拿到最新后台同步结果。' }
-  if (erpSyncState.value === 'request-error') return { kind: 'error', label: '页面更新失败', detail: '保留当前数据，下一轮自动重试。' }
-  return { kind: 'waiting', label: '后台自动同步已开启', detail: '页面会按倒计时自动检查最新状态。' }
+  if (erpSyncState.value === 'syncing') return { kind: 'syncing', label: '正在同步 ERP 数据', detail: '正在获取最新订单与物料状态。' }
+  if (erpSyncState.value === 'success') return { kind: 'success', label: 'ERP 同步完成', detail: '页面已刷新本次同步结果。' }
+  if (erpSyncState.value === 'request-error') return { kind: 'error', label: 'ERP 同步状态读取失败', detail: '无法读取最新同步结果，请稍后刷新页面。' }
+  return { kind: 'waiting', label: 'ERP 数据待同步', detail: '订单进入该节点后会自动获取 ERP 数据。' }
 })
 const visibleSupplyDocuments = computed(() => (erpDetail.value?.supply_documents || []).filter(doc => doc.document_kind !== 'purchase_requisition'))
 const fileEntries = computed(() => buildDirectoryEntries(files.value, currentFilePath.value))
@@ -202,7 +197,6 @@ const erpTrackingStages = new Set(['erp_order_reviewed', 'pmc_calculation_comple
 const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.current_stage_code))
 const showErpPanel = computed(() => Boolean(erpDetail.value?.bound) && (isErpTrackingStage.value || showErpMaterialDetails.value))
 const editorSaveBlocked = computed(() => editorSaveState.value !== 'ready')
-let erpPollTimer = null
 const completionTargets = computed(() => order.value?.completion_target_stage_codes || [])
 const rejectTargets = computed(() => order.value?.reject_target_stage_codes || [])
 const toStageOption = code => ({ label: labels[code] || code, value: code })
@@ -324,7 +318,8 @@ async function load() {
       const path = String(file.relative_path || file.original_name || '').replaceAll('\\', '/')
       return path === currentFilePath.value || path.startsWith(`${currentFilePath.value}/`)
     })) currentFilePath.value = ''
-    loadErpDetail()
+    await loadErpDetail()
+    if (isErpTrackingStage.value) erpSyncState.value = erpDetail.value?.last_error ? 'request-error' : 'success'
   } catch (e) {
     message.error(e.response?.data?.detail || '加载失败')
   } finally {
@@ -332,48 +327,11 @@ async function load() {
   }
 }
 async function loadErpDetail() { try { erpDetail.value = (await getErpDetail(props.id)).data } catch { erpDetail.value = { bound: false } } }
-async function refreshLiveState() {
-  if (!isErpTrackingStage.value || erpSyncInFlight) return
-  erpSyncInFlight = true
-  erpSyncState.value = 'syncing'
-  try {
-    const [o, h, d] = await Promise.all([getOrder(props.id), getOrderHistory(props.id), getErpDetail(props.id)])
-    order.value = o.data
-    history.value = h.data
-    erpDetail.value = d.data
-    erpSyncState.value = 'success'
-  } catch {
-    erpSyncState.value = 'request-error'
-  } finally {
-    erpSyncInFlight = false
-    erpPollCountdown.value = ERP_POLL_INTERVAL_SECONDS
-  }
-}
-
-function startErpPolling() {
-  stopErpPolling()
-  erpPollCountdown.value = ERP_POLL_INTERVAL_SECONDS
-  erpPollTimer = window.setInterval(() => {
-    if (!isErpTrackingStage.value) return
-    if (erpPollCountdown.value <= 1) {
-      erpPollCountdown.value = ERP_POLL_INTERVAL_SECONDS
-      void refreshLiveState()
-      return
-    }
-    erpPollCountdown.value -= 1
-  }, 1000)
-}
-
-function stopErpPolling() {
-  if (erpPollTimer !== null) {
-    window.clearInterval(erpPollTimer)
-    erpPollTimer = null
-  }
-}
 async function loadErpCandidates() { erpLoading.value = true; erpError.value = ''; try { erpCandidates.value = (await getErpCandidates(props.id)).data; erpSearched.value = true } catch (e) { erpError.value = e.response?.data?.detail || '查询金蝶订单失败' } finally { erpLoading.value = false } }
 async function bindCandidate(candidate) { erpError.value = ''; try { const r = await bindErpSalesOrder(props.id, { sales_order_fid: candidate.fid, sales_order_entry_id: candidate.entry_id }); message.success(r.data.detail || '已绑定'); await load() } catch (e) { erpError.value = e.response?.data?.detail || '绑定失败' } }
 async function refreshErp() {
   erpLoading.value = true
+  erpSyncState.value = 'syncing'
   try {
     const r = await refreshErpSync(props.id)
     if (r.data.status === 'failed') {
@@ -384,6 +342,7 @@ async function refreshErp() {
     message.success(r.data.detail || (r.data.status === 'advanced' ? '已自动流转' : '金蝶条件尚未满足，继续等待'))
     await load()
   } catch (e) {
+    erpSyncState.value = 'request-error'
     message.error(e.response?.data?.detail || '刷新失败')
   } finally {
     erpLoading.value = false
@@ -457,10 +416,8 @@ async function downloadAllFiles() {
 }
 function editExcel(file) { editingFile.value=file; editorSaveState.value='ready'; editorSaveError.value=''; showEditor.value=true }
 onMounted(() => {
-  load()
-  startErpPolling()
+  void load()
 })
-onBeforeUnmount(stopErpPolling)
 </script>
 
 <style scoped>

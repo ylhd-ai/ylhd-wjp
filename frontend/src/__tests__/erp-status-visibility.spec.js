@@ -19,4 +19,11 @@ describe('ERP 状态展示范围', () => {
     expect(pageSource).toContain("r.data.status === 'failed'")
     expect(pageSource).toContain("message.error(r.data.detail || 'ERP 同步失败，请稍后重试')")
   })
+
+  it('shows ERP synchronization state without a visible polling countdown', () => {
+    expect(pageSource).toContain('正在同步 ERP 数据')
+    expect(pageSource).not.toContain('erpPollCountdown')
+    expect(pageSource).not.toContain('下次检查')
+    expect(pageSource).not.toContain('window.setInterval')
+  })
 })

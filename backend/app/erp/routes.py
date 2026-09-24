@@ -1,7 +1,7 @@
 """ERP binding and synchronization API routes (order-scoped)."""
 
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
@@ -116,7 +116,20 @@ async def bind_erp_sales_order(
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return schemas.ErpRefreshResult(status="bound", detail="已绑定并流转至 ERP 订单已审核待同步")
+    runtime = await get_or_create_erp_runtime_config(db)
+    result = await erp_service.refresh_current_erp_stage(
+        db,
+        order_id,
+        gateway=gateway,
+        trigger="entry",
+        material_interval_minutes=runtime.material_sync_interval_minutes,
+    )
+    return schemas.ErpRefreshResult(
+        status=result["status"],
+        detail=result.get("error") or (
+            "ERP 数据正在同步" if result["status"] == "syncing" else None
+        ),
+    )
 
 
 @router.get("/{order_id}/erp/detail", response_model=schemas.ErpDetailOut)
@@ -195,22 +208,19 @@ async def refresh_erp_sync(
     order = await _get_order_detail_access(db, order_id, current_user)
     if not (current_user.role == "admin" or await order_service.can_handle_current_inquiry_stage(db, order, current_user)):
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
-    binding = await _binding_or_404(db, order_id)
-    if order.current_stage_code == SUPPLY_ORDERS_RELEASED:
-        runtime = await get_or_create_erp_runtime_config(db)
-        result = await erp_service.refresh_material_sync(
-            db, order_id, gateway=gateway, trigger="manual",
-            material_interval_minutes=runtime.material_sync_interval_minutes,
-        )
-        return schemas.ErpRefreshResult(status=result["status"], detail=result.get("error"))
-    result = await erp_service.refresh_status_sync(
-        db, order_id, gateway=gateway, trigger="manual",
+    await _binding_or_404(db, order_id)
+    runtime = await get_or_create_erp_runtime_config(db)
+    result = await erp_service.refresh_current_erp_stage(
+        db,
+        order_id,
+        gateway=gateway,
+        trigger="manual",
+        material_interval_minutes=runtime.material_sync_interval_minutes,
     )
-    binding.last_status_sync_at = datetime.now(UTC).replace(tzinfo=None)
-    await db.flush()
     return schemas.ErpRefreshResult(
         status=result["status"],
         detail=result.get("error") or (
+            "ERP 数据正在同步" if result["status"] == "syncing" else
             None if result["status"] == "advanced" else "金蝶状态尚未满足自动流转条件"
         ),
     )
