@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+.pytest_cache/
 *.py[cod]
 *.egg-info/
 dist/
@@ -7,6 +8,19 @@ dist/
 .venv/
 venv/
 env/
+
+# Local tests and verification artifacts
+/backend/tests/
+/frontend/src/__tests__/
+/tests/
+test_*.py
+*.test.*
+*.spec.*
+/docker-compose.test.yml
+.coverage
+coverage.xml
+htmlcov/
+coverage/
 
 # Node
 node_modules/
@@ -34,6 +48,19 @@ Thumbs.db
 
 # WorkBuddy
 .workbuddy/
+
+# Local planning and preview artifacts
+/.superpowers/brainstorm/
+/docs/superpowers/plans/
+/docs/superpowers/specs/
+
+# Local runtime state
+*.log
+*.err
+.last-*
+server-stopped
+*.tmp
+*.temp
 
 # Git internals
 .git-rewrite/
