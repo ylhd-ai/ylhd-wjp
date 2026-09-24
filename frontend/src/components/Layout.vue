@@ -1,5 +1,5 @@
 <template>
-  <n-config-provider>
+  <n-config-provider :locale="zhCN" :date-locale="dateZhCN">
     <n-message-provider>
       <n-dialog-provider>
         <n-layout has-sider class="app-layout">
@@ -91,22 +91,21 @@ export function buildMenuOptions(store) {
       ],
     })
   }
-  if (role !== 'admin') items.push({ label: '流转历史', key: '/transition-history' })
   return items
 }
 </script>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   NConfigProvider, NLayout, NLayoutSider, NLayoutHeader, NLayoutContent,
   NMenu, NButton, NSpace, NDropdown, NModal, NCard, NForm, NFormItem, NInput,
-  NMessageProvider, NDialogProvider, useMessage,
+  NMessageProvider, NDialogProvider, dateZhCN, zhCN, useMessage,
 } from 'naive-ui'
 import { useUserStore } from '../stores/user'
 import { useAuth } from '../hooks/useAuth'
-import { changePassword } from '../api/auth'
+import { changePassword, getSessionStatus, touchSession } from '../api/auth'
 
 const router = useRouter()
 const route = useRoute()
@@ -116,6 +115,11 @@ const message = useMessage()
 const showProfile = ref(false)
 const showPassword = ref(false)
 const passwordSaving = ref(false)
+let sessionTimer = null
+let sessionReplacementHandled = false
+let logoutStarted = false
+let lastActivityTouchAt = 0
+let activityTouchInFlight = false
 const passwordForm = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 
 const activeKey = computed(() => route.path)
@@ -146,7 +150,54 @@ function handleUserMenu(key) {
   if (key === 'password') openPassword()
   if (key === 'logout') handleLogout()
 }
-function handleLogout() { doLogout(); router.push('/login') }
+async function handleLogout() { logoutStarted = true; await doLogout(); router.push('/login') }
+function handleSessionReplaced() {
+  if (sessionReplacementHandled) return
+  sessionReplacementHandled = true
+  doLogout({ notifyServer: false })
+  message.warning('账号已在其他地方登录，当前页面将退出')
+  router.push('/login')
+}
+async function checkSession() {
+  if (!store.isLoggedIn || sessionReplacementHandled) return
+  try {
+    await getSessionStatus()
+  } catch (error) {
+    if (error.response?.data?.detail?.code === 'SESSION_REPLACED') handleSessionReplaced()
+  }
+}
+async function handleActivity() {
+  if (!store.isLoggedIn || sessionReplacementHandled || logoutStarted || activityTouchInFlight) return
+  const now = Date.now()
+  if (now - lastActivityTouchAt < 30000) return
+  lastActivityTouchAt = now
+  activityTouchInFlight = true
+  try {
+    const response = await touchSession()
+    if (response.data?.token && !logoutStarted) store.setAuth(response.data.token)
+  } catch {
+    // The response interceptor handles an expired or replaced session.
+  } finally {
+    activityTouchInFlight = false
+  }
+}
+onMounted(() => {
+  window.addEventListener('session-replaced', handleSessionReplaced)
+  window.addEventListener('pointerdown', handleActivity)
+  window.addEventListener('keydown', handleActivity)
+  window.addEventListener('scroll', handleActivity, true)
+  window.addEventListener('touchstart', handleActivity)
+  sessionTimer = window.setInterval(checkSession, 10000)
+  checkSession()
+})
+onUnmounted(() => {
+  if (sessionTimer) window.clearInterval(sessionTimer)
+  window.removeEventListener('session-replaced', handleSessionReplaced)
+  window.removeEventListener('pointerdown', handleActivity)
+  window.removeEventListener('keydown', handleActivity)
+  window.removeEventListener('scroll', handleActivity, true)
+  window.removeEventListener('touchstart', handleActivity)
+})
 async function savePassword() {
   if (!passwordForm.currentPassword) {
     message.error('请输入旧密码')

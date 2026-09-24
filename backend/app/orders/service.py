@@ -54,7 +54,7 @@ def _ensure_order_is_active(order: Order) -> None:
 
 def can_edit_basic_info(order: Order, user: User) -> bool:
     """Return whether the user may edit the order summary fields."""
-    return user.role == "admin" or order.created_by == user.id
+    return user.role == "admin"
 
 
 async def update_order_basic_info(
@@ -66,8 +66,8 @@ async def update_order_basic_info(
     quantity: Optional[float] = None,
 ) -> Order:
     """Update customer, customer level, and quantity without changing workflow state."""
-    if not can_edit_basic_info(order, user):
-        raise PermissionError("仅发起人或管理员可以修改订单基本信息")
+    if not await can_operate_order(db, order, user):
+        raise PermissionError("仅当前节点处理人或管理员可以修改订单基本信息")
 
     customer_name = (customer_name or "").strip()
     customer_level = (customer_level or "").strip() or None
@@ -89,9 +89,8 @@ async def change_order_lifecycle(
     """Pause, resume, terminate, or restore an order with an auditable action."""
     action = (action or "").strip()
     is_admin = user.role == "admin"
-    is_initiator = order.created_by == user.id
-    if not (is_admin or is_initiator):
-        raise PermissionError("仅发起人或管理员可以操作订单生命周期")
+    if not await can_operate_order(db, order, user):
+        raise PermissionError("仅当前节点处理人或管理员可以操作订单生命周期")
     if action == "pause":
         if order.status not in ("pending", "in_progress"):
             raise ValueError("仅进行中的订单可以暂停")
@@ -472,22 +471,32 @@ async def _can_access_order(db: AsyncSession, order: Order, user: User) -> bool:
     return rule.enabled and user.id in rule.assignee_user_ids
 
 
+async def _can_view_order(db: AsyncSession, order: Order, user: User) -> bool:
+    """Return whether a business user may inspect an order and its history."""
+    del db, order
+    return user.role in {"admin", "user", "viewer", "approver"}
+
+
+async def can_operate_order(db: AsyncSession, order: Order, user: User) -> bool:
+    """Return whether the user is an active current-stage operator."""
+    if user.role == "admin":
+        return True
+    if user.role == "developer_admin":
+        return False
+    try:
+        rule = await _get_current_runtime_rule(db, order)
+    except ValueError:
+        return False
+    return rule.enabled and user.id in rule.assignee_user_ids
+
+
 def _apply_user_filter(stmt, user: User):
-    """Limit non-admin users to their own orders or currently assigned stages."""
+    """Allow business users to browse all orders; mutations remain restricted elsewhere."""
     if user.role == "developer_admin":
         return stmt.where(false())
-    if user.role == "admin":
-        return stmt
-    stage_assignment = exists(
-        select(1)
-        .select_from(WorkflowStageRuleAssignee)
-        .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
-        .where(
-            WorkflowStageRuleAssignee.user_id == user.id,
-            WorkflowStageRule.stage_code == Order.current_stage_code,
-        )
-    )
-    return stmt.where(or_(Order.created_by == user.id, stage_assignment))
+    if user.role not in {"admin", "user", "viewer", "approver"}:
+        return stmt.where(false())
+    return stmt
 
 async def create_order(db: AsyncSession, data: dict, user: User) -> Order:
     """Create a legacy order at the first workflow stage."""

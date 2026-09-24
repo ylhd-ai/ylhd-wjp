@@ -18,7 +18,7 @@
     <section class="editor-grid">
       <n-card title="固定节点目录" class="catalog-card" :bordered="false">
         <n-spin :show="loading">
-          <n-collapse v-model:expanded-names="expandedPhases" accordion>
+          <n-collapse v-model:expanded-names="expandedPhases">
             <n-collapse-item v-for="phase in phases" :key="phase.id" :name="phase.id">
               <template #header>
                 <span class="phase-title">{{ phase.label }}</span>

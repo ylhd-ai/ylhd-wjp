@@ -15,6 +15,7 @@ from app.workflow import config_service
 from app.workflow.inquiry_stages import STAGES
 from app.workflow.level_models import OrderStageAssignee
 from app.workflow.config_models import StageReminderLog, StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow.calendar_models import WorkCalendar
 
 router = APIRouter(prefix="/api/admin", tags=["管理后台"])
 _RECIPIENT_TYPES = {"assignee", "creator", "admin"}
@@ -208,10 +209,11 @@ async def update_stage_config(stage_code: str, body: schemas.WorkflowStageRuleIn
 
 
 async def _ensure_sla_rules(db: AsyncSession, admin: User) -> None:
+    default_calendar_id = await db.scalar(select(WorkCalendar.id).where(WorkCalendar.is_default.is_(True), WorkCalendar.is_active.is_(True)).order_by(WorkCalendar.id))
     existing = {row.stage_code for row in (await db.execute(select(StageSlaRule.stage_code))).all()}
     for stage in STAGES:
         if stage.code not in existing:
-            db.add(StageSlaRule(stage_code=stage.code, limit_minutes=480, calendar_mode="natural", first_remind_minutes=360, overdue_repeat_minutes=60, recipient_types_json=json.dumps(["assignee"], ensure_ascii=False), updated_by=admin.id))
+            db.add(StageSlaRule(stage_code=stage.code, limit_minutes=480, calendar_mode="working_day" if default_calendar_id else "natural", calendar_id=default_calendar_id, first_remind_minutes=360, overdue_repeat_minutes=60, recipient_types_json=json.dumps(["assignee"], ensure_ascii=False), updated_by=admin.id))
     await db.flush()
 
 

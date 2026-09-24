@@ -51,6 +51,8 @@ class OrderResponse(BaseModel):
     current_handler_name: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    can_operate_order: bool = False
+    can_download_files: bool = False
     can_edit_files: bool = False
     can_complete_stage: bool = False
     can_reject_stage: bool = False

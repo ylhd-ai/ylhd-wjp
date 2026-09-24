@@ -293,12 +293,12 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.order-list-page { width: 100%; min-width: 1180px; max-width: none; margin: 0; }
+.order-list-page { width: 100%; max-width: none; margin: 0; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 4px 0 20px; }
 .page-heading h1 { margin: 0; color: #17253a; font-size: 26px; font-weight: 780; }
 .page-heading p { margin: 7px 0 0; color: #71819a; font-size: 13px; }
 .active-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: #71819a; font-size: 13px; }
-.filter-bar { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)) minmax(230px, 1.3fr); gap: 10px; margin-bottom: 16px; }
+.filter-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr); gap: 10px; margin-bottom: 16px; }
 .filter-bar :deep(.n-base-selection) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
 .search-filter :deep(.n-input) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
 .order-list-card { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 12px 30px rgba(30, 52, 82, .07); }
@@ -318,7 +318,7 @@ onMounted(async () => {
 .phase-tag, .lifecycle { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 4px; font-size: 12px; font-weight: 500; }
 .phase-tag { color: #2666a8; background: #eef4fb; }
 .lifecycle { color: #158260; background: #e7f7f0; font-weight: 600; }
-@media (max-width: 1050px) { .filter-bar { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
+@media (max-width: 1050px) { .filter-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; }.filter-bar { grid-template-columns: 1fr 1fr; }.search-filter { grid-column: 1 / -1; }.order-list-card :deep(.n-card__content) { padding: 12px; } }
 @media (max-width: 440px) { .filter-bar { grid-template-columns: 1fr; }.search-filter { grid-column: auto; } }
 </style>

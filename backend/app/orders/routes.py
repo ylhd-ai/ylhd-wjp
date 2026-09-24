@@ -36,12 +36,22 @@ async def sync_entered_erp_stage(db: AsyncSession, order: Order, *, gateway: obj
 async def _get_order_detail_access(
     db: AsyncSession, order_id: int, current_user: User
 ) -> Order:
-    """Return an order only when the user owns or handles its current stage."""
+    """Return an order for any business user with read access."""
     order = await service.get_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="订单不存在")
-    if not await service._can_access_order(db, order, current_user):
+    if not await service._can_view_order(db, order, current_user):
         raise HTTPException(status_code=404, detail="订单不存在")
+    return order
+
+
+async def _get_order_operation_access(
+    db: AsyncSession, order_id: int, current_user: User
+) -> Order:
+    """Return an order only for its current operator or a business admin."""
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if not await service.can_operate_order(db, order, current_user):
+        raise HTTPException(status_code=403, detail="仅当前节点处理人或管理员可以操作订单")
     return order
 
 @router.post("", response_model=schemas.OrderResponse)
@@ -146,8 +156,10 @@ async def get_order(
         select(User.display_name).where(User.id == order.created_by)
     )
     resp.current_handler_name = await service.get_current_handler_name(db, order)
+    resp.can_operate_order = await service.can_operate_order(db, order, current_user)
+    resp.can_download_files = resp.can_operate_order
     resp.can_edit_files = await service.can_edit_inquiry_files(db, order, current_user)
-    resp.can_edit_basic_info = service.can_edit_basic_info(order, current_user)
+    resp.can_edit_basic_info = resp.can_operate_order
     resp.can_complete_stage = await service.can_handle_current_inquiry_stage(db, order, current_user)
     resp.can_reject_stage = await service.can_reject_current_inquiry_stage(db, order, current_user)
     try:
@@ -157,7 +169,7 @@ async def get_order(
     if rule is not None:
         resp.completion_target_stage_codes = sorted(rule.complete_targets)
         resp.reject_target_stage_codes = sorted(rule.reject_targets)
-        resp.can_upload_files = rule.file_policy in ("upload", "edit")
+        resp.can_upload_files = resp.can_operate_order and rule.file_policy in ("upload", "edit")
     return resp
 
 
@@ -169,7 +181,7 @@ async def update_order_basic_info(
     current_user: User = Depends(require_business_user),
 ):
     """Update editable order summary fields without changing workflow state."""
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     try:
         updated = await service.update_order_basic_info(
             db,
@@ -181,7 +193,9 @@ async def update_order_basic_info(
         )
         await db.refresh(updated)
         resp = schemas.OrderResponse.model_validate(updated)
-        resp.can_edit_basic_info = service.can_edit_basic_info(updated, current_user)
+        resp.can_operate_order = await service.can_operate_order(db, updated, current_user)
+        resp.can_download_files = resp.can_operate_order
+        resp.can_edit_basic_info = resp.can_operate_order
         return resp
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -238,7 +252,8 @@ async def list_inquiry_files(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
+    can_operate = await service.can_operate_order(db, order, current_user)
     files = (await db.execute(
         select(InquiryFile).where(InquiryFile.order_id == order_id, InquiryFile.deleted_at.is_(None)).order_by(InquiryFile.id)
     )).scalars().all()
@@ -246,10 +261,10 @@ async def list_inquiry_files(
     for attachment in files:
         version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
         if attachment.current_path:
-            path = inquiry_files.resolve_attachment_path(await service.get_order(db, order_id), attachment)
+            path = inquiry_files.resolve_attachment_path(order, attachment)
             size_bytes = attachment.size_bytes
         else:
-            path = inquiry_files.resolve_version_path(await service.get_order(db, order_id), version) if version else None
+            path = inquiry_files.resolve_version_path(order, version) if version else None
             size_bytes = version.size_bytes if version else 0
         items.append({
             "id": attachment.id,
@@ -258,8 +273,9 @@ async def list_inquiry_files(
             "uploaded_by": attachment.uploaded_by,
             "current_version": 0,
             "size_bytes": size_bytes if path is None or path.is_file() else 0,
-            "can_delete": service.can_delete_inquiry_file(attachment, current_user),
-            "can_edit": await service.can_edit_inquiry_files(db, await service.get_order(db, order_id), current_user),
+            "can_download": can_operate,
+            "can_delete": can_operate and service.can_delete_inquiry_file(attachment, current_user),
+            "can_edit": can_operate and await service.can_edit_inquiry_files(db, order, current_user),
             "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
         })
     return items
@@ -272,7 +288,7 @@ async def upload_inquiry_files(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     if not await service.can_upload_inquiry_files(db, order, current_user):
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
     attachments = []
@@ -292,7 +308,7 @@ async def download_all_inquiry_files(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     attachments = (await db.execute(
         select(InquiryFile).where(
             InquiryFile.order_id == order_id,
@@ -326,7 +342,7 @@ async def download_inquiry_file(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
     version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
     path = inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else (
@@ -345,12 +361,17 @@ async def office_download(order_id: int, file_id: int, token: str, db: AsyncSess
     if claims.get("kind") != "office_file" or claims.get("order_id") != order_id or claims.get("file_id") != file_id:
         raise HTTPException(status_code=403, detail="在线文档访问被拒绝")
     order = await service.get_order(db, order_id)
+    actor = await db.get(User, claims.get("user_id"))
+    if order is None or actor is None:
+        raise HTTPException(status_code=404, detail="在线文档上下文不存在")
+    if not await service.can_operate_order(db, order, actor):
+        raise HTTPException(status_code=403, detail="仅当前节点处理人或管理员可以下载资料")
     attachment = await _get_attachment(db, order_id, file_id)
     version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
     path = inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else (
         inquiry_files.resolve_version_path(order, version) if version else None
     )
-    if order is None or path is None:
+    if path is None:
         raise HTTPException(status_code=404, detail="在线文档不存在")
     return FileResponse(path, filename=attachment.original_name)
 
@@ -359,7 +380,7 @@ async def office_download(order_id: int, file_id: int, token: str, db: AsyncSess
 async def inquiry_editor_config(
     order_id: int, file_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_business_user)
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     if not await service.can_edit_inquiry_files(db, order, current_user):
         raise HTTPException(status_code=403, detail="您不是当前节点的处理人")
     attachment = await _get_attachment(db, order_id, file_id)
@@ -410,7 +431,7 @@ async def delete_inquiry_file(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
     if not service.can_delete_inquiry_file(attachment, current_user):
         raise HTTPException(status_code=403, detail="仅原上传人可删除附件")
@@ -427,7 +448,7 @@ async def complete_inquiry_stage(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     try:
         updated = await service.complete_inquiry_stage(
             db,
@@ -456,7 +477,7 @@ async def reject_inquiry_stage(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     try:
         updated = await service.reject_inquiry_stage(
             db, order, current_user, body.comment, target_stage_code=body.target_stage_code
@@ -476,7 +497,7 @@ async def change_order_lifecycle(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     try:
         updated = await service.change_order_lifecycle(
             db, order, current_user, body.action, body.comment or ""
@@ -496,7 +517,7 @@ async def update_project_no(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    order = await _get_order_detail_access(db, order_id, current_user)
+    order = await _get_order_operation_access(db, order_id, current_user)
     try:
         updated = await service.update_project_no(db, order, current_user, str(body.get("project_no", "")))
         await db.refresh(updated)

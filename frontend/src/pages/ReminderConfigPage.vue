@@ -7,23 +7,14 @@
         <p>统一维护节点时限、工作日历和异常提醒规则，让每个流程节点的责任和时间边界清晰可见。</p>
       </div>
       <div class="heading-actions">
-        <n-button secondary @click="activeTab = 'logs'">查看异常提醒日志</n-button>
         <n-button type="primary" :loading="loading" @click="loadPage">刷新配置</n-button>
       </div>
     </header>
 
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">{{ errorMessage }}</n-alert>
     <n-alert type="warning" :show-icon="false" class="working-time-notice">
-      当前按工作日历计算时限，默认工作时间为 08:00-12:00、13:00-18:00，午休时间不计入时限。
+      当前按工作日历计算时限，默认工作时间为 08:00-12:00、13:30-17:30，午休时间不计入时限。
     </n-alert>
-
-    <section class="summary-grid" aria-label="配置摘要">
-      <article v-for="item in summaryItems" :key="item.label" class="summary-card">
-        <span class="summary-label">{{ item.label }}</span>
-        <strong>{{ item.value }}</strong>
-        <small>{{ item.hint }}</small>
-      </article>
-    </section>
 
     <nav class="config-tabs" role="tablist" aria-label="时限提醒配置分类">
       <button
@@ -87,22 +78,10 @@
     </section>
 
     <section v-else-if="activeTab === 'holiday'" class="tab-content">
-      <div class="content-card holiday-intro">
-        <div>
-          <span class="eyebrow">节假日与批量调整</span>
-          <h2>维护年度工作日例外</h2>
-          <p>管理员可以手工维护节假日、调休工作日和特殊班次，也可以导入表格文件批量调整。</p>
-        </div>
-        <div class="holiday-steps">
-          <span><b>1</b>导入校验</span>
-          <span><b>2</b>预览差异</span>
-          <span><b>3</b>确认发布</span>
-        </div>
-      </div>
       <WorkCalendarAdmin view="holiday" />
     </section>
 
-    <section class="content-card log-card">
+    <section v-else-if="activeTab === 'logs'" class="content-card log-card">
       <div class="content-card-header log-header">
         <div>
           <span class="eyebrow">运行结果</span>
@@ -157,7 +136,7 @@
 </template>
 
 <script setup>
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import {
   NAlert, NButton, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NDataTable,
   NEmpty, NForm, NFormItem, NFormItemGi, NGrid, NInput, NInputNumber, NModal, NRadio,
@@ -217,12 +196,6 @@ const phases = computed(() => {
       rules: items,
     }))
 })
-const summaryItems = computed(() => [
-  { label: '默认工作日历', value: '公司默认日历', hint: '统一计算工作时间' },
-  { label: '当前工作时段', value: '08:00-12:00 / 13:00-18:00', hint: '午休不计入时限' },
-  { label: '有效节点规则', value: `${rules.value.length} 个`, hint: '按阶段维护' },
-  { label: '待处理异常提醒', value: `${logTotal.value} 条`, hint: '仅显示逾期异常' },
-])
 const pagination = computed(() => ({ page: logPage.value, pageSize, itemCount: logTotal.value, showSizePicker: false }))
 const logColumns = [
   { title: '询案号', key: 'inquiry_no', minWidth: 130, render: row => row.inquiry_no || '订单 #' + (row.order_id || '-') },
@@ -295,7 +268,9 @@ async function loadPage() {
   loading.value = true
   errorMessage.value = ''
   try {
-    await Promise.all([loadRules(), loadCalendars(), loadLogs()])
+    const tasks = [loadRules(), loadCalendars()]
+    if (activeTab.value === 'logs') tasks.push(loadLogs())
+    await Promise.all(tasks)
   } catch (error) {
     errorMessage.value = errorDetail(error, '时限规则加载失败。')
   } finally {
@@ -332,6 +307,10 @@ function changeLogPage(page) {
   loadLogs()
 }
 
+watch(activeTab, tab => {
+  if (tab === 'logs') loadLogs()
+})
+
 onMounted(loadPage)
 </script>
 
@@ -344,11 +323,6 @@ onMounted(loadPage)
 .page-heading p, .content-card-header p { margin: 8px 0 0; color: #6d8098; font-size: 13px; line-height: 1.6; }
 .heading-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .working-time-notice { border: 1px solid #cfe7da; background: #f1fbf5; color: #28684c; }
-.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.summary-card { display: grid; gap: 8px; min-height: 118px; padding: 18px; border: 1px solid #dfe8f1; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgba(36, 61, 88, .05); }
-.summary-label, .summary-card small { color: #70829a; font-size: 12px; }
-.summary-card strong { color: #173a63; font-size: 20px; }
-.summary-card small { line-height: 1.4; }
 .config-tabs { display: flex; gap: 6px; overflow-x: auto; border-bottom: 1px solid #dfe8f1; }
 .config-tab { display: grid; gap: 4px; min-width: 136px; padding: 12px 14px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #70829a; text-align: left; cursor: pointer; }
 .config-tab span { font-size: 14px; font-weight: 600; }
@@ -371,16 +345,11 @@ onMounted(loadPage)
 .rule-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; color: #46566e; font-size: 13px; }
 .rule-summary span { display: inline-flex; gap: 5px; }
 .rule-summary b { color: #8290a4; font-weight: 400; }
-.holiday-intro { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px 24px; }
-.holiday-intro p { margin: 8px 0 0; color: #6d8098; font-size: 13px; }
-.holiday-steps { display: flex; gap: 10px; flex-wrap: wrap; }
-.holiday-steps span { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #eef4fa; color: #4d6480; font-size: 12px; }
-.holiday-steps b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #0b8a61; color: #fff; }
 .log-card { overflow: hidden; }
 .log-header { border-bottom: 1px solid #edf2f6; }
 .log-card :deep(.n-data-table) { border-radius: 0 0 14px 14px; }
 .log-card :deep(.n-data-table-th) { background: #f7f9fc; color: #70829a; font-weight: 600; }
 .tab-content { display: grid; gap: 14px; }
-@media (max-width: 980px) { .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sla-rule-row { grid-template-columns: 1fr auto; } .rule-summary { grid-column: 1 / -1; grid-row: 2; } }
-@media (max-width: 680px) { .page-heading, .content-card-header, .holiday-intro { flex-direction: column; } .heading-actions, .node-search { width: 100%; } .heading-actions :deep(.n-button) { flex: 1; } .summary-grid { grid-template-columns: 1fr; } .sla-rule-row { grid-template-columns: 1fr; } .rule-summary { grid-column: auto; grid-row: auto; } }
+@media (max-width: 980px) { .sla-rule-row { grid-template-columns: 1fr auto; } .rule-summary { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 680px) { .page-heading, .content-card-header { flex-direction: column; } .heading-actions, .node-search { width: 100%; } .heading-actions :deep(.n-button) { flex: 1; } .sla-rule-row { grid-template-columns: 1fr; } .rule-summary { grid-column: auto; grid-row: auto; } }
 </style>

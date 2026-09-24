@@ -25,6 +25,7 @@ PLAN_ORDER_APPROVED = "plan_order_approved"
 SUPPLY_ORDERS_RELEASED = "supply_orders_released"
 MATERIAL_KITTING_CONFIRMED = "material_kitting_confirmed"
 PMC_PRODUCTION_PLAN_RELEASED = "pmc_production_plan_released"
+MATERIAL_PREPARATION = "material_preparation"
 MATERIAL_PICKING = "material_picking"
 PRODUCT_MANUFACTURING = "product_manufacturing"
 WIP_INSPECTION = "wip_inspection"
@@ -64,35 +65,36 @@ class StageDefinition:
 
 STAGES = (
     StageDefinition(INQUIRY_START, "询案发起", 1, BOM_SUPPLEMENT, allows_material_files=True),
-    StageDefinition(BOM_SUPPLEMENT, "项目可行性评估/报价 BOM 补充", 1, FINANCE_REFERENCE_PRICE, allows_material_files=True),
-    StageDefinition(FINANCE_REFERENCE_PRICE, "财务提供参考报价", 1, FINAL_PRICE_CONFIRM, allows_material_files=True),
-    StageDefinition(FINAL_PRICE_CONFIRM, "客户确认报价", 1, PRODUCT_DRAWING, allows_material_files=True),
-    StageDefinition(PRODUCT_DRAWING, "产品出图", 1, CONTRACT_CONFIRM, allows_material_files=True),
-    StageDefinition(CONTRACT_CONFIRM, "合同确认", 1, CUSTOMER_ORDER, allows_material_files=True),
-    StageDefinition(CUSTOMER_ORDER, "客户下单", 1, PROJECT_FORM_SUBMIT, allows_material_files=True),
-    StageDefinition(PROJECT_FORM_SUBMIT, "提交立项单", 2, PROJECT_FORM_SUPPLEMENT, allows_material_files=True),
-    StageDefinition(PROJECT_FORM_SUPPLEMENT, "补充立项单", 2, PRODUCT_BOM_CREATED, allows_material_files=True, project_no_required=True),
-    StageDefinition(PRODUCT_BOM_CREATED, "产品 BOM 建立", 2, PROJECT_MATERIALS_COMPLETE, allows_material_files=True),
-    StageDefinition(PROJECT_MATERIALS_COMPLETE, "产品立项资料已全部完善", 2, ERP_ORDER_SUBMITTED, allows_material_files=True),
-    StageDefinition(ERP_ORDER_SUBMITTED, "已提交 ERP 订单", 3, ERP_ORDER_REVIEWED),
-    StageDefinition(ERP_ORDER_REVIEWED, "ERP 订单已审核通过", 3, PMC_CALCULATION_COMPLETE, status_source="erp"),
-    StageDefinition(PMC_CALCULATION_COMPLETE, "PMC 运算完成", 3, PLAN_ORDER_APPROVED, status_source="erp", allow_skip=True),
-    StageDefinition(PLAN_ORDER_APPROVED, "计划订单下推完成", 3, SUPPLY_ORDERS_RELEASED),
-    StageDefinition(SUPPLY_ORDERS_RELEASED, "采购/委外/自制单物料详情", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp"),
+    StageDefinition(BOM_SUPPLEMENT, "可行性评估与报价 BOM 补充", 1, FINANCE_REFERENCE_PRICE, allows_material_files=True),
+    StageDefinition(FINANCE_REFERENCE_PRICE, "财务参考价确认", 1, FINAL_PRICE_CONFIRM, allows_material_files=True),
+    StageDefinition(FINAL_PRICE_CONFIRM, "客户报价确认", 1, PRODUCT_DRAWING, allows_material_files=True),
+    StageDefinition(PRODUCT_DRAWING, "图纸输出", 1, CONTRACT_CONFIRM, allows_material_files=True),
+    StageDefinition(CONTRACT_CONFIRM, "合同评审", 1, CUSTOMER_ORDER, allows_material_files=True),
+    StageDefinition(CUSTOMER_ORDER, "客户订单确认", 1, PROJECT_FORM_SUBMIT, allows_material_files=True),
+    StageDefinition(PROJECT_FORM_SUBMIT, "立项申请提交", 2, PROJECT_FORM_SUPPLEMENT, allows_material_files=True),
+    StageDefinition(PROJECT_FORM_SUPPLEMENT, "立项资料补充", 2, PRODUCT_BOM_CREATED, allows_material_files=True, project_no_required=True),
+    StageDefinition(PRODUCT_BOM_CREATED, "产品 BOM 创建", 2, PROJECT_MATERIALS_COMPLETE, allows_material_files=True),
+    StageDefinition(PROJECT_MATERIALS_COMPLETE, "立项资料齐套", 2, ERP_ORDER_SUBMITTED, allows_material_files=True),
+    StageDefinition(ERP_ORDER_SUBMITTED, "ERP 订单提交", 3, ERP_ORDER_REVIEWED),
+    StageDefinition(ERP_ORDER_REVIEWED, "ERP 订单审核通过", 3, PMC_CALCULATION_COMPLETE, status_source="erp"),
+    StageDefinition(PMC_CALCULATION_COMPLETE, "MRP 运算完成", 3, PLAN_ORDER_APPROVED, status_source="erp", allow_skip=True),
+    StageDefinition(PLAN_ORDER_APPROVED, "计划订单下推", 3, SUPPLY_ORDERS_RELEASED),
+    StageDefinition(SUPPLY_ORDERS_RELEASED, "供应订单下达", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp"),
     StageDefinition(MATERIAL_KITTING_CONFIRMED, "物料齐套确认", 3, PMC_PRODUCTION_PLAN_RELEASED),
-    StageDefinition(PMC_PRODUCTION_PLAN_RELEASED, "PMC 生产计划已下发", 3, MATERIAL_PICKING),
-    StageDefinition(MATERIAL_PICKING, "物料领料", 4, PRODUCT_MANUFACTURING),
-    StageDefinition(PRODUCT_MANUFACTURING, "产品制造", 4, WIP_INSPECTION),
-    StageDefinition(WIP_INSPECTION, "在制品检验", 4, FQC_SAMPLING),
-    StageDefinition(FQC_SAMPLING, "FQC 抽检", 4, INNER_PACKAGING),
-    StageDefinition(INNER_PACKAGING, "产品内包装", 4, FINISHED_GOODS_STORED),
+    StageDefinition(PMC_PRODUCTION_PLAN_RELEASED, "生产计划下达", 3, MATERIAL_PREPARATION),
+    StageDefinition(MATERIAL_PREPARATION, "备料", 3, MATERIAL_PICKING),
+    StageDefinition(MATERIAL_PICKING, "领料", 4, PRODUCT_MANUFACTURING),
+    StageDefinition(PRODUCT_MANUFACTURING, "生产制造", 4, WIP_INSPECTION),
+    StageDefinition(WIP_INSPECTION, "过程检验（IPQC）", 4, FQC_SAMPLING),
+    StageDefinition(FQC_SAMPLING, "成品检验（FQC）", 4, INNER_PACKAGING),
+    StageDefinition(INNER_PACKAGING, "内包装", 4, FINISHED_GOODS_STORED),
     StageDefinition(FINISHED_GOODS_STORED, "成品入库", 4, OUTER_PACKAGING),
-    StageDefinition(OUTER_PACKAGING, "产品外包装", 4, SHIPMENT_APPLICATION),
-    StageDefinition(SHIPMENT_APPLICATION, "出货申请", 5, SHIPMENT_FINANCE_REVIEW),
-    StageDefinition(SHIPMENT_FINANCE_REVIEW, "出货申请财务复核", 5, OQC_SAMPLING),
-    StageDefinition(OQC_SAMPLING, "OQC 抽检", 5, FINISHED_GOODS_SHIPPED),
-    StageDefinition(FINISHED_GOODS_SHIPPED, "成品发货", 5, CASE_CLOSED),
-    StageDefinition(CASE_CLOSED, "结案完成", 6, None, status_source="system", allow_local_completion=False),
+    StageDefinition(OUTER_PACKAGING, "外包装", 4, SHIPMENT_APPLICATION),
+    StageDefinition(SHIPMENT_APPLICATION, "发货申请", 5, SHIPMENT_FINANCE_REVIEW),
+    StageDefinition(SHIPMENT_FINANCE_REVIEW, "发货财务审核", 5, OQC_SAMPLING),
+    StageDefinition(OQC_SAMPLING, "出货检验（OQC）", 5, FINISHED_GOODS_SHIPPED),
+    StageDefinition(FINISHED_GOODS_SHIPPED, "发货完成", 5, CASE_CLOSED),
+    StageDefinition(CASE_CLOSED, "结案归档", 6, None, status_source="system", allow_local_completion=False),
 )
 STAGE_BY_CODE = {stage.code: stage for stage in STAGES}
 

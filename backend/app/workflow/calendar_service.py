@@ -15,9 +15,9 @@ Period = tuple[time, time]
 PeriodsByWeekday = dict[int, tuple[Period, ...]]
 
 DEFAULT_PERIODS: dict[str, PeriodsByWeekday] = {
-    "double_rest": {day: ((time(8), time(12)), (time(13), time(18))) for day in range(5)},
-    "single_rest": {day: ((time(8), time(12)), (time(13), time(18))) for day in range(6)},
-    "big_small_week": {day: ((time(8), time(12)), (time(13), time(18))) for day in range(6)},
+    "double_rest": {day: ((time(8), time(12)), (time(13, 30), time(17, 30))) for day in range(5)},
+    "single_rest": {day: ((time(8), time(12)), (time(13, 30), time(17, 30))) for day in range(6)},
+    "big_small_week": {day: ((time(8), time(12)), (time(13, 30), time(17, 30))) for day in range(6)},
 }
 
 

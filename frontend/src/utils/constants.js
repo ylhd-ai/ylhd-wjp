@@ -7,47 +7,7 @@ export const nodeLabels = {
   6: '出货财务复核',
 }
 
-export const phaseLabels = {
-  1: '询案阶段',
-  2: '立项开发阶段',
-  3: 'PMC 阶段',
-  4: '生产阶段',
-  5: '出货阶段',
-  6: '结案完成阶段',
-}
-
-export const stageLabels = {
-  inquiry_start: '询案发起',
-  bom_supplement: '项目可行性评估/报价 BOM 补充',
-  finance_reference_price: '财务提供参考报价',
-  final_price_confirm: '客户确认报价',
-  product_drawing: '产品出图',
-  contract_confirm: '合同确认',
-  customer_order: '客户下单',
-  project_form_submit: '提交立项单',
-  project_form_supplement: '补充立项单',
-  product_bom_created: '产品 BOM 建立',
-  project_materials_complete: '产品立项资料已全部完善',
-  erp_order_submitted: '已提交 ERP 订单',
-  erp_order_reviewed: 'ERP 订单已审核通过',
-  pmc_calculation_complete: 'PMC 运算完成',
-  plan_order_approved: '计划订单下推完成',
-  supply_orders_released: '采购/委外/自制单物料详情',
-  material_kitting_confirmed: '物料齐套确认',
-  pmc_production_plan_released: 'PMC 生产计划已下发',
-  material_picking: '物料领料',
-  product_manufacturing: '产品制造',
-  wip_inspection: '在制品检验',
-  fqc_sampling: 'FQC 抽检',
-  inner_packaging: '产品内包装',
-  finished_goods_stored: '成品入库',
-  outer_packaging: '产品外包装',
-  shipment_application: '出货申请',
-  shipment_finance_review: '出货申请财务复核',
-  oqc_sampling: 'OQC 抽检',
-  finished_goods_shipped: '成品发货',
-  case_closed: '结案完成',
-}
+export { phaseLabels, stageLabels } from './workflow-stages'
 
 export const filterTypeMap = {
   pending_tasks: { label: '当前待处理' },

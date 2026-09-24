@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret-change-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480  # 8 hours
+    session_idle_timeout_minutes: int = 60  # 1 hour without user activity
 
     # App
     app_name: str = "Industrial Flow Multi-Agent System"

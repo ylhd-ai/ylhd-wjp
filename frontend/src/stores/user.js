@@ -4,7 +4,7 @@ import { getMe } from '../api/auth'
 
 export const useUserStore = defineStore('user', () => {
   const user = ref(null)
-  const token = ref(localStorage.getItem('token') || '')
+  const token = ref(sessionStorage.getItem('token') || '')
 
   const isLoggedIn = computed(() => !!token.value)
   const role = computed(() => user.value?.role || '')
@@ -14,13 +14,13 @@ export const useUserStore = defineStore('user', () => {
 
   function setAuth(t) {
     token.value = t
-    localStorage.setItem('token', t)
+    sessionStorage.setItem('token', t)
   }
 
   function clearAuth() {
     token.value = ''
     user.value = null
-    localStorage.removeItem('token')
+    sessionStorage.removeItem('token')
   }
 
   async function fetchUser() {

@@ -17,10 +17,10 @@
         </div>
         <div class="detail-actions">
           <n-button v-if="order.can_edit_basic_info" size="small" type="primary" @click="openBasicInfoEditor">信息修改</n-button>
-          <n-button v-if="isActive" size="small" @click="confirmLifecycle('pause')">暂停</n-button>
-          <n-button v-if="order.status === 'paused'" size="small" type="primary" @click="changeLifecycle('resume')">恢复</n-button>
-          <n-button v-if="isActive || order.status === 'paused'" size="small" type="error" secondary @click="confirmLifecycle('terminate')">终止</n-button>
-          <n-button v-if="order.status === 'terminated' && userStore.role === 'admin'" size="small" type="warning" @click="changeLifecycle('restore')">管理员恢复</n-button>
+          <n-button v-if="canOperateOrder && isActive" size="small" @click="confirmLifecycle('pause')">暂停</n-button>
+          <n-button v-if="canOperateOrder && order.status === 'paused'" size="small" type="primary" @click="changeLifecycle('resume')">恢复</n-button>
+          <n-button v-if="canOperateOrder && (isActive || order.status === 'paused')" size="small" type="error" secondary @click="confirmLifecycle('terminate')">终止</n-button>
+          <n-button v-if="canOperateOrder && order.status === 'terminated' && userStore.role === 'admin'" size="small" type="warning" @click="changeLifecycle('restore')">管理员恢复</n-button>
         </div>
         <section class="detail-summary-grid" aria-label="订单基础信息">
           <div><span>询案号</span><strong>{{ order.inquiry_no || '—' }}</strong></div>
@@ -43,7 +43,7 @@
         </div>
       </section>
 
-      <section v-if="isMaterialStage" ref="workspaceRef" class="workspace panel">
+      <section v-if="isMaterialStage && canOperateOrder" ref="workspaceRef" class="workspace panel">
         <div class="panel-heading"><div><span class="section-kicker">资料流转阶段操作区</span><h2>询案资料协同与在线编辑</h2><p>询案到提交 ERP 订单前，保留共享资料夹和在线编辑。</p></div><n-tag type="info" round>资料协同中</n-tag></div>
         <div class="workspace-summary"><div><span>关联标识</span><strong>询案 {{ order.inquiry_no || '—' }} · 立项 {{ order.project_no || '待补充' }}</strong></div><div><span>资料协同范围</span><strong>询案发起 → 已提交 ERP 订单</strong></div><div><span>资料状态</span><strong>共享资料夹</strong></div></div>
         <div v-if="isProjectSupplementStage && canCompleteStage" class="project-number-editor">
@@ -58,7 +58,7 @@
           </n-space>
         </div>
         <div class="attachment-board">
-          <div class="attachment-head"><strong>数据资料汇总</strong><div class="attachment-actions"><label v-if="canUploadFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label><label v-if="canUploadFiles" class="upload-trigger">上传文件夹<input type="file" multiple webkitdirectory directory accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label><n-button v-if="files.length" size="small" :loading="downloadingAll" @click="downloadAllFiles">下载全部资料</n-button></div></div>
+          <div class="attachment-head"><strong>数据资料汇总</strong><div class="attachment-actions"><label v-if="canUploadFiles" class="upload-trigger">上传文件<input type="file" multiple accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label><label v-if="canUploadFiles" class="upload-trigger">上传文件夹<input type="file" multiple webkitdirectory directory accept=".xls,.xlsx,.pdf,.docx,.png,.jpg,.jpeg,.zip" @change="uploadFiles" /></label><n-button v-if="canDownloadFiles && files.length" size="small" :loading="downloadingAll" @click="downloadAllFiles">下载全部资料</n-button></div></div>
                     <div class="file-browser-toolbar">
             <div class="file-breadcrumb" aria-label="资料目录">
               <n-button v-for="crumb in fileBreadcrumbs" :key="crumb.path" text size="small" @click="goToFilePath(crumb.path)">{{ crumb.name }}</n-button>
@@ -70,7 +70,7 @@
               <div class="file-row"><span class="folder-name">📁 {{ folder.name }}</span><span class="folder-hint">双击打开</span></div>
             </n-list-item>
             <n-list-item v-for="entry in fileEntries.files" :key="entry.file.id">
-              <div class="file-row"><span>{{ entry.file.original_name }}</span><n-space size="small"><n-button size="small" @click="downloadFile(entry.file)">下载</n-button><n-button v-if="entry.file.is_excel && entry.file.can_edit" size="small" type="primary" @click="editExcel(entry.file)">在线编辑</n-button><n-button v-if="entry.file.can_delete" size="small" type="error" secondary @click="confirmRemoveFile(entry.file)">删除</n-button></n-space></div>
+              <div class="file-row"><span>{{ entry.file.original_name }}</span><n-space size="small"><n-button v-if="canDownloadFiles" size="small" @click="downloadFile(entry.file)">下载</n-button><n-button v-if="entry.file.is_excel && entry.file.can_edit" size="small" type="primary" @click="editExcel(entry.file)">在线编辑</n-button><n-button v-if="entry.file.can_delete" size="small" type="error" secondary @click="confirmRemoveFile(entry.file)">删除</n-button></n-space></div>
             </n-list-item>
           </n-list>
           <n-empty v-else description="暂无附件" size="small" />
@@ -148,6 +148,7 @@ import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadAllInquiryFiles, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateOrderBasicInfo, updateProjectNo, uploadInquiryFiles } from '../api/orders'
 import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } from '../api/erpOrders'
 import { formatDateTime } from '../utils/time'
+import { phaseLabels, stageLabels, workflowStages } from '../utils/workflow-stages'
 import { resolveOrderDetailReturnTo } from '../utils/order-navigation'
 import { useUserStore } from '../stores/user'
 import { buildDirectoryEntries } from '../utils/inquiry-file-browser'
@@ -160,22 +161,16 @@ const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const downloadingAll = ref(false)
 const currentFilePath = ref('')
-const materialStages = new Set(['inquiry_start','bom_supplement','finance_reference_price','final_price_confirm','product_drawing','contract_confirm','customer_order','project_form_submit','project_form_supplement','product_bom_created','project_materials_complete'])
-const stages = [
-  ['inquiry_start','询案发起',1], ['bom_supplement','项目可行性评估/报价 BOM 补充',1], ['finance_reference_price','财务提供参考报价',1], ['final_price_confirm','客户确认报价',1], ['product_drawing','产品出图',1], ['contract_confirm','合同确认',1], ['customer_order','客户下单',1],
-  ['project_form_submit','提交立项单',2], ['project_form_supplement','补充立项单',2], ['product_bom_created','产品 BOM 建立',2], ['project_materials_complete','产品立项资料已全部完善',2],
-  ['erp_order_submitted','已提交 ERP 订单',3], ['erp_order_reviewed','ERP 订单已审核通过',3,'erp'], ['pmc_calculation_complete','PMC 运算完成',3,'erp'], ['plan_order_approved','计划订单下推完成',3], ['supply_orders_released','采购/委外/自制单物料详情',3,'erp'], ['material_kitting_confirmed','物料齐套确认',3], ['pmc_production_plan_released','PMC 生产计划已下发',3],
-  ['material_picking','物料领料',4], ['product_manufacturing','产品制造',4], ['wip_inspection','在制品检验',4], ['fqc_sampling','FQC 抽检',4], ['inner_packaging','产品内包装',4], ['finished_goods_stored','成品入库',4], ['outer_packaging','产品外包装',4],
-  ['shipment_application','出货申请',5], ['shipment_finance_review','出货申请财务复核',5], ['oqc_sampling','OQC 抽检',5], ['finished_goods_shipped','成品发货',5], ['case_closed','结案完成',6]
-].map(([code, label, node, source]) => ({ code, label, node, source }))
-const labels = Object.fromEntries(stages.map(stage => [stage.code, stage.label]))
+const materialStages = new Set(workflowStages.filter(stage => stage.phaseId < 3).map(stage => stage.code))
+const stages = workflowStages.map(stage => ({ ...stage, node: stage.phaseId, source: stage.statusSource }))
+const labels = stageLabels
 const supplyOrdersIndex = stages.findIndex(stage => stage.code === 'supply_orders_released')
 const materialKittingIndex = stages.findIndex(stage => stage.code === 'material_kitting_confirmed')
 const showErpMaterialDetails = computed(() => {
   const currentIndex = stages.findIndex(stage => stage.code === order.value?.current_stage_code)
   return currentIndex >= supplyOrdersIndex && currentIndex < materialKittingIndex
 })
-const phaseNames = ['询案阶段','立项开发阶段','PMC 阶段','生产阶段','出货阶段','结案完成阶段']
+const phaseNames = [1, 2, 3, 4, 5, 6].map(id => phaseLabels[id])
 const erpSyncState = ref('waiting')
 const erpLastSyncAt = computed(() => erpDetail.value?.last_material_sync_at || erpDetail.value?.last_status_sync_at || null)
 const erpLastSyncLabel = 'ERP 最近同步'
@@ -192,7 +187,7 @@ const fileBreadcrumbs = computed(() => {
   const parts = currentFilePath.value ? currentFilePath.value.split('/') : []
   return [{ name: '全部资料', path: '' }, ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') }))]
 })
-const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; const erpDocumentStatusLabels = { A: '暂存', B: '创建', C: '已审核', D: '重新审核', E: '已关闭', Z: '作废' }; function erpDocumentStatusLabel(status) { const normalized = String(status ?? '').trim().toUpperCase(); return erpDocumentStatusLabels[normalized] || status || '—' } function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
+const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; const erpDocumentStatusLabels = { A: '暂存', B: '创建', C: '已审核', D: '重新审核', E: '已关闭', Z: '作废' }; function erpDocumentStatusLabel(status) { const normalized = String(status ?? '').trim().toUpperCase(); return erpDocumentStatusLabels[normalized] || status || '—' } function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canOperateOrder = computed(() => order.value?.can_operate_order); const canDownloadFiles = computed(() => order.value?.can_download_files); const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const phaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
 const erpTrackingStages = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'supply_orders_released'])
 const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.current_stage_code))
 const showErpPanel = computed(() => Boolean(erpDetail.value?.bound) && (isErpTrackingStage.value || showErpMaterialDetails.value))
@@ -313,7 +308,7 @@ async function load() {
     order.value = o.data
     projectNoDraft.value = order.value.project_no || ''
     history.value = h.data
-    files.value = isMaterialStage.value ? (await listInquiryFiles(props.id)).data : []
+    files.value = isMaterialStage.value && order.value?.can_operate_order ? (await listInquiryFiles(props.id)).data : []
     if (currentFilePath.value && !files.value.some(file => {
       const path = String(file.relative_path || file.original_name || '').replaceAll('\\', '/')
       return path === currentFilePath.value || path.startsWith(`${currentFilePath.value}/`)
