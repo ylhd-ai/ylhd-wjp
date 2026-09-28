@@ -186,6 +186,7 @@ async def refresh_triggered_status(
         candidate = await gateway.get_sales_order(binding.sales_order_fid, binding.sales_order_entry_id)
         if candidate is None:
             return False
+        db.add(_sales_snapshot(binding, order, candidate))
         plans = await gateway.find_plan_orders(candidate.entry_id, candidate.project_no, candidate.material_code)
         binding.last_status_sync_at = datetime.now(UTC).replace(tzinfo=None)
         if not any(plan.association_verified and plan.data_source == "1" for plan in plans):

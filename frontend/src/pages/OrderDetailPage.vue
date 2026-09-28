@@ -212,12 +212,19 @@ function stageState(code) {
 }
 function erpStageResult(stage) {
   const code = stage.code
+  if (code === 'supply_orders_released') return supplyReadinessLabel()
   const status = String(
     code === 'erp_order_reviewed' ? erpDetail.value?.document_status : erpDetail.value?.mrp_status,
   ).trim().toUpperCase()
   if (code === 'erp_order_reviewed') return status === 'C' ? '已通过' : '待审批'
   if (code === 'pmc_calculation_complete') return status === '1' ? '已运算' : '未运算'
   return stageState(code) === 'current' ? '后台自动同步中' : '由 ERP 自动判断'
+}
+function supplyReadinessLabel() {
+  const supplyDocuments = erpDetail.value?.supply_documents || []
+  if (!supplyDocuments.length) return '待同步'
+  if (supplyDocuments.every(doc => doc.eligible_for_auto_transition)) return '物料已齐套'
+  return '物料未齐套'
 }
 function stageDescription(stage) {
   if (stage.source === 'erp') return erpStageResult(stage)
