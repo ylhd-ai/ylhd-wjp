@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Iterable
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +32,23 @@ class CalendarSnapshot:
     anchor_date: date | None = None
     anchor_is_big_week: bool = True
     exceptions: dict[date, tuple[Period, ...]] = field(default_factory=dict)
+
+
+def _calendar_zone(snapshot: CalendarSnapshot) -> ZoneInfo:
+    return ZoneInfo(snapshot.timezone)
+
+
+def to_calendar_time(value: datetime, snapshot: CalendarSnapshot) -> datetime:
+    """Convert a stored UTC-naive value to the calendar's local naive time."""
+    aware_value = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return aware_value.astimezone(_calendar_zone(snapshot)).replace(tzinfo=None)
+
+
+def from_calendar_time(value: datetime, snapshot: CalendarSnapshot) -> datetime:
+    """Convert a calendar-local naive value to the stored UTC-naive time."""
+    zone = _calendar_zone(snapshot)
+    aware_value = value if value.tzinfo is not None else value.replace(tzinfo=zone)
+    return aware_value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def validate_periods(periods: PeriodsByWeekday) -> None:

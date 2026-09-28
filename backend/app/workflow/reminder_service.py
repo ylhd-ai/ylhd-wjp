@@ -25,7 +25,13 @@ from app.workflow.config_models import (
     WorkflowStageRuleAssignee,
 )
 from app.workflow.calendar_models import StageSlaSnapshot
-from app.workflow.calendar_service import CalendarSnapshot, add_working_minutes, load_calendar_snapshot
+from app.workflow.calendar_service import (
+    CalendarSnapshot,
+    add_working_minutes,
+    from_calendar_time,
+    load_calendar_snapshot,
+    to_calendar_time,
+)
 
 logger = logging.getLogger(__name__)
 TERMINAL_ORDER_STATUSES = {"completed", "terminated", "cancelled", "rejected", "paused"}
@@ -44,22 +50,58 @@ def _json_values(value: str | None) -> set[str]:
 def _schedule_reminders(entered_at: datetime, rule: StageSlaRule, now: datetime, calendar: CalendarSnapshot | None = None, deadline: datetime | None = None, first_at: datetime | None = None) -> list[tuple[str, datetime]]:
     """Return due reminder keys using natural or effective working minutes."""
     schedules: list[tuple[str, datetime]] = []
-    if deadline is None:
-        deadline = add_working_minutes(entered_at, rule.limit_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.limit_minutes)
+    use_working_calendar = rule.calendar_mode == "working_day" and calendar is not None
+    if use_working_calendar:
+        schedule_entered_at = to_calendar_time(entered_at, calendar)
+        schedule_now = to_calendar_time(now, calendar)
+        schedule_deadline = (
+            to_calendar_time(deadline, calendar)
+            if deadline is not None
+            else add_working_minutes(schedule_entered_at, rule.limit_minutes, calendar)
+        )
+        schedule_first_at = (
+            to_calendar_time(first_at, calendar)
+            if first_at is not None
+            else None
+        )
+
+        def persist_time(value: datetime) -> datetime:
+            return from_calendar_time(value, calendar)
+    else:
+        schedule_entered_at = entered_at
+        schedule_now = now
+        schedule_deadline = deadline or (entered_at + timedelta(minutes=rule.limit_minutes))
+        schedule_first_at = first_at
+
+        def persist_time(value: datetime) -> datetime:
+            return value
+
     if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
-        if first_at is None:
-            first_at = add_working_minutes(entered_at, rule.first_remind_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.first_remind_minutes)
-        if first_at <= now:
-            schedules.append(("due", first_at))
-    if deadline > now:
+        if schedule_first_at is None:
+            schedule_first_at = (
+                add_working_minutes(schedule_entered_at, rule.first_remind_minutes, calendar)
+                if use_working_calendar
+                else schedule_entered_at + timedelta(minutes=rule.first_remind_minutes)
+            )
+        if schedule_first_at <= schedule_now:
+            schedules.append(("due", persist_time(schedule_first_at)))
+    if schedule_deadline > schedule_now:
         return schedules
-    schedules.append(("overdue", deadline))
+    schedules.append(("overdue", persist_time(schedule_deadline)))
     if not rule.overdue_repeat_minutes:
         return schedules
-    repeat_at = add_working_minutes(deadline, rule.overdue_repeat_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else deadline + timedelta(minutes=rule.overdue_repeat_minutes)
-    while repeat_at <= now:
-        schedules.append(("overdue", repeat_at))
-        repeat_at = add_working_minutes(repeat_at, rule.overdue_repeat_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else repeat_at + timedelta(minutes=rule.overdue_repeat_minutes)
+    repeat_at = (
+        add_working_minutes(schedule_deadline, rule.overdue_repeat_minutes, calendar)
+        if use_working_calendar
+        else schedule_deadline + timedelta(minutes=rule.overdue_repeat_minutes)
+    )
+    while repeat_at <= schedule_now:
+        schedules.append(("overdue", persist_time(repeat_at)))
+        repeat_at = (
+            add_working_minutes(repeat_at, rule.overdue_repeat_minutes, calendar)
+            if use_working_calendar
+            else repeat_at + timedelta(minutes=rule.overdue_repeat_minutes)
+        )
     return schedules
 
 
@@ -69,14 +111,77 @@ async def _get_or_create_snapshot(db: AsyncSession, order: Order, rule: StageSla
         calendar = await load_calendar_snapshot(db, existing.calendar_id) if existing.calendar_mode == "working_day" else None
         return existing, calendar
     calendar = await load_calendar_snapshot(db, rule.calendar_id) if rule.calendar_mode == "working_day" else None
-    deadline = add_working_minutes(entered_at, rule.limit_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.limit_minutes)
+    if rule.calendar_mode == "working_day" and calendar:
+        entered_at_local = to_calendar_time(entered_at, calendar)
+        deadline = from_calendar_time(add_working_minutes(entered_at_local, rule.limit_minutes, calendar), calendar)
+    else:
+        deadline = entered_at + timedelta(minutes=rule.limit_minutes)
     first_at = None
     if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
-        first_at = add_working_minutes(entered_at, rule.first_remind_minutes, calendar) if rule.calendar_mode == "working_day" and calendar else entered_at + timedelta(minutes=rule.first_remind_minutes)
+        if rule.calendar_mode == "working_day" and calendar:
+            entered_at_local = to_calendar_time(entered_at, calendar)
+            first_at = from_calendar_time(add_working_minutes(entered_at_local, rule.first_remind_minutes, calendar), calendar)
+        else:
+            first_at = entered_at + timedelta(minutes=rule.first_remind_minutes)
     snapshot = StageSlaSnapshot(order_id=order.id, stage_code=order.current_stage_code, entered_at=entered_at, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, calendar_id=calendar.calendar_id if calendar else None, calendar_version=calendar.version if calendar else None, deadline_at=deadline, first_remind_at=first_at, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types_json=rule.recipient_types_json)
     db.add(snapshot)
     await db.flush()
     return snapshot, calendar
+
+
+async def repair_working_calendar_snapshots(db: AsyncSession) -> int:
+    """Recalculate active current-stage snapshots after enabling working calendars."""
+    rules_by_stage = {
+        rule.stage_code: rule
+        for rule in (await db.execute(select(StageSlaRule))).scalars().all()
+    }
+    rows = (
+        await db.execute(
+            select(StageSlaSnapshot, Order)
+            .join(Order, Order.id == StageSlaSnapshot.order_id)
+            .where(
+                Order.status.notin_(TERMINAL_ORDER_STATUSES),
+                StageSlaSnapshot.calendar_mode.in_(("natural", "working_day")),
+                StageSlaSnapshot.stage_code == Order.current_stage_code,
+                StageSlaSnapshot.entered_at == Order.current_stage_entered_at,
+            )
+        )
+    ).all()
+    calendars: dict[int | None, CalendarSnapshot | None] = {}
+    repaired = 0
+    for snapshot, _order in rows:
+        rule = rules_by_stage.get(snapshot.stage_code)
+        if rule is None or rule.calendar_mode != "working_day":
+            continue
+        calendar_key = rule.calendar_id
+        if calendar_key not in calendars:
+            calendars[calendar_key] = await load_calendar_snapshot(db, calendar_key)
+        calendar = calendars[calendar_key]
+        if calendar is None:
+            continue
+
+        entered_at_local = to_calendar_time(snapshot.entered_at, calendar)
+        snapshot.limit_minutes = rule.limit_minutes
+        snapshot.calendar_mode = "working_day"
+        snapshot.calendar_id = calendar.calendar_id
+        snapshot.calendar_version = calendar.version
+        snapshot.deadline_at = from_calendar_time(
+            add_working_minutes(entered_at_local, rule.limit_minutes, calendar),
+            calendar,
+        )
+        if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
+            snapshot.first_remind_at = from_calendar_time(
+                add_working_minutes(entered_at_local, rule.first_remind_minutes, calendar),
+                calendar,
+            )
+        else:
+            snapshot.first_remind_at = None
+        snapshot.overdue_repeat_minutes = rule.overdue_repeat_minutes
+        snapshot.recipient_types_json = rule.recipient_types_json
+        repaired += 1
+    if repaired:
+        await db.flush()
+    return repaired
 
 
 async def _recipient_userids(
