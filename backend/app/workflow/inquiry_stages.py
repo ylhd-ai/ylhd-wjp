@@ -28,7 +28,6 @@ PMC_PRODUCTION_PLAN_RELEASED = "pmc_production_plan_released"
 MATERIAL_PREPARATION = "material_preparation"
 MATERIAL_PICKING = "material_picking"
 PRODUCT_MANUFACTURING = "product_manufacturing"
-WIP_INSPECTION = "wip_inspection"
 FQC_SAMPLING = "fqc_sampling"
 INNER_PACKAGING = "inner_packaging"
 FINISHED_GOODS_STORED = "finished_goods_stored"
@@ -84,9 +83,8 @@ STAGES = (
     StageDefinition(PMC_PRODUCTION_PLAN_RELEASED, "生产计划下达", 3, MATERIAL_PREPARATION),
     StageDefinition(MATERIAL_PREPARATION, "备料", 3, MATERIAL_PICKING),
     StageDefinition(MATERIAL_PICKING, "领料", 4, PRODUCT_MANUFACTURING),
-    StageDefinition(PRODUCT_MANUFACTURING, "生产制造", 4, WIP_INSPECTION),
-    StageDefinition(WIP_INSPECTION, "过程检验（IPQC）", 4, FQC_SAMPLING),
-    StageDefinition(FQC_SAMPLING, "成品检验（FQC）", 4, INNER_PACKAGING),
+    StageDefinition(PRODUCT_MANUFACTURING, "生产制造", 4, FQC_SAMPLING),
+    StageDefinition(FQC_SAMPLING, "成品抽检", 4, INNER_PACKAGING),
     StageDefinition(INNER_PACKAGING, "内包装", 4, FINISHED_GOODS_STORED),
     StageDefinition(FINISHED_GOODS_STORED, "成品入库", 4, OUTER_PACKAGING),
     StageDefinition(OUTER_PACKAGING, "外包装", 4, SHIPMENT_APPLICATION),
