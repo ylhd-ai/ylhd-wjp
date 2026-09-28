@@ -18,7 +18,10 @@ def upgrade() -> None:
         sa.Column("event_type", sa.String(64), nullable=False),
         sa.Column("userid", sa.String(64), nullable=True),
         sa.Column("status", sa.String(16), nullable=False, server_default="received"),
-        sa.Column("payload_json", sa.Text(), nullable=False, server_default="{}"),
+        # MySQL rejects DEFAULT expressions on TEXT columns. The ORM model and
+        # event service provide the JSON value on insert, so no DB default is
+        # needed here.
+        sa.Column("payload_json", sa.Text(), nullable=False),
         sa.Column("error_message", sa.Text(), nullable=True),
         sa.Column("received_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
         sa.Column("processed_at", sa.DateTime(), nullable=True),
