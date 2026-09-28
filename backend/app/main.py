@@ -17,6 +17,8 @@ from app.erp.gateway import SharedErpGateway
 from app.erp.kingdee_client import KingdeeClient
 from app.erp.sync_scheduler import run_erp_sync_loop
 from app.workflow.reminder_service import run_stage_sla_reminder_loop
+from app.wecom.routes import router as wecom_router
+from app.wecom.scheduler import run_wecom_sync_loop
 
 settings = get_settings()
 
@@ -44,10 +46,12 @@ app.include_router(erp_router)
 app.include_router(calendar_admin_router)
 app.include_router(developer_router)
 app.include_router(personal_tasks_router)
+app.include_router(wecom_router)
 
 activity_cleanup_task: asyncio.Task | None = None
 stage_sla_reminder_task: asyncio.Task | None = None
 erp_sync_task: asyncio.Task | None = None
+wecom_sync_task: asyncio.Task | None = None
 erp_gateway: SharedErpGateway | None = None
 
 
@@ -57,17 +61,18 @@ async def initialize_runtime_state():
     async with async_session() as db:
         await initialize_recent_activity(db)
         await db.commit()
-    global activity_cleanup_task, stage_sla_reminder_task, erp_sync_task, erp_gateway
+    global activity_cleanup_task, stage_sla_reminder_task, erp_sync_task, erp_gateway, wecom_sync_task
     erp_gateway = SharedErpGateway(KingdeeClient(settings))
     app.state.erp_gateway = erp_gateway
     activity_cleanup_task = asyncio.create_task(run_cleanup_loop())
     stage_sla_reminder_task = asyncio.create_task(run_stage_sla_reminder_loop())
     erp_sync_task = asyncio.create_task(run_erp_sync_loop(erp_gateway))
+    wecom_sync_task = asyncio.create_task(run_wecom_sync_loop())
 
 
 @app.on_event("shutdown")
 async def stop_dashboard_activity_cleanup():
-    tasks = [task for task in (activity_cleanup_task, stage_sla_reminder_task, erp_sync_task) if task is not None]
+    tasks = [task for task in (activity_cleanup_task, stage_sla_reminder_task, erp_sync_task, wecom_sync_task) if task is not None]
     for task in tasks:
         task.cancel()
     if tasks:

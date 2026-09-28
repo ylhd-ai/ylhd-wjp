@@ -21,6 +21,7 @@ from app.workflow.level_models import (
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog
 from app.admin.models import AdminAuditLog
 from app.personal_tasks.models import PersonalTask
+from app.wecom.models import WeComEventLog
 
 config = context.config
 if config.config_file_name is not None:

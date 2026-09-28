@@ -15,6 +15,10 @@
       ERP 状态已接入系统，配置中不显示占位提示；“允许在线编辑”只能编辑已有文件，不能上传新文件。
     </n-alert>
 
+    <n-alert v-if="currentRuleGap" type="warning" :show-icon="true">
+      节点 {{ currentRuleGap.stage_name }} 的原处理人已离职，当前没有有效处理人。完成人员交接前，新订单不能进入该节点。
+    </n-alert>
+
     <section class="editor-grid">
       <n-card title="固定节点目录" class="catalog-card" :bordered="false">
         <n-spin :show="loading">
@@ -125,7 +129,7 @@ import {
   NForm, NFormItem, NFormItemGi, NGrid, NRadio, NRadioGroup, NSelect, NSpace, NSpin,
   NSwitch, NTag, useMessage,
 } from 'naive-ui'
-import { getAdminUsers, getStageConfigs, updateStageConfig } from '../api/config'
+import { getAdminUsers, getStageConfigs, getWeComHandoverGaps, updateStageConfig } from '../api/config'
 import { formatDateTime } from '../utils/time'
 
 const message = useMessage()
@@ -136,6 +140,7 @@ const rules = ref([])
 const users = ref([])
 const selectedStageCode = ref(null)
 const expandedPhases = ref([])
+const handoverGaps = ref([])
 
 const phaseLabels = { 1: '询案阶段', 2: '立项开发阶段', 3: 'PMC 阶段', 4: '生产阶段', 5: '出货阶段', 6: '结案完成阶段' }
 const phases = computed(() => {
@@ -149,7 +154,8 @@ const phases = computed(() => {
 })
 const currentRule = computed(() => rules.value.find(rule => rule.stage_code === selectedStageCode.value) || null)
 const currentPhaseLabel = computed(() => phaseLabels[currentRule.value?.parent_node_id] || '节点规则')
-const userOptions = computed(() => users.value.filter(user => user.is_active !== false).map(user => ({ label: user.display_name || user.wecom_userid || `用户 ${user.id}`, value: user.id })))
+const currentRuleGap = computed(() => handoverGaps.value.find(gap => gap.stage_code === currentRule.value?.stage_code) || null)
+const userOptions = computed(() => users.value.filter(user => user.is_active !== false && user.wecom_status !== 0).map(user => ({ label: user.display_name || user.wecom_userid || `用户 ${user.id}`, value: user.id })))
 const targetOptions = computed(() => rules.value.filter(rule => rule.enabled && rule.stage_code !== currentRule.value?.stage_code).map(rule => ({ label: rule.stage_name, value: rule.stage_code })))
 
 function normalizeRule(rule) {
@@ -180,9 +186,10 @@ async function loadPage() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [configResponse, usersResponse] = await Promise.all([getStageConfigs(), getAdminUsers()])
+    const [configResponse, usersResponse, gapResponse] = await Promise.all([getStageConfigs(), getAdminUsers(), getWeComHandoverGaps()])
     rules.value = (configResponse.data || []).map(normalizeRule)
     users.value = usersResponse.data || []
+    handoverGaps.value = gapResponse.data || []
     if (!rules.value.some(rule => rule.stage_code === selectedStageCode.value)) selectedStageCode.value = null
   } catch (error) {
     errorMessage.value = errorDetail(error, '流程节点配置加载失败，请稍后重试。')

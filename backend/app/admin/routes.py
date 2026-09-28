@@ -16,6 +16,8 @@ from app.workflow.inquiry_stages import STAGES
 from app.workflow.level_models import OrderStageAssignee
 from app.workflow.config_models import StageReminderLog, StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.calendar_models import WorkCalendar
+from app.wecom import service as wecom_service
+from app.wecom.client import WeComApiError, WeComClient
 
 router = APIRouter(prefix="/api/admin", tags=["管理后台"])
 _RECIPIENT_TYPES = {"assignee", "creator", "admin"}
@@ -87,7 +89,7 @@ async def list_users(db: AsyncSession = Depends(get_db), current_user: User = De
     return [schemas.AdminUserOut(
         id=user.id, wecom_userid=user.wecom_userid, display_name=user.display_name,
         role=user.role, is_active=user.is_active, wecom_status=user.wecom_status,
-        can_create_orders=user.can_create_orders, department_id=user.department_id, assigned_stage_codes=assigned_codes.get(user.id, []),
+        can_create_orders=user.can_create_orders, department_id=user.department_id, wecom_synced_at=user.wecom_synced_at, assigned_stage_codes=assigned_codes.get(user.id, []),
     ) for user in result.scalars().all()]
 
 
@@ -115,8 +117,36 @@ async def update_user(user_id: int, body: schemas.AdminUserUpdate, db: AsyncSess
     return schemas.AdminUserOut(
         id=user.id, wecom_userid=user.wecom_userid, display_name=user.display_name,
         role=user.role, is_active=user.is_active, wecom_status=user.wecom_status,
-        can_create_orders=user.can_create_orders, department_id=user.department_id, assigned_stage_codes=(await _assigned_stage_codes_by_user(db)).get(user.id, []),
+        can_create_orders=user.can_create_orders, department_id=user.department_id, wecom_synced_at=user.wecom_synced_at, assigned_stage_codes=(await _assigned_stage_codes_by_user(db)).get(user.id, []),
     )
+
+
+@router.post("/wecom/sync-users", response_model=dict)
+async def sync_wecom_users(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        async with WeComClient() as client:
+            external_users = await client.list_users()
+        result = await wecom_service.sync_users(db, external_users)
+        await _write_audit(db, admin, "wecom_user_sync", "wecom:contacts", result.__dict__)
+        return {**result.__dict__, "synced_at": result.synced_at.isoformat()}
+    except WeComApiError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+@router.get("/wecom/handover-gaps", response_model=list[schemas.HandoverGapOut])
+async def list_wecom_handover_gaps(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    del admin
+    return [schemas.HandoverGapOut(**gap.__dict__) for gap in await wecom_service.get_handover_gaps(db)]
+
+
+@router.post("/wecom/handover/{stage_code}", response_model=dict)
+async def update_wecom_handover(stage_code: str, body: schemas.HandoverUpdate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        await wecom_service.add_handover_assignee(db, stage_code=stage_code, user_id=body.replacement_user_id)
+    except (LookupError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    await _write_audit(db, admin, "wecom_handover", f"stage:{stage_code}", body.model_dump())
+    return {"stage_code": stage_code, "replacement_user_id": body.replacement_user_id, "message": "人员交接已完成"}
 
 
 @router.get("/config/transitions", response_model=list[schemas.NodeTransitionOut])

@@ -26,6 +26,8 @@ class AdminUserOut(BaseModel):
     is_active: bool
     wecom_status: int
     can_create_orders: bool = False
+    department_id: int | None = None
+    wecom_synced_at: datetime | None = None
     assigned_stage_codes: list[str] = []
 
     class Config:
@@ -35,6 +37,18 @@ class AdminUserOut(BaseModel):
 class AdminUserUpdate(BaseModel):
     role: Optional[str] = None
     can_create_orders: Optional[bool] = None
+    department_id: Optional[int] = None
+
+
+class HandoverGapOut(BaseModel):
+    stage_code: str
+    stage_name: str
+    assignee_user_ids: list[int] = Field(default_factory=list)
+    inactive_assignees: list[str] = Field(default_factory=list)
+
+
+class HandoverUpdate(BaseModel):
+    replacement_user_id: int
 
 
 class NodeTransitionOut(BaseModel):
@@ -136,3 +150,9 @@ class WeComIntegrationStatusOut(BaseModel):
     trusted_domain_required: bool
     https_required: bool
     callback_path: str
+    callback_configured: bool = False
+    last_event_at: datetime | None = None
+    last_full_sync_at: datetime | None = None
+    pending_events: int = 0
+    failed_events: int = 0
+    pending_handovers: int = 0

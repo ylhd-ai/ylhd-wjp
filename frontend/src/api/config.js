@@ -3,6 +3,9 @@ import api from './index'
 // Users (admin)
 export function getAdminUsers() { return api.get('/admin/users') }
 export function updateAdminUser(id, data) { return api.put('/admin/users/' + id, data) }
+export const syncWeComUsers = () => api.post('/admin/wecom/sync-users')
+export const getWeComHandoverGaps = () => api.get('/admin/wecom/handover-gaps')
+export const updateWeComHandover = (stageCode, replacementUserId) => api.post(`/admin/wecom/handover/${stageCode}`, { replacement_user_id: replacementUserId })
 // Node-level workflow configuration. Each update takes effect immediately.
 export const getStageConfigs = () => api.get('/admin/config/stages')
 export const updateStageConfig = (stageCode, body) => api.put(`/admin/config/stages/${stageCode}`, body)

@@ -179,7 +179,18 @@ async def _get_rule_for_stage(db: AsyncSession, order: Order, stage_code: str):
         current_stage_code=stage_code,
     )
     try:
-        return await get_order_stage_rule(db, lookup_order)
+        rule = await get_order_stage_rule(db, lookup_order)
+        if rule.enabled and "manual" in rule.completion_modes:
+            active_count = await db.scalar(
+                select(func.count(User.id)).where(
+                    User.id.in_(rule.assignee_user_ids),
+                    User.is_active.is_(True),
+                    User.wecom_status == 1,
+                )
+            ) or 0
+            if active_count == 0:
+                raise ValueError("目标流程节点未配置有效处理人，完成交接后才能继续流转")
+        return rule
     except LookupError as exc:
         raise ValueError("完成目标未配置可用的流程规则") from exc
 

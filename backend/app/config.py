@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     wecom_agentid: int = 1000002
     wecom_secret: str = ""
     wecom_contact_secret: str = ""
+    wecom_callback_token: str = ""
+    wecom_encoding_aes_key: str = ""
+    wecom_sync_interval_minutes: int = 30
     app_base_url: str = "http://localhost:8000"
     app_internal_url: str = "http://backend:8001"
 

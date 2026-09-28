@@ -1,4 +1,6 @@
 """Developer administrator API schemas."""
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -48,3 +50,9 @@ class DeveloperWeComStatusOut(BaseModel):
     trusted_domain_required: bool
     https_required: bool
     callback_path: str
+    callback_configured: bool = False
+    last_event_at: datetime | None = None
+    last_full_sync_at: datetime | None = None
+    pending_events: int = 0
+    failed_events: int = 0
+    pending_handovers: int = 0

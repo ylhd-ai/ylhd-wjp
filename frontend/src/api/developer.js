@@ -7,3 +7,5 @@ export const resetDeveloperUserPassword = (id, password) => api.put(`/developer/
 export const getDeveloperErpConfig = () => api.get('/developer/erp/config')
 export const updateDeveloperErpConfig = data => api.put('/developer/erp/config', data)
 export const getSystemHealth = () => api.get('/health')
+export const getWeComStatus = () => api.get('/developer/wecom/status')
+export const syncDeveloperWeComUsers = () => api.post('/developer/users/sync')
