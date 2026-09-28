@@ -58,6 +58,7 @@ class ErpDetailOut(BaseModel):
     last_material_sync_at: str | None = None
     next_sync_at: str | None = None
     document_status: str | None = None
+    mrp_status: str | None = None
     customer_name: str | None = None
     quantity: str | None = None
     delivery_date: str | None = None

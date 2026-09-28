@@ -124,7 +124,7 @@
       <div class="detail-grid">
         <section class="node-panel panel">
           <div class="panel-heading"><div><span class="section-kicker">{{ phaseName }}</span><h2>阶段节点</h2></div><span class="node-count">{{ phaseStages.length }} 个节点</span></div>
-          <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stage.source === 'erp' ? (stageState(stage.code) === 'current' ? '后台自动同步中' : '由 ERP 自动判断') : stageState(stage.code) === 'current' ? '当前待处理' : stageState(stage.code) === 'done' ? '已完成' : '未到达' }}</p></div><n-tag v-if="stage.source === 'erp'" size="small" type="info">ERP</n-tag></article></div>
+          <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stageDescription(stage) }}</p></div><n-tag v-if="stage.source === 'erp'" size="small" type="info">ERP</n-tag></article></div>
         </section>
         <aside class="side-column">
           <section class="panel branch-card"><span class="section-kicker">订单状态</span><h2>{{ phaseName }}</h2><div class="branch-state"><span>当前节点</span><strong>{{ currentStageName }}</strong><p>{{ isErpTrackingStage ? '后台自动同步中，满足条件后自动流转。' : '计划订单下推和最终齐料确认由人工完成。' }}</p></div></section>
@@ -209,6 +209,19 @@ function stageState(code) {
   if (isOrderCompleted.value) return 'done'
   const index = stages.findIndex(stage => stage.code === code)
   return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending'
+}
+function erpStageResult(stage) {
+  const code = stage.code
+  const status = String(
+    code === 'erp_order_reviewed' ? erpDetail.value?.document_status : erpDetail.value?.mrp_status,
+  ).trim().toUpperCase()
+  if (code === 'erp_order_reviewed') return status === 'C' ? '已通过' : '待审批'
+  if (code === 'pmc_calculation_complete') return status === '1' ? '已运算' : '未运算'
+  return stageState(code) === 'current' ? '后台自动同步中' : '由 ERP 自动判断'
+}
+function stageDescription(stage) {
+  if (stage.source === 'erp') return erpStageResult(stage)
+  return stageState(stage.code) === 'current' ? '当前待处理' : stageState(stage.code) === 'done' ? '已完成' : '未到达'
 }
 function formatTime(value) { return formatDateTime(value) }
 function openFileFolder(folder) { currentFilePath.value = folder.path }

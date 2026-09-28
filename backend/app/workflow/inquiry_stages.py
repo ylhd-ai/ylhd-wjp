@@ -71,7 +71,7 @@ STAGES = (
     StageDefinition(CONTRACT_CONFIRM, "合同评审", 1, CUSTOMER_ORDER, allows_material_files=True),
     StageDefinition(CUSTOMER_ORDER, "客户订单确认", 1, PROJECT_FORM_SUBMIT, allows_material_files=True),
     StageDefinition(PROJECT_FORM_SUBMIT, "立项申请提交", 2, PROJECT_FORM_SUPPLEMENT, allows_material_files=True),
-    StageDefinition(PROJECT_FORM_SUPPLEMENT, "立项资料补充", 2, PRODUCT_BOM_CREATED, allows_material_files=True, project_no_required=True),
+    StageDefinition(PROJECT_FORM_SUPPLEMENT, "补充立项号", 2, PRODUCT_BOM_CREATED, allows_material_files=True, project_no_required=True),
     StageDefinition(PRODUCT_BOM_CREATED, "产品 BOM 创建", 2, PROJECT_MATERIALS_COMPLETE, allows_material_files=True),
     StageDefinition(PROJECT_MATERIALS_COMPLETE, "立项资料齐套", 2, ERP_ORDER_SUBMITTED, allows_material_files=True),
     StageDefinition(ERP_ORDER_SUBMITTED, "ERP 订单提交", 3, ERP_ORDER_REVIEWED),

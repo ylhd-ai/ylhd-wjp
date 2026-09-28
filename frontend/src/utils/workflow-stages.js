@@ -16,7 +16,7 @@ export const workflowStages = [
   { code: 'contract_confirm', label: '合同评审', phaseId: 1 },
   { code: 'customer_order', label: '客户订单确认', phaseId: 1 },
   { code: 'project_form_submit', label: '立项申请提交', phaseId: 2 },
-  { code: 'project_form_supplement', label: '立项资料补充', phaseId: 2 },
+  { code: 'project_form_supplement', label: '补充立项号', phaseId: 2 },
   { code: 'product_bom_created', label: '产品 BOM 创建', phaseId: 2 },
   { code: 'project_materials_complete', label: '立项资料齐套', phaseId: 2 },
   { code: 'erp_order_submitted', label: 'ERP 订单提交', phaseId: 3 },
