@@ -5,8 +5,6 @@
         <h1>订单流转总览</h1>
         <p>聚焦订单所在阶段、当前待办、ERP 同步与异常分支。</p>
       </div>
-      <n-button type="primary" :loading="loading" @click="goOrders()">查看订单列表
-      </n-button>
     </header>
 
     <n-alert v-if="errorMessage" class="dashboard-alert" type="error" :show-icon="true">
@@ -75,7 +73,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NEmpty } from 'naive-ui'
+import { NAlert, NEmpty } from 'naive-ui'
 import { getOverview, getNodeDistribution, getSummary, ssePath } from '../api/dashboard'
 import { useSSE } from '../hooks/useSSE'
 import { orderDetailLocation } from '../utils/order-navigation'

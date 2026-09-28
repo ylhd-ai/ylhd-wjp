@@ -84,7 +84,7 @@
       </n-spin>
     </section>
 
-    <n-modal v-model:show="showModal" preset="card" :title="editingTask ? '编辑个人事项' : '新建个人事项'" class="task-modal">
+    <n-modal v-model:show="showModal" preset="card" :title="editingTask ? '编辑个人事项' : '新建个人事项'" class="task-modal" style="width: 520px">
       <n-form ref="formRef" :model="form" :rules="rules" label-placement="top">
         <n-form-item label="事项标题" path="title"><n-input v-model:value="form.title" placeholder="请输入事项标题" maxlength="100" show-count /></n-form-item>
         <n-form-item label="备注"><n-input v-model:value="form.note" type="textarea" placeholder="补充说明（可选）" :autosize="{ minRows: 3, maxRows: 5 }" maxlength="500" /></n-form-item>
@@ -249,7 +249,7 @@ onMounted(fetchTasks)
 .task-order-meta { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 10px; color: #71819a; font-size: 13px; }.task-meta { margin: 10px 0 0; color: #71819a; font-size: 13px; }
 .task-status { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #edf1f6; color: #71819a; font-size: 12px; }.task-due { padding: 4px 8px; border-radius: 4px; color: #2666a8; background: #eef4fb; white-space: nowrap; }.task-due.overdue { color: #d94a5e; background: #fff0f2; }.task-due.completed { color: #158260; background: #e7f7f0; }
 .task-actions { display: flex; align-items: flex-start; gap: 7px; }.state-message { margin: 14px 0; }.empty-state { padding: 55px 20px; color: #71819a; text-align: center; }.empty-state h3 { margin: 12px 0 5px; color: #36455b; }.empty-state p { margin: 0 0 18px; font-size: 13px; }.empty-icon { display: inline-flex; width: 42px; height: 42px; align-items: center; justify-content: center; border-radius: 50%; color: #168a65; background: #e7f6ef; font-size: 20px; }
-.task-modal { width: 560px; }.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+.task-modal { width: 520px; max-width: calc(100vw - 32px); }.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 @media (max-width: 1050px) { .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.task-toolbar { grid-template-columns: repeat(2, minmax(150px, 1fr)); }.task-search { grid-column: 1 / -1; } }
-@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; }.task-toolbar { grid-template-columns: 1fr; }.task-search { grid-column: auto; }.task-tabs { gap: 8px; overflow-x: auto; }.task-card { grid-template-columns: 1fr; }.task-actions { justify-content: flex-start; }.task-order-meta { gap: 8px 18px; }.task-modal { width: calc(100vw - 32px); }.form-row { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .page-heading { align-items: flex-start; flex-direction: column; }.task-toolbar { grid-template-columns: 1fr; }.task-search { grid-column: auto; }.task-tabs { gap: 8px; overflow-x: auto; }.task-card { grid-template-columns: 1fr; }.task-actions { justify-content: flex-start; }.task-order-meta { gap: 8px 18px; }.form-row { grid-template-columns: 1fr; } }
 </style>
