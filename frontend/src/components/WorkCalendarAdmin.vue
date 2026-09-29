@@ -6,7 +6,7 @@
         <h2>{{ view === 'holiday' ? '节假日与批量调整' : '工作日历模板' }}</h2>
         <p>{{ view === 'holiday' ? '维护节假日、调休工作日和特殊班次，支持手工修改与表格文件导入。' : '维护单休、双休、大小周模板，供流程节点选择使用。' }}</p>
       </div>
-      <n-button size="small" secondary :loading="loading" @click="loadCalendars">刷新日历</n-button>
+      <n-button size="small" secondary :loading="loading" @click="runWithPreservedScroll(loadCalendars)">刷新日历</n-button>
     </header>
 
     <n-alert v-if="view === 'calendar'" type="info" :show-icon="false" class="calendar-hint">
@@ -107,6 +107,7 @@
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NDataTable, NDatePicker, NForm, NFormItem, NFormItemGi, NGrid, NInput, NModal, NSpace, NSelect, NSwitch, NText, useDialog, useMessage } from 'naive-ui'
 import { batchCalendarExceptions, createWorkCalendar, deleteCalendarException, getCalendarExceptions, getWorkCalendars, importCalendarExceptions, updateCalendarException, updateWorkCalendar } from '../api/config'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const props = defineProps({ view: { type: String, default: 'calendar' } })
 const message = useMessage()

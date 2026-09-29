@@ -96,7 +96,7 @@ export function buildMenuOptions(store) {
 </script>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   NConfigProvider, NLayout, NLayoutSider, NLayoutHeader, NLayoutContent,
@@ -106,6 +106,7 @@ import {
 import { useUserStore } from '../stores/user'
 import { useAuth } from '../hooks/useAuth'
 import { changePassword, getSessionStatus, touchSession } from '../api/auth'
+import { getLayoutScrollContainer, restoreRouteScrollPosition, saveRouteScrollPosition } from '../utils/scroll-position'
 
 const router = useRouter()
 const route = useRoute()
@@ -120,6 +121,8 @@ let sessionReplacementHandled = false
 let logoutStarted = false
 let lastActivityTouchAt = 0
 let activityTouchInFlight = false
+let pageScrollContainer = null
+let stopScrollRestore = null
 const passwordForm = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 
 const activeKey = computed(() => route.path)
@@ -139,6 +142,15 @@ const userMenuOptions = [
 ]
 
 function handleMenu(key) { router.push(key) }
+function saveCurrentRouteScroll() {
+  if (!pageScrollContainer) return
+  saveRouteScrollPosition(route.fullPath, { top: pageScrollContainer.scrollTop, left: pageScrollContainer.scrollLeft })
+}
+async function restoreCurrentRouteScroll() {
+  await nextTick()
+  stopScrollRestore?.()
+  stopScrollRestore = restoreRouteScrollPosition(route.fullPath, { container: pageScrollContainer })
+}
 function openPassword() {
   passwordForm.currentPassword = ''
   passwordForm.newPassword = ''
@@ -182,6 +194,10 @@ async function handleActivity() {
   }
 }
 onMounted(() => {
+  pageScrollContainer = getLayoutScrollContainer()
+  pageScrollContainer?.addEventListener('scroll', saveCurrentRouteScroll, { passive: true })
+  window.addEventListener('beforeunload', saveCurrentRouteScroll)
+  restoreCurrentRouteScroll()
   window.addEventListener('session-replaced', handleSessionReplaced)
   window.addEventListener('pointerdown', handleActivity)
   window.addEventListener('keydown', handleActivity)
@@ -191,6 +207,10 @@ onMounted(() => {
   checkSession()
 })
 onUnmounted(() => {
+  saveCurrentRouteScroll()
+  stopScrollRestore?.()
+  pageScrollContainer?.removeEventListener('scroll', saveCurrentRouteScroll)
+  window.removeEventListener('beforeunload', saveCurrentRouteScroll)
   if (sessionTimer) window.clearInterval(sessionTimer)
   window.removeEventListener('session-replaced', handleSessionReplaced)
   window.removeEventListener('pointerdown', handleActivity)

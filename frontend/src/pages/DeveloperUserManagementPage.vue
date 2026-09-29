@@ -6,7 +6,7 @@
         <p>开发者管理员负责账号生命周期、登录密码和启用状态；此页面不展示订单、客户或金额数据。</p>
       </div>
       <n-space>
-        <n-button :loading="loading" @click="loadUsers">刷新</n-button>
+        <n-button :loading="loading" @click="runWithPreservedScroll(loadUsers)">刷新</n-button>
         <n-button type="primary" @click="showCreate = true">新建账号</n-button>
       </n-space>
     </header>
@@ -47,6 +47,7 @@
 import { h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NSwitch, NTag, useMessage } from 'naive-ui'
 import { createDeveloperUser, getDeveloperUsers, resetDeveloperUserPassword, updateDeveloperUserStatus } from '../api/developer'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const message = useMessage()
 const users = ref([])

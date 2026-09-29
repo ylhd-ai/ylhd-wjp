@@ -5,7 +5,7 @@
         <h1>ERP 接入配置</h1>
         <p>开发者管理员可调整后台刷新开关和周期；金蝶账号、密码仍由环境变量提供。</p>
       </div>
-      <n-button :loading="loading" @click="loadConfig">重新加载</n-button>
+      <n-button :loading="loading" @click="runWithPreservedScroll(loadConfig)">重新加载</n-button>
     </header>
 
     <n-alert v-if="messageText" :type="messageType" :show-icon="true">{{ messageText }}</n-alert>
@@ -56,6 +56,7 @@
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NForm, NFormItem, NInputNumber, NSwitch, NTag, useMessage } from 'naive-ui'
 import { getDeveloperErpConfig as getErpConfig, updateDeveloperErpConfig } from '../api/developer'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const message = useMessage()
 const config = ref(null)

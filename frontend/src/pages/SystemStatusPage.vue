@@ -5,7 +5,7 @@
         <h1>企业微信通讯录状态</h1>
         <p>查看企微事件接收、数据核对和人员交接情况。</p>
       </div>
-      <n-button :loading="loading" type="primary" @click="loadStatus">刷新状态</n-button>
+      <n-button :loading="loading" type="primary" @click="runWithPreservedScroll(loadStatus)">刷新状态</n-button>
     </header>
     <n-alert v-if="errorMessage" type="error">{{ errorMessage }}</n-alert>
     <section class="metric-grid">
@@ -42,6 +42,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDescriptions, NDescriptionsItem, NTag } from 'naive-ui'
 import { getWeComStatus } from '../api/developer'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const loading = ref(false)
 const errorMessage = ref('')

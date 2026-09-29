@@ -2,7 +2,7 @@
   <section class="user-management-page">
     <header class="page-heading">
       <div><h1>人员业务权限</h1><p>企微人员自动同步；角色、订单权限和流程节点由业务管理员维护。</p></div>
-      <n-button :loading="loading" @click="refreshAll">立即核对通讯录</n-button>
+      <n-button :loading="loading" @click="runWithPreservedScroll(refreshAll)">立即核对通讯录</n-button>
     </header>
     <n-alert v-if="handoverGaps.length" type="warning" :show-icon="true">
       <template #header>需要处理的人员交接</template>
@@ -44,6 +44,7 @@ import { computed, h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NModal, NSelect, NSpace, NSwitch, NTabPane, NTabs, NTag, NText, useMessage } from 'naive-ui'
 import { getAdminUsers, getDepartments, getWeComHandoverGaps, syncWeComUsers, updateAdminUser, updateWeComHandover } from '../api/config'
 import { stageLabels } from '../utils/constants'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const message = useMessage()
 const users = ref([])

@@ -5,7 +5,7 @@
         <h1>流程节点配置</h1>
         <p>配置按节点单独保存，保存后立即对尚未流转到该节点的订单生效。</p>
       </div>
-      <n-button :loading="loading" @click="loadPage">重新加载</n-button>
+      <n-button :loading="loading" @click="runWithPreservedScroll(loadPage)">重新加载</n-button>
     </header>
 
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
@@ -131,6 +131,7 @@ import {
 } from 'naive-ui'
 import { getAdminUsers, getStageConfigs, getWeComHandoverGaps, updateStageConfig } from '../api/config'
 import { formatDateTime } from '../utils/time'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const message = useMessage()
 const loading = ref(false)

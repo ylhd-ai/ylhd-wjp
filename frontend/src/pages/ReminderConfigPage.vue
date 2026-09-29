@@ -7,7 +7,7 @@
         <p>统一维护节点时限、工作日历和异常提醒规则，让每个流程节点的责任和时间边界清晰可见。</p>
       </div>
       <div class="heading-actions">
-        <n-button type="primary" :loading="loading" @click="loadPage">刷新配置</n-button>
+        <n-button type="primary" :loading="loading" @click="runWithPreservedScroll(loadPage)">刷新配置</n-button>
       </div>
     </header>
 
@@ -88,7 +88,7 @@
           <h2>异常提醒日志</h2>
           <p>仅展示逾期异常提醒，不展示正常到期提醒。</p>
         </div>
-        <n-button v-if="activeTab === 'logs'" secondary :loading="logsLoading" @click="loadLogs">刷新日志</n-button>
+        <n-button v-if="activeTab === 'logs'" secondary :loading="logsLoading" @click="runWithPreservedScroll(loadLogs)">刷新日志</n-button>
       </div>
       <n-data-table
         :columns="logColumns"
@@ -137,6 +137,7 @@
 
 <script setup>
 import { computed, h, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert, NButton, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NDataTable,
   NEmpty, NForm, NFormItem, NFormItemGi, NGrid, NInput, NInputNumber, NModal, NRadio,
@@ -145,8 +146,11 @@ import {
 import { getReminderLogs, getSlaRules, getWorkCalendars, updateSlaRule } from '../api/config'
 import WorkCalendarAdmin from '../components/WorkCalendarAdmin.vue'
 import { formatDateTime } from '../utils/time'
+import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const message = useMessage()
+const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const logsLoading = ref(false)
 const saving = ref(false)
@@ -156,7 +160,7 @@ const rules = ref([])
 const reminderLogs = ref([])
 const calendars = ref([])
 const expandedPhases = ref([])
-const activeTab = ref('node')
+const activeTab = ref(route.query.tab || 'node')
 const showEditor = ref(false)
 const editingRule = ref(null)
 const logPage = ref(1)
@@ -308,6 +312,7 @@ function changeLogPage(page) {
 }
 
 watch(activeTab, tab => {
+  router.replace({ query: { ...route.query, tab: tab === 'node' ? undefined : tab } })
   if (tab === 'logs') loadLogs()
 })
 
