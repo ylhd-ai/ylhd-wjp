@@ -79,12 +79,12 @@
         </n-alert>
         <n-alert v-else-if="editorSaveState === 'error'" type="error" :show-icon="true">{{ editorSaveError }}
         </n-alert>
-        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :disabled="editorSaveBlocked" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary :disabled="editorSaveBlocked" @click="openReject">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :disabled="editorSaveBlocked" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canCompleteStage && specialTargetCodes.length" type="warning" secondary :disabled="editorSaveBlocked" :loading="submitting" @click="onSpecialSkipClick">无需运算</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary :disabled="editorSaveBlocked" @click="openReject">驳回</n-button></div>
       </section>
 
       <section v-else class="flow-only panel">
         <div><span class="section-kicker">节点操作</span><h2>{{ currentStageName }}</h2><p>资料已归档。确认当前工作完成后，订单将流转至下一节点。</p></div>
-        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :disabled="editorSaveBlocked" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary :disabled="editorSaveBlocked" @click="openReject">驳回</n-button></div>
+        <div class="flow-actions"><n-button v-if="canCompleteStage && !isErpSubmitStage" type="primary" :disabled="editorSaveBlocked" :loading="submitting" @click="onCompleteClick">完成并流转</n-button><n-button v-if="canCompleteStage && specialTargetCodes.length" type="warning" secondary :disabled="editorSaveBlocked" :loading="submitting" @click="onSpecialSkipClick">无需运算</n-button><n-button v-if="canRejectStage && rejectTargets.length" type="error" secondary :disabled="editorSaveBlocked" @click="openReject">驳回</n-button></div>
       </section>
 
       <section v-if="showErpBind" class="panel erp-panel">
@@ -134,7 +134,7 @@
     </main>
     <n-modal v-model:show="showBasicInfoEditor" :mask-closable="false"><n-card title="信息修改" style="width:520px"><div class="basic-info-form"><n-form-item label="客户" required><n-input v-model:value="customerNameDraft" maxlength="128" placeholder="请输入客户名称" /></n-form-item><n-form-item label="客户等级"><n-input v-model:value="customerLevelDraft" maxlength="64" placeholder="请输入客户等级" /></n-form-item><n-form-item label="数量"><n-input-number v-model:value="quantityDraft" :min="0" :precision="4" placeholder="请输入数量" /></n-form-item></div><n-space justify="end"><n-button @click="showBasicInfoEditor=false">取消</n-button><n-button type="primary" :loading="basicInfoSaving" :disabled="!customerNameDraft.trim()" @click="saveBasicInfo">保存</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
-    <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card title="选择流转目标" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" placeholder="请选择完成后的目标节点" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget)">确认流转</n-button></n-space></n-card></n-modal>
+     <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card :title="completeTransitionKey === 'skip' ? '选择“无需运算”目标' : '选择流转目标'" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" :placeholder="completeTransitionKey === 'skip' ? '请选择跳过运算后的目标节点' : '请选择完成后的目标节点'" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget, completeTransitionKey)">{{ completeTransitionKey === 'skip' ? '确认无需运算' : '确认流转' }}</n-button></n-space></n-card></n-modal>
     <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="handleEditorCloseRequested" /></n-card></n-modal>
   </n-spin>
 </template>
@@ -157,7 +157,7 @@ import { runWithPreservedScroll } from '../utils/scroll-position'
 
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const dialog = useDialog(); const userStore = useUserStore()
-const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), showBasicInfoEditor = ref(false), basicInfoSaving = ref(false), customerNameDraft = ref(''), customerLevelDraft = ref(''), quantityDraft = ref(null)
+const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), completeTransitionKey = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), showBasicInfoEditor = ref(false), basicInfoSaving = ref(false), customerNameDraft = ref(''), customerLevelDraft = ref(''), quantityDraft = ref(null)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const downloadingAll = ref(false)
@@ -191,9 +191,10 @@ const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.cur
 const showErpPanel = computed(() => Boolean(erpDetail.value?.bound) && (isErpTrackingStage.value || showErpMaterialDetails.value))
 const editorSaveBlocked = computed(() => editorSaveState.value !== 'ready')
 const completionTargets = computed(() => order.value?.completion_target_stage_codes || [])
+const specialTargetCodes = computed(() => order.value?.special_target_stage_codes?.skip || [])
 const rejectTargets = computed(() => order.value?.reject_target_stage_codes || [])
 const toStageOption = code => ({ label: labels[code] || code, value: code })
-const completeTargetOptions = computed(() => completionTargets.value.map(toStageOption))
+const completeTargetOptions = computed(() => (completeTransitionKey.value === 'skip' ? specialTargetCodes.value : completionTargets.value).map(toStageOption))
 const rejectTargetOptions = computed(() => rejectTargets.value.map(toStageOption))
 const isOrderCompleted = computed(() => order.value?.status === 'completed')
 const phaseRail = computed(() => {
@@ -361,9 +362,10 @@ async function refreshErp() {
     erpLoading.value = false
   }
 }
-function onCompleteClick() { if (editorSaveBlocked.value) return; if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
+function onCompleteClick() { if (editorSaveBlocked.value) return; completeTransitionKey.value = null; if (completionTargets.value.length > 1) { completeTarget.value = null; showCompleteTarget.value = true; return } completeStage(completionTargets.value[0] || null) }
+function onSpecialSkipClick() { if (editorSaveBlocked.value || !specialTargetCodes.value.length) return; completeTransitionKey.value = 'skip'; completeTarget.value = specialTargetCodes.value.length === 1 ? specialTargetCodes.value[0] : null; showCompleteTarget.value = true }
 function openReject() { if (editorSaveBlocked.value) return; rejectTarget.value = rejectTargets.value.length === 1 ? rejectTargets.value[0] : null; rejectReason.value = ''; showReject.value = true }
-async function completeStage(targetStageCode) { if (editorSaveBlocked.value) return; submitting.value=true; try { const r=await completeInquiryStage(props.id, targetStageCode ? { target_stage_code: targetStageCode } : {}); showCompleteTarget.value=false; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
+async function completeStage(targetStageCode, transitionKey = null) { if (editorSaveBlocked.value) return; submitting.value=true; try { const payload = targetStageCode ? { target_stage_code: targetStageCode } : {}; if (transitionKey) payload.transition_key = transitionKey; const r=await completeInquiryStage(props.id, payload); showCompleteTarget.value=false; completeTransitionKey.value=null; message.success(flowCompletionMessage(currentStageName.value, labels[r.data.current_stage_code] || '下一节点')); await load() } catch(e) { message.error(e.response?.data?.detail || '流转失败') } finally { submitting.value=false } }
 async function rejectStage() { if (editorSaveBlocked.value) return; submitting.value=true; try { await rejectInquiryStage(props.id, { target_stage_code: rejectTarget.value, comment: rejectReason.value.trim() }); showReject.value=false; rejectReason.value=''; rejectTarget.value=null; message.success('已驳回'); await load() } catch(e) { message.error(e.response?.data?.detail || '驳回失败') } finally { submitting.value=false } }
 async function changeLifecycle(action) { try { await changeOrderLifecycle(props.id,action); await load() } catch(e) { message.error(e.response?.data?.detail || '操作失败') } }
 function confirmLifecycle(action) {

@@ -169,6 +169,7 @@ async def get_order(
     if rule is not None:
         resp.completion_target_stage_codes = sorted(rule.complete_targets)
         resp.reject_target_stage_codes = sorted(rule.reject_targets)
+        resp.special_target_stage_codes = {key: sorted(value) for key, value in rule.special_targets.items()}
         resp.can_upload_files = resp.can_operate_order and rule.file_policy in ("upload", "edit")
     return resp
 

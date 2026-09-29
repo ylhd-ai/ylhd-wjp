@@ -60,6 +60,7 @@ class OrderResponse(BaseModel):
     can_edit_basic_info: bool = False
     completion_target_stage_codes: list[str] = []
     reject_target_stage_codes: list[str] = []
+    special_target_stage_codes: dict[str, list[str]] = {}
 
     model_config = {"from_attributes": True}
 
