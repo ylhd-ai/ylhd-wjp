@@ -204,7 +204,21 @@ const phaseRail = computed(() => {
 })
 const phaseStages = computed(() => stages.filter(stage => stage.node === (order.value?.current_node_id || 1)))
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
+function isSkippedStage(code) {
+  const index = stages.findIndex(stage => stage.code === code)
+  if (index < 0) return false
+  return history.value.some(item => {
+    if (item.action !== 'stage_skip') return false
+    const fromIndex = stages.findIndex(stage => stage.code === item.from_stage_code)
+    const toIndex = stages.findIndex(stage => stage.code === item.to_stage_code)
+    return fromIndex >= 0 && toIndex > fromIndex && index >= fromIndex && index < toIndex
+  })
+}
+function isSkipOriginStage(code) {
+  return history.value.some(item => item.action === 'stage_skip' && item.from_stage_code === code)
+}
 function stageState(code) {
+  if (isSkippedStage(code)) return 'skipped'
   if (isOrderCompleted.value) return 'done'
   const index = stages.findIndex(stage => stage.code === code)
   return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending'
@@ -225,9 +239,11 @@ function materialReadinessLabel() {
   return '待同步 ERP 物料数据'
 }
 function stageDescription(stage) {
+  const state = stageState(stage.code)
+  if (state === 'skipped') return isSkipOriginStage(stage.code) ? '无需运算' : '跳过'
   if (stage.code === 'material_kitting_confirmed') return materialReadinessLabel()
   if (stage.source === 'erp') return erpStageResult(stage)
-  return stageState(stage.code) === 'current' ? '当前待处理' : stageState(stage.code) === 'done' ? '已完成' : '未到达'
+  return state === 'current' ? '当前待处理' : state === 'done' ? '已完成' : '未到达'
 }
 function formatTime(value) { return formatDateTime(value) }
 function openFileFolder(folder) { currentFilePath.value = folder.path }
@@ -240,6 +256,7 @@ function goToParentFilePath() {
 function historyText(item) {
   const from = labels[item.from_stage_code] || '订单'
   const to = labels[item.to_stage_code] || item.action
+  if (item.action === 'stage_skip') return from === to ? `${from}（无需运算）` : `${from} → ${to}（无需运算）`
   return from === to ? from : `${from} → ${to}`
 }
 function historyComment(item) {
@@ -460,4 +477,5 @@ onMounted(() => {
 @media(max-width:980px){.history-card{height:auto;max-height:420px}}
 .file-browser-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid #edf1f6;background:#fff}.file-breadcrumb{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.file-breadcrumb .n-button{padding:0 4px}.folder-entry{cursor:pointer;background:#fcfdff}.folder-entry:hover{background:#f2f7fd}.folder-name{font-weight:600;color:#2c5d91}.folder-hint{color:#8795a8;font-size:12px}@media(max-width:640px){.file-browser-toolbar{align-items:flex-start;flex-direction:column}}
 .history-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.history-row--reject{margin:-2px -4px;padding:12px;border:1px solid #f4bbbb;border-left:4px solid #df4b4b;border-radius:9px;background:#fff5f5}.history-row--reject>span{margin-top:5px;background:#df4b4b;box-shadow:0 0 0 4px #ffe1e1}.history-row--reject strong{color:#a52d2d}.history-reject-badge{padding:2px 7px;border-radius:999px;background:#df4b4b;color:#fff;font-size:11px;font-weight:700;line-height:1.35}.history-reject-reason{display:flex;gap:7px;margin-top:8px!important;padding:8px 10px;border-radius:6px;background:#ffe8e8;color:#9e3030!important;line-height:1.55}.history-reject-reason span{flex:0 0 auto;font-weight:700;color:#b53a3a}
+.node.skipped .node-marker{border-color:#e6a23c;background:#e6a23c}.node.skipped .node-marker:after{content:'↷';display:block;color:#fff;font-size:9px;text-align:center;line-height:7px}.node.skipped strong{color:#a66b12}
 </style>
