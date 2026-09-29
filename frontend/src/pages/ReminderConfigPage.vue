@@ -210,7 +210,8 @@ const logColumns = [
   { title: '触发类型', key: 'reminder_type', width: 110, render: row => row.reminder_type === 'overdue' ? '逾期提醒' : '异常提醒' },
   { title: '提醒触发时间', key: 'trigger_at', width: 170, render: row => formatTime(row.trigger_at || row.deadline_at) },
   { title: '原提醒时间', key: 'deadline_at', width: 170, render: row => formatTime(row.deadline_at) },
-  { title: '提醒状态', key: 'outbox_status', width: 110, render: row => h(NTag, { size: 'small', type: statusType(row) }, { default: () => statusLabel(row) }) },
+  { title: '完成时间', key: 'completed_at', width: 170, render: row => formatTime(row.completed_at) },
+  { title: '当前状态', key: 'current_status', width: 120, render: row => h(NTag, { size: 'small', type: currentStatusType(row.current_status) }, { default: () => row.current_status || '处理中' }) },
 ]
 
 function stageName(rule) {
@@ -229,11 +230,11 @@ function recipientLabel(recipients = []) {
   const names = { assignee: '处理人', creator: '发起人', admin: '管理员' }
   return recipients.length ? recipients.map(item => names[item] || item).join('、') : '未设置'
 }
-function statusLabel(row) {
-  return ({ sent: '已发送', pending: '待处理', failed: '发送失败' })[row.outbox_status] || (row.outbox_id ? '待处理' : '未入队')
-}
-function statusType(row) {
-  return row.outbox_status === 'sent' ? 'success' : row.outbox_status === 'failed' ? 'error' : 'default'
+function currentStatusType(status) {
+  if (status === '已完成') return 'success'
+  if (status === '处理中' || status === '已暂停') return 'warning'
+  if (status === '逾期未完成' || status === '已驳回' || status === '已终止' || status === '已取消') return 'error'
+  return 'default'
 }
 function errorDetail(error, fallback) {
   return error.response?.data?.detail || fallback

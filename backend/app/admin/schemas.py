@@ -132,6 +132,8 @@ class ReminderLogOut(BaseModel):
     assignees: list[str] = Field(default_factory=list)
     deadline_at: datetime
     trigger_at: datetime
+    completed_at: datetime | None = None
+    current_status: str = "处理中"
     recipients: list[str] = Field(default_factory=list)
     recipient_count: int
     outbox_id: int | None = None

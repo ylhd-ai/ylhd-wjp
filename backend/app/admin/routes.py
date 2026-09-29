@@ -10,8 +10,8 @@ from app.admin.models import AdminAuditLog
 from app.auth.middleware import require_admin
 from app.auth.models import Department, NodeTransition, User
 from app.db.session import get_db
-from app.orders.models import NotificationOutbox, Order
-from app.workflow import config_service
+from app.orders.models import NotificationOutbox, Order, OrderHistory
+from app.workflow import config_service, reminder_service
 from app.workflow.inquiry_stages import STAGES
 from app.workflow.level_models import OrderStageAssignee
 from app.workflow.config_models import StageReminderLog, StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
@@ -298,6 +298,16 @@ async def list_reminder_logs(page: int = 1, page_size: int = 20, db: AsyncSessio
     total = await db.scalar(select(func.count(StageReminderLog.id)).where(overdue_filter)) or 0
     rows = (await db.execute(select(StageReminderLog, Order, NotificationOutbox.status).join(Order, Order.id == StageReminderLog.order_id).outerjoin(NotificationOutbox, NotificationOutbox.id == StageReminderLog.outbox_id).where(overdue_filter).order_by(StageReminderLog.trigger_at.desc(), StageReminderLog.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
     items = []
+    order_ids = {order.id for _, order, _ in rows}
+    histories_by_order: dict[int, list[OrderHistory]] = {}
+    if order_ids:
+        history_rows = await db.execute(
+            select(OrderHistory)
+            .where(OrderHistory.order_id.in_(order_ids))
+            .order_by(OrderHistory.created_at.asc(), OrderHistory.id.asc())
+        )
+        for history in history_rows.scalars().all():
+            histories_by_order.setdefault(history.order_id, []).append(history)
     assignee_ids_by_log: dict[int, list[int]] = {}
     all_assignee_ids: set[int] = set()
     for log, _, _ in rows:
@@ -309,7 +319,12 @@ async def list_reminder_logs(page: int = 1, page_size: int = 20, db: AsyncSessio
         all_assignee_ids.update(assignee_ids)
     assignee_names = await _display_names(db, all_assignee_ids)
     for log, order, outbox_status in rows:
+        current_status, completed_at = reminder_service.resolve_reminder_status(
+            log,
+            order,
+            histories_by_order.get(order.id, []),
+        )
         stage = _stage_or_404(log.stage_code)
         recipients = _parse_recipient_types(log.recipients_json)
-        items.append(schemas.ReminderLogOut(id=log.id, order_id=log.order_id, inquiry_no=order.inquiry_no, project_no=order.project_no, phase_name=_PHASE_LABELS.get(stage.parent_node_id, "其他阶段"), stage_code=log.stage_code, stage_name=stage.label, reminder_type=log.reminder_type, assignees=[assignee_names[user_id] for user_id in assignee_ids_by_log[log.id] if user_id in assignee_names], deadline_at=log.deadline_at or log.trigger_at, trigger_at=log.trigger_at, recipients=recipients, recipient_count=len(recipients), outbox_id=log.outbox_id, outbox_status=outbox_status))
+        items.append(schemas.ReminderLogOut(id=log.id, order_id=log.order_id, inquiry_no=order.inquiry_no, project_no=order.project_no, phase_name=_PHASE_LABELS.get(stage.parent_node_id, "其他阶段"), stage_code=log.stage_code, stage_name=stage.label, reminder_type=log.reminder_type, assignees=[assignee_names[user_id] for user_id in assignee_ids_by_log[log.id] if user_id in assignee_names], deadline_at=log.deadline_at or log.trigger_at, trigger_at=log.trigger_at, completed_at=completed_at, current_status=current_status, recipients=recipients, recipient_count=len(recipients), outbox_id=log.outbox_id, outbox_status=outbox_status))
     return schemas.ReminderLogPageOut(items=items, total=total, page=page, page_size=page_size)

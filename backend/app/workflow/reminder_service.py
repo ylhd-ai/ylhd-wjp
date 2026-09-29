@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.db.session import async_session
 from app.notifications.outbox import enqueue_stage_sla_reminder
-from app.orders.models import Order
+from app.orders.models import Order, OrderHistory
 from app.workflow.config_models import (
     StageReminderLog,
     StageSlaRule,
@@ -35,6 +35,13 @@ from app.workflow.calendar_service import (
 
 logger = logging.getLogger(__name__)
 TERMINAL_ORDER_STATUSES = {"completed", "terminated", "cancelled", "rejected", "paused"}
+TERMINAL_STATUS_LABELS = {
+    "completed": "已完成",
+    "terminated": "已终止",
+    "cancelled": "已取消",
+    "rejected": "已驳回",
+    "paused": "已暂停",
+}
 
 
 def _json_values(value: str | None) -> set[str]:
@@ -239,6 +246,48 @@ async def _already_recorded(
         )
     )
     return result.scalar_one_or_none() is not None
+
+
+def resolve_reminder_status(
+    log: StageReminderLog,
+    order: Order,
+    histories: list[OrderHistory],
+    *,
+    now: datetime | None = None,
+) -> tuple[str, datetime | None]:
+    """Resolve the workflow state represented by a retained reminder log."""
+    current_time = (now or datetime.utcnow()).replace(tzinfo=None)
+    transitions = sorted(
+        (
+            history
+            for history in histories
+            if history.from_stage_code == log.stage_code
+            and history.created_at is not None
+            and history.created_at >= log.trigger_at
+        ),
+        key=lambda history: (history.created_at, history.id or 0),
+    )
+    completed = next(
+        (
+            history
+            for history in transitions
+            if history.action.startswith("stage_") and history.action != "stage_reject"
+        ),
+        None,
+    )
+    if completed is not None:
+        return "已完成", completed.created_at
+
+    if any(history.action == "stage_reject" for history in transitions):
+        return "已驳回", None
+
+    if order.status in TERMINAL_STATUS_LABELS:
+        return TERMINAL_STATUS_LABELS[order.status], None
+    if order.current_stage_code != log.stage_code:
+        return "已流转", None
+
+    deadline = log.deadline_at or log.trigger_at
+    return ("逾期未完成" if deadline <= current_time else "处理中"), None
 
 
 async def scan_stage_sla_reminders(
