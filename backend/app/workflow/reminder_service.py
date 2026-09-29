@@ -271,7 +271,9 @@ def resolve_reminder_status(
         (
             history
             for history in transitions
-            if history.action.startswith("stage_") and history.action != "stage_reject"
+            if history.action != "stage_reject"
+            and history.to_stage_code
+            and history.to_stage_code != history.from_stage_code
         ),
         None,
     )
