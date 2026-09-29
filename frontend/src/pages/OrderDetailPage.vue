@@ -260,6 +260,7 @@ function historyText(item) {
   return from === to ? from : `${from} → ${to}`
 }
 function historyComment(item) {
+  if (item.action === 'stage_skip') return ''
   const comment = (item.comment || '').trim()
   const normalized = comment.replace(/\s*->\s*/g, ' → ')
   return comment && normalized !== historyText(item) ? comment : ''
