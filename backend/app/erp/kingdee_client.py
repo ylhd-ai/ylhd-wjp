@@ -83,6 +83,9 @@ PURCHASE_ORDER_FIELDS = (
     "FBillNo",
     "FCreateDate",
     "FDocumentStatus",
+    "FBillTypeID.FNumber",
+    "FBillTypeID.FName",
+    "FBusinessType",
     "FMaterialId.FNumber",
     "FMaterialId.FName",
     "FQty",
@@ -596,8 +599,9 @@ def _supply_purchase_order(
     row: Mapping[str, object],
     creator_field: str | None,
 ) -> SupplyDocumentRecord:
+    document_type = "outsource_order" if _is_outsource_purchase_order(row) else "purchase_order"
     return SupplyDocumentRecord(
-        document_type="purchase_order",
+        document_type=document_type,
         fid=_text(row.get("FID")),
         entry_id=_optional_text(row.get("FPOOrderEntry_FEntryID")),
         bill_no=_text(row.get("FBillNo")),
@@ -616,6 +620,12 @@ def _supply_purchase_order(
         association_verified=False,
         eligible_for_auto_transition=False,
     )
+
+
+def _is_outsource_purchase_order(row: Mapping[str, object]) -> bool:
+    business_type = _text(row.get("FBusinessType")).strip().upper()
+    bill_type_name = _text(row.get("FBillTypeID.FName"))
+    return business_type == "WW" or "委外" in bill_type_name
 
 
 def _supply_execution(
