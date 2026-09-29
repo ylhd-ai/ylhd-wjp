@@ -110,10 +110,10 @@
           <div class="erp-sync-copy"><strong>{{ erpSyncStatus.label }}</strong><span>{{ erpSyncStatus.detail }}</span><small v-if="erpLastSyncAt">{{ erpLastSyncLabel }}: {{ formatTime(erpLastSyncAt) }}</small></div>
         </div>
         <n-table v-if="showErpMaterialDetails && visibleSupplyDocuments.length" size="small" :bordered="false">
-          <thead><tr><th>类别</th><th>单据号</th><th>创建人</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>状态</th></tr></thead>
+          <thead><tr><th>类别</th><th>单据号</th><th>物料编码</th><th>创建人</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>状态</th></tr></thead>
           <tbody>
             <tr v-for="doc in visibleSupplyDocuments" :key="doc.id" :style="doc.parent_id ? 'padding-left:16px' : ''">
-              <td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no }}</td><td>{{ doc.creator_name || '—' }}</td><td>{{ doc.material_name || doc.material_code }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td>
+              <td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no }}</td><td>{{ doc.material_code || '—' }}</td><td>{{ doc.creator_name || '—' }}</td><td>{{ doc.material_name || '—' }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td>
               <td><n-tag size="small" :type="doc.eligible_for_auto_transition ? 'success' : 'warning'">{{ doc.eligible_for_auto_transition ? '已满足' : '未满足' }}</n-tag></td>
             </tr>
           </tbody>
