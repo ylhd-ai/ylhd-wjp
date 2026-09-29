@@ -246,17 +246,6 @@ const logColumns = [
   { title: '当前状态', key: 'current_status', width: 120, render: row => h(NTag, { size: 'small', type: currentStatusType(row.current_status) }, { default: () => row.current_status || '处理中' }) },
 ]
 
-logColumns.push(
-  { title: '提醒级别', key: 'escalation_level', width: 110, render: row => escalationLevelLabel(row) },
-  { title: '提醒来源', key: 'recipient_source', width: 180, render: row => row.recipient_source || '原流程配置' },
-)
-
-function escalationLevelLabel(row) {
-  if (row.reminder_type === 'overdue_escalation_3' || row.escalation_level === 3) return '三级提醒'
-  if (row.reminder_type === 'overdue_escalation_2' || row.escalation_level === 2) return '二级提醒'
-  return '一级逾期提醒'
-}
-
 function stageName(rule) {
   return rule.stage_name || rule.stage_label || rule.stage_code || '未命名节点'
 }
