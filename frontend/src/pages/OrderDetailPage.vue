@@ -223,6 +223,10 @@ function stageState(code) {
   const index = stages.findIndex(stage => stage.code === code)
   return index < currentStageIndex.value ? 'done' : index === currentStageIndex.value ? 'current' : 'pending'
 }
+function isErpMrpCompleted(status) {
+  const normalized = String(status ?? '').trim().toLowerCase()
+  return ['1', 'true', 'y', 'yes', 'completed', 'complete', 'done', '已运算', '已完成'].includes(normalized)
+}
 function erpStageResult(stage) {
   const code = stage.code
   if (code === 'material_kitting_confirmed') return materialReadinessLabel()
@@ -230,7 +234,7 @@ function erpStageResult(stage) {
     code === 'erp_order_reviewed' ? erpDetail.value?.document_status : erpDetail.value?.mrp_status,
   ).trim().toUpperCase()
   if (code === 'erp_order_reviewed') return status === 'C' ? '已通过' : '待审批'
-  if (code === 'pmc_calculation_complete') return status === '1' ? '已运算' : '未运算'
+  if (code === 'pmc_calculation_complete') return isErpMrpCompleted(status) ? '已运算' : '未运算'
   return stageState(code) === 'current' ? '后台自动同步中' : '由 ERP 自动判断'
 }
 function materialReadinessLabel() {
@@ -240,9 +244,13 @@ function materialReadinessLabel() {
 }
 function stageDescription(stage) {
   const state = stageState(stage.code)
+  if (stage.source === 'erp') {
+    const erpResult = erpStageResult(stage)
+    if (state === 'skipped' && erpResult !== '已运算') return isSkipOriginStage(stage.code) ? '无需运算' : '跳过'
+    return erpResult
+  }
   if (state === 'skipped') return isSkipOriginStage(stage.code) ? '无需运算' : '跳过'
   if (stage.code === 'material_kitting_confirmed') return materialReadinessLabel()
-  if (stage.source === 'erp') return erpStageResult(stage)
   return state === 'current' ? '当前待处理' : state === 'done' ? '已完成' : '未到达'
 }
 function formatTime(value) { return formatDateTime(value) }
