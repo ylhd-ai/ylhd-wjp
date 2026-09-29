@@ -12,7 +12,7 @@ from app.workflow.level_models import OrderStageAssignee
 
 from app.workflow.config_service import get_order_stage_rule
 from app.workflow.config_models import StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
-from app.workflow.inquiry_stages import get_stage
+from app.workflow.inquiry_stages import MATERIAL_KITTING_CONFIRMED, get_stage
 from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
@@ -242,7 +242,7 @@ async def complete_inquiry_stage(
     order.current_stage_entered_at = datetime.now(timezone.utc).replace(tzinfo=None)
     order.status = "completed" if "auto" in next_rule.completion_modes and not next_rule.complete_targets else "in_progress"
     order.version += 1
-    if next_stage.code == "supply_orders_released":
+    if next_stage.code == MATERIAL_KITTING_CONFIRMED:
         binding = (
             await db.execute(
                 select(ErpOrderBinding).where(ErpOrderBinding.order_id == order.id)
@@ -250,6 +250,7 @@ async def complete_inquiry_stage(
         ).scalar_one_or_none()
         if binding is not None:
             binding.last_material_sync_at = binding.next_sync_at = binding.sync_lock_until = None
+            binding.material_ready_at = None
     db.add(OrderHistory(
         order_id=order.id,
         from_node=stage.parent_node_id,

@@ -20,8 +20,8 @@ from app.orders.models import Order
 from app.orders.routes import _get_order_detail_access
 from app.workflow.inquiry_stages import (
     ERP_ORDER_REVIEWED,
+    MATERIAL_KITTING_CONFIRMED,
     PMC_CALCULATION_COMPLETE,
-    SUPPLY_ORDERS_RELEASED,
 )
 
 router = APIRouter(prefix="/api/orders", tags=["ERP 同步"])
@@ -58,7 +58,7 @@ def _sync_error(run: ErpSyncRun | None) -> str | None:
 def _current_sync_kind(stage_code: str | None) -> str | None:
     if stage_code in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
         return "status"
-    if stage_code == SUPPLY_ORDERS_RELEASED:
+    if stage_code == MATERIAL_KITTING_CONFIRMED:
         return "material"
     return None
 
@@ -187,6 +187,8 @@ async def get_erp_detail(
         bound_at=_iso(binding.bound_at),
         last_status_sync_at=_iso(binding.last_status_sync_at),
         last_material_sync_at=_iso(binding.last_material_sync_at),
+        material_ready_at=_iso(binding.material_ready_at),
+        material_ready=binding.material_ready_at is not None,
         next_sync_at=_iso(binding.next_sync_at),
         document_status=(snapshot.document_status_code if snapshot is not None else None),
         mrp_status=(snapshot.mrp_status_code if snapshot is not None else None),
@@ -222,6 +224,7 @@ async def refresh_erp_sync(
         status=result["status"],
         detail=result.get("error") or (
             "ERP 数据正在同步" if result["status"] == "syncing" else
-            None if result["status"] == "advanced" else "金蝶状态尚未满足自动流转条件"
+            "ERP 物料已齐套，等待人工确认" if result["status"] == "ready" else
+            None if result["status"] == "advanced" else "ERP 物料尚未齐套"
         ),
     )

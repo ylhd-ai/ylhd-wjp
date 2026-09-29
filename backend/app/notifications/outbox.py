@@ -49,6 +49,33 @@ async def enqueue_stage_sla_reminder(
     return record
 
 
+async def enqueue_erp_material_ready_reminder(
+    db: AsyncSession,
+    order: Order,
+    recipient_userids: list[str],
+) -> NotificationOutbox:
+    """Queue one ERP-ready reminder for manual material-kitting confirmation."""
+    content = json.dumps(
+        {
+            "title": f"[ERP齐套提醒] 询案 {order.inquiry_no or order.order_no}",
+            "description": "采购、委外、自制订单已满足当前齐套条件，请人工确认物料齐套。",
+            "url": f"/orders/{order.id}",
+            "btntxt": "查看订单",
+        },
+        ensure_ascii=False,
+    )
+    record = NotificationOutbox(
+        order_id=order.id,
+        touser="|".join(sorted(set(recipient_userids))),
+        msg_type="erp_material_ready",
+        content=content,
+        status="pending",
+    )
+    db.add(record)
+    await db.flush()
+    return record
+
+
 async def get_pending_outbox(
     db: AsyncSession, limit: int = 50
 ) -> list[NotificationOutbox]:

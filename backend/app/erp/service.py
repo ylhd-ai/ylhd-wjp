@@ -8,14 +8,17 @@ import json
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User
 from app.erp.contracts import SalesOrderCandidate
 from app.erp.models import (
     ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun,
 )
 from app.orders.models import Order, OrderHistory
+from app.notifications.outbox import enqueue_erp_material_ready_reminder
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import (
     ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PLAN_ORDER_APPROVED,
-    PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED, get_stage,
+    PMC_CALCULATION_COMPLETE, get_stage,
 )
 
 
@@ -23,7 +26,7 @@ ERP_AUDITED_STATUS_CODES = {"C"}
 ERP_AUTO_SYNC_STAGES = frozenset({
     ERP_ORDER_REVIEWED,
     PMC_CALCULATION_COMPLETE,
-    SUPPLY_ORDERS_RELEASED,
+    MATERIAL_KITTING_CONFIRMED,
 })
 ERP_SYNC_LOCK_MINUTES = 5
 ERP_SYNC_MAX_CONSECUTIVE_STAGES = 3
@@ -83,7 +86,7 @@ async def refresh_current_erp_stage(
             if stage_code not in ERP_AUTO_SYNC_STAGES:
                 return last_result
 
-            if stage_code == SUPPLY_ORDERS_RELEASED:
+            if stage_code == MATERIAL_KITTING_CONFIRMED:
                 last_result = await refresh_material_sync(
                     db,
                     order_id,
@@ -342,7 +345,7 @@ async def refresh_material_sync(
     )).scalar_one_or_none()
     if binding is None:
         raise ValueError("订单尚未绑定 ERP 订单")
-    if order.current_stage_code != SUPPLY_ORDERS_RELEASED:
+    if order.current_stage_code != MATERIAL_KITTING_CONFIRMED:
         return {"status": "skipped", "reason": "订单不在物料详情节点"}
 
     run = ErpSyncRun(
@@ -437,12 +440,15 @@ async def refresh_material_sync(
             row.eligible_for_auto_transition = ok
             satisfied.append(ok)
 
-    advanced = False
-    if satisfied and all(satisfied):
-        advanced = await advance_from_erp(
-            db, order, SUPPLY_ORDERS_RELEASED, MATERIAL_KITTING_CONFIRMED,
-            "ERP 物料数量全部满足，进入人工齐套确认",
-        )
+    is_ready = bool(satisfied) and all(satisfied)
+    was_ready = binding.material_ready_at is not None
+    if is_ready:
+        if not was_ready:
+            binding.material_ready_at = now
+            recipients = await _material_ready_recipient_userids(db, order)
+            await enqueue_erp_material_ready_reminder(db, order, recipients)
+    else:
+        binding.material_ready_at = None
 
     binding.last_material_sync_at = now
     binding.next_sync_at = now + timedelta(minutes=material_interval_minutes)
@@ -450,4 +456,22 @@ async def refresh_material_sync(
     run.status = "success"
     run.completed_at = datetime.now(UTC).replace(tzinfo=None)
     await db.flush()
-    return {"status": "advanced" if advanced else "waiting", "documents": len(rows)}
+    return {"status": "ready" if is_ready else "waiting", "documents": len(rows)}
+
+
+async def _material_ready_recipient_userids(db: AsyncSession, order: Order) -> list[str]:
+    rows = await db.execute(
+        select(User.wecom_userid)
+        .join(WorkflowStageRuleAssignee, WorkflowStageRuleAssignee.user_id == User.id)
+        .join(WorkflowStageRule, WorkflowStageRule.id == WorkflowStageRuleAssignee.stage_rule_id)
+        .where(
+            WorkflowStageRule.stage_code == MATERIAL_KITTING_CONFIRMED,
+            User.is_active.is_(True),
+        )
+    )
+    recipients = set(rows.scalars().all())
+    if order.created_by is not None:
+        creator = await db.get(User, order.created_by)
+        if creator and creator.is_active:
+            recipients.add(creator.wecom_userid)
+    return sorted(recipient for recipient in recipients if recipient)

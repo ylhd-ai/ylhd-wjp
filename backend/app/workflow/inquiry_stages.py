@@ -22,8 +22,10 @@ ERP_ORDER_SUBMITTED = "erp_order_submitted"
 ERP_ORDER_REVIEWED = "erp_order_reviewed"
 PMC_CALCULATION_COMPLETE = "pmc_calculation_complete"
 PLAN_ORDER_APPROVED = "plan_order_approved"
-SUPPLY_ORDERS_RELEASED = "supply_orders_released"
 MATERIAL_KITTING_CONFIRMED = "material_kitting_confirmed"
+# Compatibility symbol for callers that still use the former name.  The old
+# stage code is no longer part of the active catalogue.
+SUPPLY_ORDERS_RELEASED = MATERIAL_KITTING_CONFIRMED
 PMC_PRODUCTION_PLAN_RELEASED = "pmc_production_plan_released"
 MATERIAL_PREPARATION = "material_preparation"
 MATERIAL_PICKING = "material_picking"
@@ -78,8 +80,7 @@ STAGES = (
     StageDefinition(ERP_ORDER_REVIEWED, "ERP 订单审核通过", 3, PMC_CALCULATION_COMPLETE, status_source="erp"),
     StageDefinition(PMC_CALCULATION_COMPLETE, "MRP 运算完成", 3, PLAN_ORDER_APPROVED, status_source="erp", allow_skip=True),
     StageDefinition(PLAN_ORDER_APPROVED, "计划订单下推", 3, SUPPLY_ORDERS_RELEASED),
-    StageDefinition(SUPPLY_ORDERS_RELEASED, "供应订单下达", 3, MATERIAL_KITTING_CONFIRMED, status_source="erp"),
-    StageDefinition(MATERIAL_KITTING_CONFIRMED, "物料齐套确认", 3, PMC_PRODUCTION_PLAN_RELEASED),
+    StageDefinition(MATERIAL_KITTING_CONFIRMED, "物料齐套情况", 3, PMC_PRODUCTION_PLAN_RELEASED),
     StageDefinition(PMC_PRODUCTION_PLAN_RELEASED, "生产计划下达", 3, MATERIAL_PREPARATION),
     StageDefinition(MATERIAL_PREPARATION, "备料", 3, MATERIAL_PICKING),
     StageDefinition(MATERIAL_PICKING, "领料", 4, PRODUCT_MANUFACTURING),
@@ -87,10 +88,10 @@ STAGES = (
     StageDefinition(FQC_SAMPLING, "成品抽检", 4, INNER_PACKAGING),
     StageDefinition(INNER_PACKAGING, "内包装", 4, FINISHED_GOODS_STORED),
     StageDefinition(FINISHED_GOODS_STORED, "成品入库", 4, OUTER_PACKAGING),
-    StageDefinition(OUTER_PACKAGING, "外包装", 4, SHIPMENT_APPLICATION),
+    StageDefinition(OUTER_PACKAGING, "外包装", 5, SHIPMENT_APPLICATION),
     StageDefinition(SHIPMENT_APPLICATION, "发货申请", 5, SHIPMENT_FINANCE_REVIEW),
     StageDefinition(SHIPMENT_FINANCE_REVIEW, "发货财务审核", 5, OQC_SAMPLING),
-    StageDefinition(OQC_SAMPLING, "出货检验（OQC）", 5, FINISHED_GOODS_SHIPPED),
+    StageDefinition(OQC_SAMPLING, "出货检验", 5, FINISHED_GOODS_SHIPPED),
     StageDefinition(FINISHED_GOODS_SHIPPED, "发货完成", 5, CASE_CLOSED),
     StageDefinition(CASE_CLOSED, "结案归档", 6, None, status_source="system", allow_local_completion=False),
 )

@@ -22,6 +22,7 @@ class ErpOrderBinding(Base):
     sync_lock_until = Column(DateTime, nullable=True, index=True)
     last_status_sync_at = Column(DateTime, nullable=True)
     last_material_sync_at = Column(DateTime, nullable=True)
+    material_ready_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 

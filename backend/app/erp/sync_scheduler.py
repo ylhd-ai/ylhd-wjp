@@ -13,7 +13,7 @@ from app.erp import service as erp_service
 from app.erp.models import ErpOrderBinding
 from app.orders.models import Order
 from app.workflow.inquiry_stages import (
-    ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED,
+    ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PMC_CALCULATION_COMPLETE,
 )
 
 logger = logging.getLogger("erp.sync")
@@ -61,7 +61,7 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
                 )
             if result["status"] != "syncing":
                 processed += 1
-        elif stage == SUPPLY_ORDERS_RELEASED:
+        elif stage == MATERIAL_KITTING_CONFIRMED:
             if not _material_sync_due(binding, order, now):
                 continue
             result = await erp_service.refresh_current_erp_stage(
