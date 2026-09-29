@@ -13,7 +13,7 @@ from app.auth.models import User
 from app.erp import schemas, service as erp_service
 from app.developer.service import get_or_create_erp_runtime_config
 from app.erp.gateway import SharedErpGateway
-from app.erp.kingdee_client import is_session_expired_error
+from app.erp.kingdee_client import KingdeeApiError, is_session_expired_error
 from app.erp.models import ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun
 from app.orders import service as order_service
 from app.orders.models import Order
@@ -50,9 +50,29 @@ def _iso(value: datetime | None) -> str | None:
 def _sync_error(run: ErpSyncRun | None) -> str | None:
     if run is None or run.status != "failed":
         return None
-    if is_session_expired_error(run.error_message):
-        return "ERP 正在重新连接，系统将自动重试"
+    if _is_erp_connection_error(run.error_message):
+        return erp_service.ERP_SYNC_CONNECTION_FAILURE_MESSAGE
     return run.error_message
+
+
+def _is_erp_connection_error(value: object) -> bool:
+    message = str(value or "")
+    return (
+        is_session_expired_error(message)
+        or message.startswith("ERP 会话重连失败")
+        or message.startswith("金蝶接口请求失败")
+        or message.startswith("金蝶登录失败")
+        or message.startswith("金蝶连接配置不完整")
+    )
+
+
+def _sync_result_detail(result: dict) -> str | None:
+    error = result.get("error")
+    if not error:
+        return None
+    if _is_erp_connection_error(error):
+        return erp_service.ERP_SYNC_CONNECTION_FAILURE_MESSAGE
+    return str(error)
 
 
 def _current_sync_kind(stage_code: str | None) -> str | None:
@@ -93,7 +113,13 @@ async def list_erp_candidates(
         raise HTTPException(status_code=422, detail="当前节点不需要绑定 ERP 订单")
     if not (order.project_no or "").strip():
         raise HTTPException(status_code=422, detail="请先填写立项号再查询金蝶订单")
-    candidates = await gateway.find_sales_order_candidates(order.project_no)
+    try:
+        candidates = await gateway.find_sales_order_candidates(order.project_no)
+    except KingdeeApiError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=erp_service.ERP_SYNC_CONNECTION_FAILURE_MESSAGE,
+        ) from error
     return [schemas.ErpCandidateOut(**asdict(candidate)) for candidate in candidates]
 
 
@@ -114,6 +140,11 @@ async def bind_erp_sales_order(
             body.sales_order_fid, body.sales_order_entry_id,
             gateway=gateway,
         )
+    except KingdeeApiError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=erp_service.ERP_SYNC_CONNECTION_FAILURE_MESSAGE,
+        ) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     runtime = await get_or_create_erp_runtime_config(db)
@@ -126,7 +157,7 @@ async def bind_erp_sales_order(
     )
     return schemas.ErpRefreshResult(
         status=result["status"],
-        detail=result.get("error") or (
+        detail=_sync_result_detail(result) or (
             "ERP 数据正在同步" if result["status"] == "syncing" else None
         ),
     )
@@ -222,7 +253,7 @@ async def refresh_erp_sync(
     )
     return schemas.ErpRefreshResult(
         status=result["status"],
-        detail=result.get("error") or (
+        detail=_sync_result_detail(result) or (
             "ERP 数据正在同步" if result["status"] == "syncing" else
             "ERP 物料已齐套，等待人工确认" if result["status"] == "ready" else
             None if result["status"] == "advanced" else "ERP 物料尚未齐套"

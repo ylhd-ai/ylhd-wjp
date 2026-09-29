@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from hashlib import sha1
+from time import monotonic
 from typing import Protocol
 
 import httpx
@@ -122,6 +123,8 @@ class KingdeeSettings(Protocol):
     kingdee_timeout_seconds: int
     kingdee_page_size: int
     kingdee_max_retries: int
+    kingdee_session_reconnect_attempts: int
+    kingdee_session_refresh_minutes: int
     kingdee_purchase_order_creator_field: str
 
 
@@ -153,13 +156,18 @@ class KingdeeClient:
     ) -> None:
         self._settings = settings
         self._base_url = str(settings.kingdee_base_url).rstrip("/")
-        self._http = httpx.AsyncClient(
-            headers={"Accept": "application/json", "Content-Type": "application/json"},
-            timeout=float(settings.kingdee_timeout_seconds),
-            transport=transport,
-        )
+        self._transport = transport
+        self._http = self._new_http_client()
         self._logged_in = False
+        self._session_started_at: float | None = None
         self._login_lock = asyncio.Lock()
+
+    def _new_http_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            timeout=float(self._settings.kingdee_timeout_seconds),
+            transport=self._transport,
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -373,55 +381,87 @@ class KingdeeClient:
         return _view_result(payload)
 
     async def _ensure_login(self) -> None:
-        if self._logged_in:
+        if self._logged_in and not self._session_needs_refresh():
             return
         async with self._login_lock:
-            if self._logged_in:
+            if self._logged_in and not self._session_needs_refresh():
                 return
-            missing = [
-                name
-                for name, value in (
-                    ("KINGDEE_BASE_URL", self._base_url),
-                    ("KINGDEE_ACCT_ID", self._settings.kingdee_acct_id),
-                    ("KINGDEE_USERNAME", self._settings.kingdee_username),
-                    ("KINGDEE_PASSWORD", self._settings.kingdee_password),
-                )
-                if not str(value).strip()
-            ]
-            if missing:
-                raise KingdeeApiError(f"金蝶连接配置不完整：缺少 {', '.join(missing)}")
-            response = await self._post_once(
-                LOGIN_PATH,
-                {
-                    "acctid": self._settings.kingdee_acct_id,
-                    "username": self._settings.kingdee_username,
-                    "password": self._settings.kingdee_password,
-                    "lcid": int(self._settings.kingdee_lcid),
-                },
+            if self._logged_in:
+                await self._replace_http_client()
+            await self._login_new_session()
+
+    def _session_needs_refresh(self) -> bool:
+        if self._session_started_at is None:
+            return True
+        refresh_minutes = max(
+            int(getattr(self._settings, "kingdee_session_refresh_minutes", 90)),
+            1,
+        )
+        return monotonic() - self._session_started_at >= refresh_minutes * 60
+
+    async def _replace_http_client(self) -> None:
+        old_http = self._http
+        self._logged_in = False
+        self._session_started_at = None
+        self._http = self._new_http_client()
+        await old_http.aclose()
+
+    async def _login_new_session(self) -> None:
+        missing = [
+            name
+            for name, value in (
+                ("KINGDEE_BASE_URL", self._base_url),
+                ("KINGDEE_ACCT_ID", self._settings.kingdee_acct_id),
+                ("KINGDEE_USERNAME", self._settings.kingdee_username),
+                ("KINGDEE_PASSWORD", self._settings.kingdee_password),
             )
-            status = _response_status(response)
-            if (
-                str(_nested_value(response, "LoginResultType")) != "1"
-                or (status is not None and not bool(status.get("IsSuccess", False)))
-            ):
-                raise KingdeeApiError(_error_message(response) or "金蝶登录失败")
-            self._logged_in = True
+            if not str(value).strip()
+        ]
+        if missing:
+            raise KingdeeApiError(f"金蝶连接配置不完整：缺少 {', '.join(missing)}")
+        response = await self._post_once(
+            LOGIN_PATH,
+            {
+                "acctid": self._settings.kingdee_acct_id,
+                "username": self._settings.kingdee_username,
+                "password": self._settings.kingdee_password,
+                "lcid": int(self._settings.kingdee_lcid),
+            },
+        )
+        status = _response_status(response)
+        if (
+            str(_nested_value(response, "LoginResultType")) != "1"
+            or (status is not None and not bool(status.get("IsSuccess", False)))
+        ):
+            raise KingdeeApiError(_error_message(response) or "金蝶登录失败")
+        self._logged_in = True
+        self._session_started_at = monotonic()
+
+    async def _reconnect_with_new_session(self) -> None:
+        async with self._login_lock:
+            await self._replace_http_client()
+            await self._login_new_session()
 
     async def _post(self, path: str, payload: Mapping[str, object]) -> object:
+        await self._ensure_login()
         response = await self._post_once(path, payload)
         if not is_session_expired_error(_error_message(response)):
             return response
 
-        recovery_attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
+        recovery_attempts = max(
+            int(getattr(self._settings, "kingdee_session_reconnect_attempts", 2)),
+            1,
+        )
         for attempt in range(recovery_attempts):
-            self._http.cookies.clear()
-            self._logged_in = False
             await asyncio.sleep(self._retry_delay(attempt))
-            await self._ensure_login()
+            try:
+                await self._reconnect_with_new_session()
+            except KingdeeApiError:
+                continue
             response = await self._post_once(path, payload)
             if not is_session_expired_error(_error_message(response)):
                 return response
-        return response
+        raise KingdeeApiError(f"ERP 会话重连失败（已尝试 {recovery_attempts} 次）")
 
     async def _post_once(self, path: str, payload: Mapping[str, object]) -> object:
         attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
