@@ -34,6 +34,10 @@ ERP_SYNC_MAX_CONSECUTIVE_STAGES = 3
 ERP_SYNC_CONNECTION_FAILURE_MESSAGE = "ERP 同步连接失败，请稍后重试"
 
 
+def _normalize_material_code(value: object) -> str:
+    return str(value or "").strip()
+
+
 def is_erp_auto_sync_stage(stage_code: str | None) -> bool:
     return stage_code in ERP_AUTO_SYNC_STAGES
 
@@ -368,7 +372,12 @@ async def refresh_material_sync(
         material_code = str(payload.get("material_code") or "")
         project_no = str(payload.get("project_no") or order.project_no or "")
         plans = await gateway.find_plan_orders(binding.sales_order_entry_id, project_no, material_code)
-        documents = await gateway.find_supply_documents(plans)
+        material_plans = [
+            plan for plan in plans
+            if _normalize_material_code(plan.material_code)
+            != _normalize_material_code(material_code)
+        ]
+        documents = await gateway.find_supply_documents(material_plans)
         if not plans:
             raise ValueError("未查询到关联计划订单")
     except KingdeeApiError:
