@@ -32,6 +32,17 @@
     </nav>
 
     <section v-if="activeTab === 'node'" class="content-card node-config-card">
+      <div class="escalation-defaults">
+        <div>
+          <strong>逾期升级默认值</strong>
+          <small>节点未单独覆盖时使用；二级、三级提醒默认关闭。</small>
+        </div>
+        <n-space align="center">
+          <span>二级 <n-input-number v-model:value="escalationDefaults.second_delay_minutes" :min="1" :max="525600" size="small" /></span>
+          <span>三级 <n-input-number v-model:value="escalationDefaults.third_delay_minutes" :min="1" :max="525600" size="small" /></span>
+          <n-button size="small" :loading="savingDefaults" @click="saveEscalationDefaults">保存默认值</n-button>
+        </n-space>
+      </div>
       <div class="content-card-header">
         <div>
           <span class="eyebrow">节点时限</span>
@@ -121,6 +132,22 @@
           <n-form-item-gi span="1 s:2" label="逾期重复间隔（分钟，可留空）">
             <n-input-number v-model:value="editingRule.overdue_repeat_minutes" :min="1" :max="525600" clearable style="width: 100%" />
           </n-form-item-gi>
+          <n-form-item-gi span="1 s:2" label="二级逾期升级">
+            <n-space vertical style="width: 100%">
+              <n-switch v-model:value="editingRule.second_escalation_enabled">启用二级提醒</n-switch>
+              <n-input-number v-if="editingRule.second_escalation_enabled" v-model:value="editingRule.second_escalation_delay_minutes" :min="1" :max="525600" style="width: 100%" />
+              <n-select v-if="editingRule.second_escalation_enabled" v-model:value="editingRule.second_recipient_mode" :options="recipientModeOptions(2)" />
+              <n-select v-if="editingRule.second_escalation_enabled && editingRule.second_recipient_mode === 'manual'" v-model:value="editingRule.second_manual_recipient_user_ids" multiple :options="userOptions" placeholder="至少选择一名提醒人" />
+            </n-space>
+          </n-form-item-gi>
+          <n-form-item-gi span="1 s:2" label="三级逾期升级">
+            <n-space vertical style="width: 100%">
+              <n-switch v-model:value="editingRule.third_escalation_enabled">启用三级提醒</n-switch>
+              <n-input-number v-if="editingRule.third_escalation_enabled" v-model:value="editingRule.third_escalation_delay_minutes" :min="1" :max="525600" style="width: 100%" />
+              <n-select v-if="editingRule.third_escalation_enabled" v-model:value="editingRule.third_recipient_mode" :options="recipientModeOptions(3)" />
+              <n-select v-if="editingRule.third_escalation_enabled && editingRule.third_recipient_mode === 'manual'" v-model:value="editingRule.third_manual_recipient_user_ids" multiple :options="userOptions" placeholder="至少选择一名提醒人" />
+            </n-space>
+          </n-form-item-gi>
         </n-grid>
         <n-form-item label="提醒对象">
           <n-checkbox-group v-model:value="editingRule.recipient_types">
@@ -141,9 +168,10 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert, NButton, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NDataTable,
   NEmpty, NForm, NFormItem, NFormItemGi, NGrid, NInput, NInputNumber, NModal, NRadio,
-  NRadioGroup, NSpace, NTag, NText, useMessage,
+  NRadioGroup, NSelect, NSpace, NSwitch, NTag, NText, useMessage,
 } from 'naive-ui'
-import { getReminderLogs, getSlaRules, getWorkCalendars, updateSlaRule } from '../api/config'
+import { getAdminUsers } from '../api/config'
+import { getReminderEscalationSettings, getReminderLogs, getSlaRules, getWorkCalendars, updateReminderEscalationSettings, updateSlaRule } from '../api/config'
 import WorkCalendarAdmin from '../components/WorkCalendarAdmin.vue'
 import { formatDateTime } from '../utils/time'
 import { runWithPreservedScroll } from '../utils/scroll-position'
@@ -154,11 +182,14 @@ const router = useRouter()
 const loading = ref(false)
 const logsLoading = ref(false)
 const saving = ref(false)
+const savingDefaults = ref(false)
 const errorMessage = ref('')
 const keyword = ref('')
 const rules = ref([])
 const reminderLogs = ref([])
 const calendars = ref([])
+const users = ref([])
+const escalationDefaults = ref({ second_delay_minutes: 60, third_delay_minutes: 120 })
 const expandedPhases = ref([])
 const activeTab = ref(route.query.tab || 'node')
 const showEditor = ref(false)
@@ -167,6 +198,7 @@ const logPage = ref(1)
 const logTotal = ref(0)
 const pageSize = 10
 const calendarOptions = computed(() => calendars.value.map(item => ({ label: item.is_default ? `${item.name}（系统默认）` : item.name, value: item.id })))
+const userOptions = computed(() => users.value.filter(user => user.is_active !== false && user.wecom_status !== 0).map(user => ({ label: `${user.display_name} · ${user.wecom_userid}`, value: user.id })))
 
 const tabs = [
   { key: 'node', label: '节点时限', hint: '阶段规则' },
@@ -214,6 +246,17 @@ const logColumns = [
   { title: '当前状态', key: 'current_status', width: 120, render: row => h(NTag, { size: 'small', type: currentStatusType(row.current_status) }, { default: () => row.current_status || '处理中' }) },
 ]
 
+logColumns.push(
+  { title: '提醒级别', key: 'escalation_level', width: 110, render: row => escalationLevelLabel(row) },
+  { title: '提醒来源', key: 'recipient_source', width: 180, render: row => row.recipient_source || '原流程配置' },
+)
+
+function escalationLevelLabel(row) {
+  if (row.reminder_type === 'overdue_escalation_3' || row.escalation_level === 3) return '三级提醒'
+  if (row.reminder_type === 'overdue_escalation_2' || row.escalation_level === 2) return '二级提醒'
+  return '一级逾期提醒'
+}
+
 function stageName(rule) {
   return rule.stage_name || rule.stage_label || rule.stage_code || '未命名节点'
 }
@@ -237,7 +280,7 @@ function currentStatusType(status) {
   return 'default'
 }
 function errorDetail(error, fallback) {
-  return error.response?.data?.detail || fallback
+  return error.response?.data?.detail || error.message || fallback
 }
 function normalizeRule(rule) {
   return {
@@ -247,7 +290,21 @@ function normalizeRule(rule) {
     first_remind_minutes: rule.first_remind_minutes ?? null,
     overdue_repeat_minutes: rule.overdue_repeat_minutes ?? null,
     calendar_id: rule.calendar_id ?? null,
+    second_escalation_enabled: rule.second_escalation_enabled ?? false,
+    second_escalation_delay_minutes: rule.second_escalation_delay_minutes ?? escalationDefaults.value.second_delay_minutes,
+    second_recipient_mode: rule.second_recipient_mode || 'wecom_leader',
+    second_manual_recipient_user_ids: [...(rule.second_manual_recipient_user_ids || [])],
+    third_escalation_enabled: rule.third_escalation_enabled ?? false,
+    third_escalation_delay_minutes: rule.third_escalation_delay_minutes ?? escalationDefaults.value.third_delay_minutes,
+    third_recipient_mode: rule.third_recipient_mode || 'wecom_leader',
+    third_manual_recipient_user_ids: [...(rule.third_manual_recipient_user_ids || [])],
   }
+}
+function recipientModeOptions(level) {
+  return [
+    { label: level === 2 ? '处理人直属上级（企微自动获取）' : '处理人二级上级（企微自动获取）', value: 'wecom_leader' },
+    { label: '手动指定人员', value: 'manual' },
+  ]
 }
 async function loadCalendars() {
   const response = await getWorkCalendars()
@@ -256,6 +313,17 @@ async function loadCalendars() {
 async function loadRules() {
   const response = await getSlaRules()
   rules.value = (response.data || []).map(normalizeRule)
+}
+async function loadEscalationSettings() {
+  const response = await getReminderEscalationSettings()
+  escalationDefaults.value = {
+    second_delay_minutes: response.data?.second_delay_minutes ?? 60,
+    third_delay_minutes: response.data?.third_delay_minutes ?? 120,
+  }
+}
+async function loadUsers() {
+  const response = await getAdminUsers()
+  users.value = response.data || []
 }
 async function loadLogs() {
   logsLoading.value = true
@@ -273,13 +341,25 @@ async function loadPage() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const tasks = [loadRules(), loadCalendars()]
+    const tasks = [loadRules(), loadCalendars(), loadEscalationSettings(), loadUsers()]
     if (activeTab.value === 'logs') tasks.push(loadLogs())
     await Promise.all(tasks)
   } catch (error) {
     errorMessage.value = errorDetail(error, '时限规则加载失败。')
   } finally {
     loading.value = false
+  }
+}
+async function saveEscalationDefaults() {
+  savingDefaults.value = true
+  try {
+    const response = await updateReminderEscalationSettings(escalationDefaults.value)
+    escalationDefaults.value = response.data
+    message.success('升级默认值已保存')
+  } catch (error) {
+    errorMessage.value = errorDetail(error, '升级默认值保存失败')
+  } finally {
+    savingDefaults.value = false
   }
 }
 function openEditor(rule) {
@@ -289,6 +369,8 @@ function openEditor(rule) {
 async function saveRule() {
   saving.value = true
   try {
+    if (editingRule.value.second_escalation_enabled && editingRule.value.second_recipient_mode === 'manual' && !editingRule.value.second_manual_recipient_user_ids.length) throw new Error('二级提醒至少选择一名提醒人')
+    if (editingRule.value.third_escalation_enabled && editingRule.value.third_recipient_mode === 'manual' && !editingRule.value.third_manual_recipient_user_ids.length) throw new Error('三级提醒至少选择一名提醒人')
     const response = await updateSlaRule(editingRule.value.stage_code, {
       limit_minutes: editingRule.value.limit_minutes,
       calendar_mode: editingRule.value.calendar_mode,
@@ -296,6 +378,14 @@ async function saveRule() {
       overdue_repeat_minutes: editingRule.value.overdue_repeat_minutes,
       recipient_types: editingRule.value.recipient_types,
       calendar_id: editingRule.value.calendar_mode === 'working_day' ? editingRule.value.calendar_id : null,
+      second_escalation_enabled: editingRule.value.second_escalation_enabled,
+      second_escalation_delay_minutes: editingRule.value.second_escalation_delay_minutes,
+      second_recipient_mode: editingRule.value.second_recipient_mode,
+      second_manual_recipient_user_ids: editingRule.value.second_manual_recipient_user_ids,
+      third_escalation_enabled: editingRule.value.third_escalation_enabled,
+      third_escalation_delay_minutes: editingRule.value.third_escalation_delay_minutes,
+      third_recipient_mode: editingRule.value.third_recipient_mode,
+      third_manual_recipient_user_ids: editingRule.value.third_manual_recipient_user_ids,
     })
     const updated = normalizeRule(response.data)
     rules.value = rules.value.map(rule => rule.stage_code === updated.stage_code ? updated : rule)

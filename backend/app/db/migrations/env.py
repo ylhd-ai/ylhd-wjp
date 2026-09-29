@@ -18,10 +18,10 @@ from app.erp.models import (
 from app.workflow.level_models import (
     OrderStageAssignee, OrderStageConfig,
 )
-from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog
+from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee, StageSlaRule, StageReminderLog, ReminderEscalationSettings
 from app.admin.models import AdminAuditLog
 from app.personal_tasks.models import PersonalTask
-from app.wecom.models import WeComEventLog
+from app.wecom.models import WeComEventLog, WeComUserLeaderRelation
 
 config = context.config
 if config.config_file_name is not None:

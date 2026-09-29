@@ -24,6 +24,7 @@ from app.workflow.config_models import (
     WorkflowStageRule,
     WorkflowStageRuleAssignee,
 )
+from app.wecom.models import WeComUserLeaderRelation
 from app.workflow.calendar_models import StageSlaSnapshot
 from app.workflow.calendar_service import (
     CalendarSnapshot,
@@ -130,7 +131,27 @@ async def _get_or_create_snapshot(db: AsyncSession, order: Order, rule: StageSla
             first_at = from_calendar_time(add_working_minutes(entered_at_local, rule.first_remind_minutes, calendar), calendar)
         else:
             first_at = entered_at + timedelta(minutes=rule.first_remind_minutes)
-    snapshot = StageSlaSnapshot(order_id=order.id, stage_code=order.current_stage_code, entered_at=entered_at, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, calendar_id=calendar.calendar_id if calendar else None, calendar_version=calendar.version if calendar else None, deadline_at=deadline, first_remind_at=first_at, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types_json=rule.recipient_types_json)
+    snapshot = StageSlaSnapshot(
+        order_id=order.id,
+        stage_code=order.current_stage_code,
+        entered_at=entered_at,
+        limit_minutes=rule.limit_minutes,
+        calendar_mode=rule.calendar_mode,
+        calendar_id=calendar.calendar_id if calendar else None,
+        calendar_version=calendar.version if calendar else None,
+        deadline_at=deadline,
+        first_remind_at=first_at,
+        overdue_repeat_minutes=rule.overdue_repeat_minutes,
+        recipient_types_json=rule.recipient_types_json,
+        second_escalation_enabled=rule.second_escalation_enabled,
+        second_escalation_delay_minutes=rule.second_escalation_delay_minutes,
+        second_recipient_mode=rule.second_recipient_mode,
+        second_manual_recipient_user_ids_json=rule.second_manual_recipient_user_ids_json,
+        third_escalation_enabled=rule.third_escalation_enabled,
+        third_escalation_delay_minutes=rule.third_escalation_delay_minutes,
+        third_recipient_mode=rule.third_recipient_mode,
+        third_manual_recipient_user_ids_json=rule.third_manual_recipient_user_ids_json,
+    )
     db.add(snapshot)
     await db.flush()
     return snapshot, calendar
@@ -185,6 +206,14 @@ async def repair_working_calendar_snapshots(db: AsyncSession) -> int:
             snapshot.first_remind_at = None
         snapshot.overdue_repeat_minutes = rule.overdue_repeat_minutes
         snapshot.recipient_types_json = rule.recipient_types_json
+        snapshot.second_escalation_enabled = rule.second_escalation_enabled
+        snapshot.second_escalation_delay_minutes = rule.second_escalation_delay_minutes
+        snapshot.second_recipient_mode = rule.second_recipient_mode
+        snapshot.second_manual_recipient_user_ids_json = rule.second_manual_recipient_user_ids_json
+        snapshot.third_escalation_enabled = rule.third_escalation_enabled
+        snapshot.third_escalation_delay_minutes = rule.third_escalation_delay_minutes
+        snapshot.third_recipient_mode = rule.third_recipient_mode
+        snapshot.third_manual_recipient_user_ids_json = rule.third_manual_recipient_user_ids_json
         repaired += 1
     if repaired:
         await db.flush()
@@ -228,6 +257,84 @@ async def _assignee_userids(db: AsyncSession, stage_code: str) -> list[int]:
         .where(WorkflowStageRule.stage_code == stage_code)
     )
     return sorted(set(rows.scalars().all()))
+
+
+async def resolve_escalation_recipients(
+    db: AsyncSession,
+    *,
+    start_user_ids: set[int],
+    depth: int,
+    excluded_userids: set[str] | None = None,
+) -> list[str]:
+    frontier = set(start_user_ids)
+    visited = set(start_user_ids)
+    for _ in range(depth):
+        rows = await db.execute(
+            select(WeComUserLeaderRelation.leader_user_id).where(
+                WeComUserLeaderRelation.employee_user_id.in_(frontier),
+                WeComUserLeaderRelation.is_active.is_(True),
+                WeComUserLeaderRelation.leader_user_id.is_not(None),
+            )
+        )
+        frontier = {
+            user_id for user_id in rows.scalars()
+            if user_id is not None and user_id not in visited
+        }
+        visited.update(frontier)
+    if not frontier:
+        return []
+    rows = await db.execute(
+        select(User.wecom_userid).where(
+            User.id.in_(frontier),
+            User.is_active.is_(True),
+            User.wecom_status == 1,
+        )
+    )
+    excluded = excluded_userids or set()
+    return sorted({userid for userid in rows.scalars() if userid and userid not in excluded})
+
+
+def _manual_user_ids(value: str | None) -> set[int]:
+    try:
+        payload = json.loads(value or "[]")
+    except json.JSONDecodeError:
+        return set()
+    if not isinstance(payload, list):
+        return set()
+    return {int(item) for item in payload if str(item).isdigit()}
+
+
+async def _escalation_recipients(
+    db: AsyncSession,
+    *,
+    assignee_user_ids: set[int],
+    mode: str,
+    manual_user_ids_json: str,
+    depth: int,
+    excluded_userids: set[str],
+) -> tuple[list[str], str, str | None]:
+    if mode == "manual":
+        user_ids = _manual_user_ids(manual_user_ids_json)
+        if not user_ids:
+            return [], "manual", "未配置手动提醒人"
+        rows = await db.execute(
+            select(User.wecom_userid).where(
+                User.id.in_(user_ids),
+                User.is_active.is_(True),
+                User.wecom_status == 1,
+            )
+        )
+        recipients = sorted({userid for userid in rows.scalars() if userid and userid not in excluded_userids})
+        return recipients, "manual", None if recipients else "无可用手动提醒人"
+    if mode != "wecom_leader":
+        return [], mode or "unknown", "提醒人来源无效"
+    recipients = await resolve_escalation_recipients(
+        db,
+        start_user_ids=assignee_user_ids,
+        depth=depth,
+        excluded_userids=excluded_userids,
+    )
+    return recipients, "wecom_leader", None if recipients else "无可用企微上级"
 
 
 async def _already_recorded(
@@ -356,6 +463,79 @@ async def scan_stage_sla_reminders(
             except IntegrityError:
                 # Another scheduler instance stored the same durable key first.
                 continue
+            created.append(reminder_log)
+        escalation_specs = (
+            (
+                2,
+                "overdue_escalation_2",
+                snapshot.second_escalation_enabled,
+                snapshot.second_escalation_delay_minutes,
+                snapshot.second_recipient_mode,
+                snapshot.second_manual_recipient_user_ids_json,
+                1,
+            ),
+            (
+                3,
+                "overdue_escalation_3",
+                snapshot.third_escalation_enabled,
+                snapshot.third_escalation_delay_minutes,
+                snapshot.third_recipient_mode,
+                snapshot.third_manual_recipient_user_ids_json,
+                2,
+            ),
+        )
+        prior_recipients = set(recipients)
+        for level, reminder_type, enabled, delay, mode, manual_ids_json, depth in escalation_specs:
+            if not enabled:
+                continue
+            delay_minutes = snapshot.second_escalation_delay_minutes
+            if level == 3:
+                delay_minutes += snapshot.third_escalation_delay_minutes
+            trigger_at = snapshot.deadline_at + timedelta(minutes=delay_minutes)
+            if trigger_at > current_time or await _already_recorded(
+                db, order.id, order.current_stage_code, reminder_type, trigger_at,
+            ):
+                continue
+            escalation_recipients, recipient_source, skip_reason = await _escalation_recipients(
+                db,
+                assignee_user_ids=set(assignee_user_ids),
+                mode=mode,
+                manual_user_ids_json=manual_ids_json,
+                depth=depth,
+                excluded_userids=prior_recipients,
+            )
+            try:
+                async with db.begin_nested():
+                    outbox_record = None
+                    if escalation_recipients:
+                        wait_minutes = max(0, int((current_time - entered_at).total_seconds() // 60))
+                        outbox_record = await enqueue_stage_sla_reminder(
+                            db,
+                            order,
+                            escalation_recipients,
+                            order.current_stage_code,
+                            reminder_type,
+                            wait_minutes,
+                        )
+                    reminder_log = StageReminderLog(
+                        order_id=order.id,
+                        stage_code=order.current_stage_code,
+                        reminder_type=reminder_type,
+                        escalation_level=level,
+                        trigger_at=trigger_at,
+                        deadline_at=deadline,
+                        assignee_user_ids_json=json.dumps(assignee_user_ids),
+                        recipients_json=json.dumps(escalation_recipients, ensure_ascii=False),
+                        recipient_source=recipient_source,
+                        skip_reason=skip_reason,
+                        outbox_id=outbox_record.id if outbox_record else None,
+                    )
+                    db.add(reminder_log)
+                    await db.flush()
+            except IntegrityError:
+                continue
+            if escalation_recipients:
+                prior_recipients.update(escalation_recipients)
             created.append(reminder_log)
     return created
 

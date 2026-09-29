@@ -13,6 +13,8 @@ export const updateStageConfig = (stageCode, body) => api.put(`/admin/config/sta
 // SLA and reminder configuration
 export const getSlaRules = () => api.get('/admin/sla-rules')
 export const updateSlaRule = (stageCode, body) => api.put(`/admin/sla-rules/${stageCode}`, body)
+export const getReminderEscalationSettings = () => api.get('/admin/reminder-escalation-settings')
+export const updateReminderEscalationSettings = body => api.put('/admin/reminder-escalation-settings', body)
 export const getReminderLogs = params => api.get('/admin/reminder-logs', { params })
 
 // Working calendar and holiday maintenance

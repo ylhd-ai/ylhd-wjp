@@ -39,7 +39,6 @@ class Settings(BaseSettings):
     wecom_corpid: str = ""
     wecom_agentid: int = 1000002
     wecom_secret: str = ""
-    wecom_contact_secret: str = ""
     wecom_callback_token: str = ""
     wecom_encoding_aes_key: str = ""
     wecom_sync_interval_minutes: int = 30

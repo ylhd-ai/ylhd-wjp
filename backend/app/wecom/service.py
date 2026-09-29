@@ -14,7 +14,7 @@ from app.auth.models import User
 from app.auth.service import hash_password
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import get_stage
-from app.wecom.models import WeComEventLog
+from app.wecom.models import WeComEventLog, WeComUserLeaderRelation
 
 
 @dataclass(frozen=True)
@@ -78,6 +78,48 @@ async def sync_users(db: AsyncSession, external_users: list[dict[str, Any]], *, 
             updated += 1
         user.department_id = _department_id(payload)
         user.wecom_synced_at = now
+
+    users_by_wecom_id = {
+        user.wecom_userid: user
+        for user in (await db.execute(select(User))).scalars().all()
+    }
+    for payload in external_users:
+        userid = str(payload.get("userid") or "").strip()
+        employee = users_by_wecom_id.get(userid)
+        if employee is None:
+            continue
+        leader_flags = payload.get("is_leader_in_dept") or []
+        employee.is_leader_in_dept = (
+            any(bool(flag) for flag in leader_flags)
+            if isinstance(leader_flags, list)
+            else bool(leader_flags)
+        )
+        leader_ids = {
+            str(leader_id).strip()
+            for leader_id in (payload.get("direct_leader") or [])
+            if str(leader_id).strip()
+        }
+        existing_rows = (await db.execute(
+            select(WeComUserLeaderRelation).where(
+                WeComUserLeaderRelation.employee_user_id == employee.id,
+            )
+        )).scalars().all()
+        existing_by_wecom_id = {row.leader_wecom_userid: row for row in existing_rows}
+        for row in existing_rows:
+            row.is_active = False
+            row.synced_at = now
+        for leader_id in leader_ids:
+            row = existing_by_wecom_id.get(leader_id)
+            if row is None:
+                row = WeComUserLeaderRelation(
+                    employee_user_id=employee.id,
+                    leader_wecom_userid=leader_id,
+                )
+                db.add(row)
+            leader = users_by_wecom_id.get(leader_id)
+            row.leader_user_id = leader.id if leader else None
+            row.is_active = True
+            row.synced_at = now
 
     disabled = 0
     if full_sync:

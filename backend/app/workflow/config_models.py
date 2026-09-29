@@ -48,6 +48,14 @@ class StageSlaRule(Base):
     recipient_types_json = Column(Text, nullable=False, default="[]")
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
     calendar_id = Column(Integer, ForeignKey("work_calendars.id"), nullable=True)
+    second_escalation_enabled = Column(Boolean, nullable=False, default=False)
+    second_escalation_delay_minutes = Column(Integer, nullable=False, default=60)
+    second_recipient_mode = Column(String(16), nullable=False, default="wecom_leader")
+    second_manual_recipient_user_ids_json = Column(Text, nullable=False, default="[]")
+    third_escalation_enabled = Column(Boolean, nullable=False, default=False)
+    third_escalation_delay_minutes = Column(Integer, nullable=False, default=120)
+    third_recipient_mode = Column(String(16), nullable=False, default="wecom_leader")
+    third_manual_recipient_user_ids_json = Column(Text, nullable=False, default="[]")
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 
@@ -63,9 +71,22 @@ class StageReminderLog(Base):
     deadline_at = Column(DateTime, nullable=True)
     assignee_user_ids_json = Column(Text, nullable=False, default="[]")
     recipients_json = Column(Text, nullable=False)
+    escalation_level = Column(Integer, nullable=False, default=1)
+    recipient_source = Column(String(32), nullable=True)
+    skip_reason = Column(Text, nullable=True)
     outbox_id = Column(Integer, ForeignKey("notification_outbox.id"), nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
 
     __table_args__ = (
         UniqueConstraint("order_id", "stage_code", "reminder_type", "trigger_at", name="uq_stage_reminder_delivery"),
     )
+
+
+class ReminderEscalationSettings(Base):
+    __tablename__ = "reminder_escalation_settings"
+
+    id = Column(Integer, primary_key=True)
+    second_delay_minutes = Column(Integer, nullable=False, default=60)
+    third_delay_minutes = Column(Integer, nullable=False, default=120)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())

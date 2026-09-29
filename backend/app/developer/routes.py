@@ -107,7 +107,7 @@ async def get_wecom_status(db: AsyncSession = Depends(get_db), developer: User =
     if not isinstance(db, AsyncSession):
         del developer
         return schemas.DeveloperWeComStatusOut(
-            integration_state="configured" if settings.wecom_corpid and settings.wecom_contact_secret else "pending",
+            integration_state="configured" if settings.wecom_corpid and settings.wecom_secret else "pending",
             trusted_domain_required=True,
             https_required=True,
             callback_path="/api/wecom/callback",
@@ -120,7 +120,7 @@ async def get_wecom_status(db: AsyncSession = Depends(get_db), developer: User =
     last_full_sync_at = await db.scalar(select(func.max(User.wecom_synced_at)))
     gaps = await wecom_service.get_handover_gaps(db)
     return schemas.DeveloperWeComStatusOut(
-        integration_state="configured" if settings.wecom_corpid and settings.wecom_contact_secret else "pending",
+        integration_state="configured" if settings.wecom_corpid and settings.wecom_secret else "pending",
         trusted_domain_required=True,
         https_required=True,
         callback_path="/api/wecom/callback",

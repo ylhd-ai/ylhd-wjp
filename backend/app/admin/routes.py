@@ -14,7 +14,7 @@ from app.orders.models import NotificationOutbox, Order, OrderHistory
 from app.workflow import config_service, reminder_service
 from app.workflow.inquiry_stages import STAGES
 from app.workflow.level_models import OrderStageAssignee
-from app.workflow.config_models import StageReminderLog, StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow.config_models import ReminderEscalationSettings, StageReminderLog, StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.calendar_models import WorkCalendar
 from app.wecom import service as wecom_service
 from app.wecom.client import WeComApiError, WeComClient
@@ -218,6 +218,24 @@ async def _validate_active_assignees(db: AsyncSession, user_ids: set[int]) -> No
         raise HTTPException(status_code=422, detail="处理人必须是已启用的系统用户")
 
 
+async def _validate_escalation_recipient(
+    db: AsyncSession,
+    *,
+    enabled: bool,
+    mode: str,
+    user_ids: list[int],
+    label: str,
+) -> None:
+    if not enabled:
+        return
+    if mode not in {"wecom_leader", "manual"}:
+        raise HTTPException(status_code=422, detail=f"{label}提醒人来源无效")
+    if mode == "manual":
+        if not user_ids:
+            raise HTTPException(status_code=422, detail=f"{label}提醒人不能为空")
+        await _validate_active_assignees(db, set(user_ids))
+
+
 @router.get("/config/stages", response_model=list[schemas.WorkflowStageRuleOut])
 async def list_stage_configs(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
     return [await _to_stage_rule_out(db, rule) for rule in await config_service.ensure_stage_configs(db, admin)]
@@ -240,10 +258,11 @@ async def update_stage_config(stage_code: str, body: schemas.WorkflowStageRuleIn
 
 async def _ensure_sla_rules(db: AsyncSession, admin: User) -> None:
     default_calendar_id = await db.scalar(select(WorkCalendar.id).where(WorkCalendar.is_default.is_(True), WorkCalendar.is_active.is_(True)).order_by(WorkCalendar.id))
+    escalation_defaults = await _get_or_create_escalation_settings(db, admin)
     existing = {row.stage_code for row in (await db.execute(select(StageSlaRule.stage_code))).all()}
     for stage in STAGES:
         if stage.code not in existing:
-            db.add(StageSlaRule(stage_code=stage.code, limit_minutes=480, calendar_mode="working_day" if default_calendar_id else "natural", calendar_id=default_calendar_id, first_remind_minutes=360, overdue_repeat_minutes=60, recipient_types_json=json.dumps(["assignee"], ensure_ascii=False), updated_by=admin.id))
+            db.add(StageSlaRule(stage_code=stage.code, limit_minutes=480, calendar_mode="working_day" if default_calendar_id else "natural", calendar_id=default_calendar_id, first_remind_minutes=360, overdue_repeat_minutes=60, recipient_types_json=json.dumps(["assignee"], ensure_ascii=False), second_escalation_delay_minutes=escalation_defaults.second_delay_minutes, third_escalation_delay_minutes=escalation_defaults.third_delay_minutes, updated_by=admin.id))
     await db.flush()
 
 
@@ -260,17 +279,89 @@ def _to_sla_rule_out(rule: StageSlaRule, updated_by_name: str = "系统初始化
     return schemas.StageSlaRuleOut(stage_code=rule.stage_code, stage_name=stage.label, parent_node_id=stage.parent_node_id, limit_minutes=rule.limit_minutes, calendar_mode=rule.calendar_mode, first_remind_minutes=rule.first_remind_minutes, overdue_repeat_minutes=rule.overdue_repeat_minutes, recipient_types=_parse_recipient_types(rule.recipient_types_json), department_id=rule.department_id, calendar_id=rule.calendar_id, updated_by_name=updated_by_name, updated_at=rule.updated_at)
 
 
+def _to_sla_rule_out_with_escalation(rule: StageSlaRule, updated_by_name: str = "系统初始化") -> schemas.StageSlaRuleOut:
+    stage = _stage_or_404(rule.stage_code)
+    return schemas.StageSlaRuleOut(
+        stage_code=rule.stage_code,
+        stage_name=stage.label,
+        parent_node_id=stage.parent_node_id,
+        limit_minutes=rule.limit_minutes,
+        calendar_mode=rule.calendar_mode,
+        first_remind_minutes=rule.first_remind_minutes,
+        overdue_repeat_minutes=rule.overdue_repeat_minutes,
+        recipient_types=_parse_recipient_types(rule.recipient_types_json),
+        department_id=rule.department_id,
+        calendar_id=rule.calendar_id,
+        second_escalation_enabled=rule.second_escalation_enabled,
+        second_escalation_delay_minutes=rule.second_escalation_delay_minutes,
+        second_recipient_mode=rule.second_recipient_mode,
+        second_manual_recipient_user_ids=json.loads(rule.second_manual_recipient_user_ids_json or "[]"),
+        third_escalation_enabled=rule.third_escalation_enabled,
+        third_escalation_delay_minutes=rule.third_escalation_delay_minutes,
+        third_recipient_mode=rule.third_recipient_mode,
+        third_manual_recipient_user_ids=json.loads(rule.third_manual_recipient_user_ids_json or "[]"),
+        updated_by_name=updated_by_name,
+        updated_at=rule.updated_at,
+    )
+
+
+async def _get_or_create_escalation_settings(db: AsyncSession, admin: User) -> ReminderEscalationSettings:
+    settings = await db.get(ReminderEscalationSettings, 1)
+    if settings is None:
+        settings = ReminderEscalationSettings(id=1, second_delay_minutes=60, third_delay_minutes=120, updated_by=admin.id)
+        db.add(settings)
+        await db.flush()
+    return settings
+
+
+@router.get("/reminder-escalation-settings", response_model=schemas.ReminderEscalationSettingsOut)
+async def get_reminder_escalation_settings(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    settings = await _get_or_create_escalation_settings(db, admin)
+    names = await _display_names(db, {settings.updated_by} if settings.updated_by else set())
+    return schemas.ReminderEscalationSettingsOut(
+        second_delay_minutes=settings.second_delay_minutes,
+        third_delay_minutes=settings.third_delay_minutes,
+        updated_by_name=names.get(settings.updated_by, "系统初始化"),
+        updated_at=settings.updated_at,
+    )
+
+
+@router.put("/reminder-escalation-settings", response_model=schemas.ReminderEscalationSettingsOut)
+async def update_reminder_escalation_settings(body: schemas.ReminderEscalationSettingsUpdate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    settings = await _get_or_create_escalation_settings(db, admin)
+    previous_second = settings.second_delay_minutes
+    previous_third = settings.third_delay_minutes
+    settings.second_delay_minutes = body.second_delay_minutes
+    settings.third_delay_minutes = body.third_delay_minutes
+    settings.updated_by = admin.id
+    rules = (await db.execute(select(StageSlaRule))).scalars().all()
+    for rule in rules:
+        if rule.second_escalation_delay_minutes == previous_second:
+            rule.second_escalation_delay_minutes = body.second_delay_minutes
+        if rule.third_escalation_delay_minutes == previous_third:
+            rule.third_escalation_delay_minutes = body.third_delay_minutes
+    await db.flush()
+    await db.refresh(settings)
+    await _write_audit(db, admin, "reminder_escalation_settings_update", "reminder:escalation", body.model_dump())
+    return schemas.ReminderEscalationSettingsOut(
+        second_delay_minutes=settings.second_delay_minutes,
+        third_delay_minutes=settings.third_delay_minutes,
+        updated_by_name=admin.display_name or "系统管理员",
+        updated_at=settings.updated_at,
+    )
+
 @router.get("/sla-rules", response_model=list[schemas.StageSlaRuleOut])
 async def list_sla_rules(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
     await _ensure_sla_rules(db, admin)
     by_code = {row.stage_code: row for row in (await db.execute(select(StageSlaRule))).scalars().all()}
     names = await _display_names(db, {rule.updated_by for rule in by_code.values() if rule.updated_by})
-    return [_to_sla_rule_out(by_code[stage.code], names.get(by_code[stage.code].updated_by, "系统初始化")) for stage in STAGES]
-
+    return [_to_sla_rule_out_with_escalation(by_code[stage.code], names.get(by_code[stage.code].updated_by, "系统初始化")) for stage in STAGES]
 
 @router.put("/sla-rules/{stage_code}", response_model=schemas.StageSlaRuleOut)
 async def update_sla_rule(stage_code: str, body: schemas.StageSlaRuleUpdate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
     _stage_or_404(stage_code)
+    await _validate_escalation_recipient(db, enabled=body.second_escalation_enabled, mode=body.second_recipient_mode, user_ids=body.second_manual_recipient_user_ids, label="二级")
+    await _validate_escalation_recipient(db, enabled=body.third_escalation_enabled, mode=body.third_recipient_mode, user_ids=body.third_manual_recipient_user_ids, label="三级")
     if body.calendar_mode not in _SLA_CALENDAR_MODES or (body.first_remind_minutes is not None and body.first_remind_minutes > body.limit_minutes) or not set(body.recipient_types) <= _RECIPIENT_TYPES:
         raise HTTPException(status_code=422, detail="时限或提醒配置无效")
     await _ensure_sla_rules(db, admin)
@@ -282,11 +373,19 @@ async def update_sla_rule(stage_code: str, body: schemas.StageSlaRuleUpdate, db:
     rule.recipient_types_json = json.dumps(body.recipient_types, ensure_ascii=False)
     rule.department_id = body.department_id
     rule.calendar_id = body.calendar_id
+    rule.second_escalation_enabled = body.second_escalation_enabled
+    rule.second_escalation_delay_minutes = body.second_escalation_delay_minutes
+    rule.second_recipient_mode = body.second_recipient_mode
+    rule.second_manual_recipient_user_ids_json = json.dumps(body.second_manual_recipient_user_ids, ensure_ascii=False)
+    rule.third_escalation_enabled = body.third_escalation_enabled
+    rule.third_escalation_delay_minutes = body.third_escalation_delay_minutes
+    rule.third_recipient_mode = body.third_recipient_mode
+    rule.third_manual_recipient_user_ids_json = json.dumps(body.third_manual_recipient_user_ids, ensure_ascii=False)
     rule.updated_by = admin.id
     await db.flush()
     await db.refresh(rule)
     await _write_audit(db, admin, "sla_rule_update", f"stage:{stage_code}", body.model_dump())
-    return _to_sla_rule_out(rule, admin.display_name or "系统管理员")
+    return _to_sla_rule_out_with_escalation(rule, admin.display_name or "系统管理员")
 
 
 @router.get("/reminder-logs", response_model=schemas.ReminderLogPageOut)
@@ -294,7 +393,7 @@ async def list_reminder_logs(page: int = 1, page_size: int = 20, db: AsyncSessio
     del admin
     if page < 1 or page_size < 1 or page_size > 100:
         raise HTTPException(status_code=422, detail="分页参数无效")
-    overdue_filter = StageReminderLog.reminder_type == "overdue"
+    overdue_filter = StageReminderLog.reminder_type.in_(("overdue", "overdue_escalation_2", "overdue_escalation_3"))
     total = await db.scalar(select(func.count(StageReminderLog.id)).where(overdue_filter)) or 0
     rows = (await db.execute(select(StageReminderLog, Order, NotificationOutbox.status).join(Order, Order.id == StageReminderLog.order_id).outerjoin(NotificationOutbox, NotificationOutbox.id == StageReminderLog.outbox_id).where(overdue_filter).order_by(StageReminderLog.trigger_at.desc(), StageReminderLog.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
     items = []
@@ -326,5 +425,5 @@ async def list_reminder_logs(page: int = 1, page_size: int = 20, db: AsyncSessio
         )
         stage = _stage_or_404(log.stage_code)
         recipients = _parse_recipient_types(log.recipients_json)
-        items.append(schemas.ReminderLogOut(id=log.id, order_id=log.order_id, inquiry_no=order.inquiry_no, project_no=order.project_no, phase_name=_PHASE_LABELS.get(stage.parent_node_id, "其他阶段"), stage_code=log.stage_code, stage_name=stage.label, reminder_type=log.reminder_type, assignees=[assignee_names[user_id] for user_id in assignee_ids_by_log[log.id] if user_id in assignee_names], deadline_at=log.deadline_at or log.trigger_at, trigger_at=log.trigger_at, completed_at=completed_at, current_status=current_status, recipients=recipients, recipient_count=len(recipients), outbox_id=log.outbox_id, outbox_status=outbox_status))
+        items.append(schemas.ReminderLogOut(id=log.id, order_id=log.order_id, inquiry_no=order.inquiry_no, project_no=order.project_no, phase_name=_PHASE_LABELS.get(stage.parent_node_id, "其他阶段"), stage_code=log.stage_code, stage_name=stage.label, reminder_type=log.reminder_type, assignees=[assignee_names[user_id] for user_id in assignee_ids_by_log[log.id] if user_id in assignee_names], deadline_at=log.deadline_at or log.trigger_at, trigger_at=log.trigger_at, completed_at=completed_at, current_status=current_status, recipients=recipients, recipient_count=len(recipients), escalation_level=log.escalation_level, recipient_source=log.recipient_source, skip_reason=log.skip_reason, outbox_id=log.outbox_id, outbox_status=outbox_status))
     return schemas.ReminderLogPageOut(items=items, total=total, page=page, page_size=page_size)

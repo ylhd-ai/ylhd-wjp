@@ -108,6 +108,14 @@ class StageSlaRuleUpdate(BaseModel):
     recipient_types: list[str] = Field(default_factory=list)
     department_id: int | None = None
     calendar_id: int | None = None
+    second_escalation_enabled: bool = False
+    second_escalation_delay_minutes: int = Field(default=60, ge=1, le=525600)
+    second_recipient_mode: str = "wecom_leader"
+    second_manual_recipient_user_ids: list[int] = Field(default_factory=list)
+    third_escalation_enabled: bool = False
+    third_escalation_delay_minutes: int = Field(default=120, ge=1, le=525600)
+    third_recipient_mode: str = "wecom_leader"
+    third_manual_recipient_user_ids: list[int] = Field(default_factory=list)
 
 
 class StageSlaRuleOut(StageSlaRuleUpdate):
@@ -116,6 +124,16 @@ class StageSlaRuleOut(StageSlaRuleUpdate):
     parent_node_id: int
     department_id: int | None = None
     calendar_id: int | None = None
+    updated_by_name: str = "系统初始化"
+    updated_at: datetime | None = None
+
+
+class ReminderEscalationSettingsUpdate(BaseModel):
+    second_delay_minutes: int = Field(ge=1, le=525600)
+    third_delay_minutes: int = Field(ge=1, le=525600)
+
+
+class ReminderEscalationSettingsOut(ReminderEscalationSettingsUpdate):
     updated_by_name: str = "系统初始化"
     updated_at: datetime | None = None
 
@@ -136,6 +154,9 @@ class ReminderLogOut(BaseModel):
     current_status: str = "处理中"
     recipients: list[str] = Field(default_factory=list)
     recipient_count: int
+    escalation_level: int = 1
+    recipient_source: str | None = None
+    skip_reason: str | None = None
     outbox_id: int | None = None
     outbox_status: str | None = None
 

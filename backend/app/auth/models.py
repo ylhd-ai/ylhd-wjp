@@ -16,6 +16,7 @@ class User(Base):
     can_create_orders = Column(Boolean, default=False, nullable=False)
     wecom_status = Column(Integer, default=1)           # 1=启用 0=已离职（企微同步）
     wecom_synced_at = Column(DateTime)
+    is_leader_in_dept = Column(Boolean, nullable=False, default=False)
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
     active_session_id = Column(String(64), nullable=True, index=True)
     active_session_expires_at = Column(DateTime, nullable=True)

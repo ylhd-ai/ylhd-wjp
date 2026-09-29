@@ -18,7 +18,7 @@ async def run_wecom_sync_loop() -> None:
     while True:
         interval = max(settings.wecom_sync_interval_minutes * 60, 60)
         try:
-            if settings.wecom_corpid and settings.wecom_contact_secret:
+            if settings.wecom_corpid and settings.wecom_secret:
                 async with WeComClient() as client:
                     external_users = await client.list_users()
                 async with async_session() as db:
