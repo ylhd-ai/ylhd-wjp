@@ -32,6 +32,7 @@ ERP_AUTO_SYNC_STAGES = frozenset({
 ERP_SYNC_LOCK_MINUTES = 5
 ERP_SYNC_MAX_CONSECUTIVE_STAGES = 3
 ERP_SYNC_CONNECTION_FAILURE_MESSAGE = "ERP 同步连接失败，请稍后重试"
+ERP_SYNC_TECHNICAL_ERROR_PREFIX = "ERP_SYNC_TECHNICAL:"
 
 
 def _normalize_material_code(value: object) -> str:
@@ -235,9 +236,9 @@ async def refresh_status_sync(
         advanced = await refresh_triggered_status(
             db, order_id, trigger, gateway=gateway,
         )
-    except KingdeeApiError:
+    except KingdeeApiError as error:
         run.status = "failed"
-        run.error_message = ERP_SYNC_CONNECTION_FAILURE_MESSAGE
+        run.error_message = f"{ERP_SYNC_TECHNICAL_ERROR_PREFIX}{error}"
         run.completed_at = datetime.now(UTC).replace(tzinfo=None)
         await db.flush()
         return {"status": "failed", "error": ERP_SYNC_CONNECTION_FAILURE_MESSAGE}
@@ -380,9 +381,9 @@ async def refresh_material_sync(
         documents = await gateway.find_supply_documents(material_plans)
         if not plans:
             raise ValueError("未查询到关联计划订单")
-    except KingdeeApiError:
+    except KingdeeApiError as error:
         run.status = "failed"
-        run.error_message = ERP_SYNC_CONNECTION_FAILURE_MESSAGE
+        run.error_message = f"{ERP_SYNC_TECHNICAL_ERROR_PREFIX}{error}"
         run.completed_at = datetime.now(UTC).replace(tzinfo=None)
         await db.flush()
         return {"status": "failed", "error": ERP_SYNC_CONNECTION_FAILURE_MESSAGE}

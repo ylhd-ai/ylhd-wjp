@@ -58,7 +58,8 @@ def _sync_error(run: ErpSyncRun | None) -> str | None:
 def _is_erp_connection_error(value: object) -> bool:
     message = str(value or "")
     return (
-        is_session_expired_error(message)
+        message.startswith(erp_service.ERP_SYNC_TECHNICAL_ERROR_PREFIX)
+        or is_session_expired_error(message)
         or message.startswith("ERP 会话重连失败")
         or message.startswith("金蝶接口请求失败")
         or message.startswith("金蝶登录失败")

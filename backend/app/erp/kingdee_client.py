@@ -83,9 +83,6 @@ PURCHASE_ORDER_FIELDS = (
     "FBillNo",
     "FCreateDate",
     "FDocumentStatus",
-    "FBillTypeID.FNumber",
-    "FBillTypeID.FName",
-    "FBusinessType",
     "FMaterialId.FNumber",
     "FMaterialId.FName",
     "FQty",
@@ -102,6 +99,8 @@ OUTSOURCE_ORDER_FIELDS = (
     "FQty",
     "FStockInQty",
     "FPlanFinishDate",
+    "F_UNW_xmh",
+    "FPurOrderNo",
 )
 PRODUCTION_ORDER_FIELDS = (
     "FID",
@@ -133,6 +132,10 @@ class KingdeeSettings(Protocol):
 
 class KingdeeApiError(RuntimeError):
     """Raised when Kingdee login, transport, or business validation fails."""
+
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def is_session_expired_error(value: object) -> bool:
@@ -329,9 +332,26 @@ class KingdeeClient:
         outsource_orders = await self._query_supply_form(
             OUTSOURCE_ORDER_FORM_ID,
             OUTSOURCE_ORDER_FIELDS,
-            "FProjectNo",
+            "F_UNW_xmh",
             plan_orders,
         )
+        outsource_purchase_keys = {
+            (
+                _text(row.get("FPurOrderNo")).strip(),
+                _text(row.get("FMaterialId.FNumber")).strip(),
+            )
+            for row in outsource_orders
+            if _text(row.get("FPurOrderNo")).strip()
+        }
+        purchase_orders = [
+            row
+            for row in purchase_orders
+            if (
+                _text(row.get("FBillNo")).strip(),
+                _text(row.get("FMaterialId.FNumber")).strip(),
+            )
+            not in outsource_purchase_keys
+        ]
         production_orders = await self._query_supply_form(
             PRODUCTION_ORDER_FORM_ID,
             PRODUCTION_ORDER_FIELDS,
@@ -447,24 +467,37 @@ class KingdeeClient:
 
     async def _post(self, path: str, payload: Mapping[str, object]) -> object:
         await self._ensure_login()
-        response = await self._post_once(path, payload)
-        if not is_session_expired_error(_error_message(response)):
-            return response
-
         recovery_attempts = max(
             int(getattr(self._settings, "kingdee_session_reconnect_attempts", 2)),
             1,
         )
+        try:
+            response = await self._post_once(path, payload)
+        except KingdeeApiError as error:
+            if not error.retryable:
+                raise
+        else:
+            if not is_session_expired_error(_error_message(response)):
+                return response
+
         for attempt in range(recovery_attempts):
             await asyncio.sleep(self._retry_delay(attempt))
             try:
                 await self._reconnect_with_new_session()
             except KingdeeApiError:
                 continue
-            response = await self._post_once(path, payload)
+            try:
+                response = await self._post_once(path, payload)
+            except KingdeeApiError as error:
+                if not error.retryable:
+                    raise
+                continue
             if not is_session_expired_error(_error_message(response)):
                 return response
-        raise KingdeeApiError(f"ERP 会话重连失败（已尝试 {recovery_attempts} 次）")
+        raise KingdeeApiError(
+            f"ERP 会话重连失败（已尝试 {recovery_attempts} 次）",
+            retryable=True,
+        )
 
     async def _post_once(self, path: str, payload: Mapping[str, object]) -> object:
         attempts = max(int(self._settings.kingdee_max_retries), 0) + 1
@@ -480,7 +513,10 @@ class KingdeeClient:
                 if attempt + 1 == attempts:
                     break
                 await asyncio.sleep(self._retry_delay(attempt))
-        raise KingdeeApiError(f"金蝶接口请求失败：{last_error}") from last_error
+        raise KingdeeApiError(
+            f"金蝶接口请求失败：{last_error}",
+            retryable=True,
+        ) from last_error
 
     def _retry_delay(self, attempt: int) -> float:
         base = float(getattr(self._settings, "kingdee_retry_backoff_seconds", 1))
@@ -599,9 +635,8 @@ def _supply_purchase_order(
     row: Mapping[str, object],
     creator_field: str | None,
 ) -> SupplyDocumentRecord:
-    document_type = "outsource_order" if _is_outsource_purchase_order(row) else "purchase_order"
     return SupplyDocumentRecord(
-        document_type=document_type,
+        document_type="purchase_order",
         fid=_text(row.get("FID")),
         entry_id=_optional_text(row.get("FPOOrderEntry_FEntryID")),
         bill_no=_text(row.get("FBillNo")),
@@ -622,17 +657,11 @@ def _supply_purchase_order(
     )
 
 
-def _is_outsource_purchase_order(row: Mapping[str, object]) -> bool:
-    business_type = _text(row.get("FBusinessType")).strip().upper()
-    bill_type_name = _text(row.get("FBillTypeID.FName"))
-    return business_type == "WW" or "委外" in bill_type_name
-
-
 def _supply_execution(
     row: Mapping[str, object],
     document_type: str,
 ) -> SupplyDocumentRecord:
-    project_field = "FProjectNo" if document_type == "outsource_order" else "F_UNW_xmbh"
+    project_field = "F_UNW_xmh" if document_type == "outsource_order" else "F_UNW_xmbh"
     received_field = (
         "FStockInQty" if document_type == "outsource_order" else "FStockInQuaQty"
     )
