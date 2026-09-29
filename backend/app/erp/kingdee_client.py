@@ -101,6 +101,7 @@ OUTSOURCE_ORDER_FIELDS = (
     "FPlanFinishDate",
     "F_UNW_xmh",
     "FPurOrderNo",
+    "FCreatorId.FName",
 )
 PRODUCTION_ORDER_FIELDS = (
     "FID",
@@ -113,6 +114,7 @@ PRODUCTION_ORDER_FIELDS = (
     "FQty",
     "FStockInQuaQty",
     "FPlanFinishDate",
+    "FCreatorId.FName",
 )
 
 
@@ -682,8 +684,8 @@ def _supply_execution(
         bill_no=_text(row.get("FBillNo")),
         created_at=_text(row.get("FCreateDate")),
         document_status=_text(row.get("FDocumentStatus")),
-        creator=None,
-        creator_field_verified=False,
+        creator=_optional_text(row.get("FCreatorId.FName")),
+        creator_field_verified=True,
         material_code=_text(row.get("FMaterialId.FNumber")),
         material_name=_text(row.get("FMaterialId.FName")),
         project_no=_text(row.get(project_field)),
