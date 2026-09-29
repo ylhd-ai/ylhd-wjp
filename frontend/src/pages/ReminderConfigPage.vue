@@ -33,15 +33,29 @@
 
     <section v-if="activeTab === 'node'" class="content-card node-config-card">
       <div class="escalation-defaults">
-        <div>
-          <strong>逾期升级默认值</strong>
-          <small>节点未单独覆盖时使用；二级、三级提醒默认关闭。</small>
+        <div class="escalation-intro">
+          <span>逾期升级默认策略</span>
+          <strong>节点未单独设置时使用</strong>
+          <small>二级、三级提醒默认关闭；启用后按处理人上级逐级通知。</small>
         </div>
-        <n-space align="center">
-          <span>二级 <n-input-number v-model:value="escalationDefaults.second_delay_minutes" :min="1" :max="525600" size="small" /></span>
-          <span>三级 <n-input-number v-model:value="escalationDefaults.third_delay_minutes" :min="1" :max="525600" size="small" /></span>
-          <n-button size="small" :loading="savingDefaults" @click="saveEscalationDefaults">保存默认值</n-button>
-        </n-space>
+        <div class="escalation-values">
+          <label class="escalation-value">
+            <span>二级提醒</span>
+            <n-input-number v-model:value="escalationDefaults.second_delay_minutes" :min="1" :max="525600" size="small" />
+            <small>分钟后</small>
+          </label>
+          <span class="escalation-separator" aria-hidden="true"></span>
+          <label class="escalation-value">
+            <span>三级提醒</span>
+            <small>再延迟</small>
+            <n-input-number v-model:value="escalationDefaults.third_delay_minutes" :min="1" :max="525600" size="small" />
+            <small>分钟</small>
+            <em>累计 {{ escalationDefaults.second_delay_minutes + escalationDefaults.third_delay_minutes }} 分钟后</em>
+          </label>
+        </div>
+        <div class="escalation-action">
+          <n-button size="small" type="primary" :loading="savingDefaults" @click="saveEscalationDefaults">保存默认策略</n-button>
+        </div>
       </div>
       <div class="content-card-header">
         <div>
@@ -415,6 +429,19 @@ onMounted(loadPage)
 .config-tab:hover, .config-tab.active { color: #0b8a61; }
 .config-tab.active { border-bottom-color: #0b8a61; background: #f4fbf7; }
 .content-card { border: 1px solid #dfe8f1; border-radius: 14px; background: #fff; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
+.escalation-defaults { display: grid; grid-template-columns: minmax(190px, .9fr) minmax(390px, 1.5fr) auto; align-items: center; gap: 22px; padding: 18px 22px; border-bottom: 1px solid #d9e9df; background: linear-gradient(100deg, #eff9f3, #fbfefd); }
+.escalation-intro { display: grid; gap: 4px; }
+.escalation-intro > span { color: #168657; font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+.escalation-intro strong { color: #25425c; font-size: 15px; }
+.escalation-intro small { color: #70859a; font-size: 12px; line-height: 1.5; }
+.escalation-values { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.escalation-value { display: flex; align-items: center; gap: 7px; color: #5f788e; font-size: 13px; white-space: nowrap; }
+.escalation-value > span { color: #304c64; font-weight: 600; }
+.escalation-value small { color: #72879a; font-size: 12px; }
+.escalation-value em { color: #168657; font-size: 12px; font-style: normal; }
+.escalation-values :deep(.n-input-number) { width: 86px; }
+.escalation-separator { width: 1px; height: 32px; background: #cfe2d7; }
+.escalation-action { display: flex; justify-content: flex-end; }
 .content-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 18px; }
 .content-card-header h2 { font-size: 20px; }
 .node-search { width: 250px; }
@@ -436,5 +463,6 @@ onMounted(loadPage)
 .log-card :deep(.n-data-table-th) { background: #f7f9fc; color: #70829a; font-weight: 600; }
 .tab-content { display: grid; gap: 14px; }
 @media (max-width: 980px) { .sla-rule-row { grid-template-columns: 1fr auto; } .rule-summary { grid-column: 1 / -1; grid-row: 2; } }
-@media (max-width: 680px) { .page-heading, .content-card-header { flex-direction: column; } .heading-actions, .node-search { width: 100%; } .heading-actions :deep(.n-button) { flex: 1; } .sla-rule-row { grid-template-columns: 1fr; } .rule-summary { grid-column: auto; grid-row: auto; } }
+@media (max-width: 980px) { .escalation-defaults { grid-template-columns: minmax(190px, .8fr) 1fr; } .escalation-action { grid-column: 1 / -1; justify-content: flex-start; } }
+@media (max-width: 680px) { .page-heading, .content-card-header { flex-direction: column; } .heading-actions, .node-search { width: 100%; } .heading-actions :deep(.n-button) { flex: 1; } .escalation-defaults { grid-template-columns: 1fr; gap: 14px; padding: 18px; } .escalation-values { display: grid; gap: 12px; } .escalation-separator { display: none; } .escalation-value { flex-wrap: wrap; } .escalation-value em { width: 100%; } .escalation-action, .escalation-action :deep(.n-button) { width: 100%; } .sla-rule-row { grid-template-columns: 1fr; } .rule-summary { grid-column: auto; grid-row: auto; } }
 </style>
