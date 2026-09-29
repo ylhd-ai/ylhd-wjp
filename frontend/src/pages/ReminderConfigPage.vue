@@ -89,6 +89,7 @@
                 <span><b>逾期重复</b>{{ minuteLabel(rule.overdue_repeat_minutes, '不重复') }}</span>
                 <span><b>提醒对象</b>{{ recipientLabel(rule.recipient_types) }}</span>
                 <span><b>工作日历</b>{{ calendarLabel(rule.calendar_id) }}</span>
+                <span :class="['escalation-status', { active: rule.second_escalation_enabled || rule.third_escalation_enabled }]">升级提醒：{{ escalationStatusLabel(rule) }}</span>
               </div>
               <n-button size="small" secondary @click="openEditor(rule)">编辑规则</n-button>
             </div>
@@ -148,7 +149,7 @@
           </n-form-item-gi>
           <n-form-item-gi span="1 s:2" label="二级逾期升级">
             <n-space vertical style="width: 100%">
-              <n-switch v-model:value="editingRule.second_escalation_enabled">启用二级提醒</n-switch>
+              <n-switch :value="editingRule.second_escalation_enabled" @update:value="setEscalationEnabled('second', $event)">启用二级提醒</n-switch>
               <n-input-number v-if="editingRule.second_escalation_enabled" v-model:value="editingRule.second_escalation_delay_minutes" :min="1" :max="525600" style="width: 100%" />
               <n-select v-if="editingRule.second_escalation_enabled" v-model:value="editingRule.second_recipient_mode" :options="recipientModeOptions(2)" />
               <n-select v-if="editingRule.second_escalation_enabled && editingRule.second_recipient_mode === 'manual'" v-model:value="editingRule.second_manual_recipient_user_ids" multiple :options="userOptions" placeholder="至少选择一名提醒人" />
@@ -156,7 +157,7 @@
           </n-form-item-gi>
           <n-form-item-gi span="1 s:2" label="三级逾期升级">
             <n-space vertical style="width: 100%">
-              <n-switch v-model:value="editingRule.third_escalation_enabled">启用三级提醒</n-switch>
+              <n-switch :value="editingRule.third_escalation_enabled" @update:value="setEscalationEnabled('third', $event)">启用三级提醒</n-switch>
               <n-input-number v-if="editingRule.third_escalation_enabled" v-model:value="editingRule.third_escalation_delay_minutes" :min="1" :max="525600" style="width: 100%" />
               <n-select v-if="editingRule.third_escalation_enabled" v-model:value="editingRule.third_recipient_mode" :options="recipientModeOptions(3)" />
               <n-select v-if="editingRule.third_escalation_enabled && editingRule.third_recipient_mode === 'manual'" v-model:value="editingRule.third_manual_recipient_user_ids" multiple :options="userOptions" placeholder="至少选择一名提醒人" />
@@ -276,6 +277,12 @@ function recipientLabel(recipients = []) {
   const names = { assignee: '处理人', creator: '发起人', admin: '管理员' }
   return recipients.length ? recipients.map(item => names[item] || item).join('、') : '未设置'
 }
+function escalationStatusLabel(rule) {
+  const enabledLevels = []
+  if (rule.second_escalation_enabled) enabledLevels.push(`二级 +${rule.second_escalation_delay_minutes} 分钟`)
+  if (rule.third_escalation_enabled) enabledLevels.push(`三级 +${rule.third_escalation_delay_minutes} 分钟`)
+  return enabledLevels.length ? enabledLevels.join(' · ') : '未开启'
+}
 function currentStatusType(status) {
   if (status === '已完成') return 'success'
   if (status === '处理中' || status === '已暂停') return 'warning'
@@ -369,6 +376,15 @@ function openEditor(rule) {
   editingRule.value = normalizeRule({ ...rule })
   showEditor.value = true
 }
+function setEscalationEnabled(level, enabled) {
+  if (!editingRule.value) return
+  const enabledKey = `${level}_escalation_enabled`
+  const delayKey = `${level}_escalation_delay_minutes`
+  const defaultDelayKey = `${level}_delay_minutes`
+  const wasEnabled = editingRule.value[enabledKey]
+  editingRule.value[enabledKey] = enabled
+  if (enabled && !wasEnabled) editingRule.value[delayKey] = escalationDefaults.value[defaultDelayKey]
+}
 async function saveRule() {
   saving.value = true
   try {
@@ -457,6 +473,8 @@ onMounted(loadPage)
 .rule-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; color: #46566e; font-size: 13px; }
 .rule-summary span { display: inline-flex; gap: 5px; }
 .rule-summary b { color: #8290a4; font-weight: 400; }
+.rule-summary .escalation-status { padding: 2px 8px; border: 1px solid #d9e2eb; border-radius: 999px; background: #f7f9fb; color: #8290a4; font-size: 12px; }
+.rule-summary .escalation-status.active { border-color: #b8dfca; background: #eef9f2; color: #168657; font-weight: 600; }
 .log-card { overflow: hidden; }
 .log-header { border-bottom: 1px solid #edf2f6; }
 .log-card :deep(.n-data-table) { border-radius: 0 0 14px 14px; }

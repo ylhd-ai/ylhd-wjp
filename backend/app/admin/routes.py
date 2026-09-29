@@ -329,17 +329,9 @@ async def get_reminder_escalation_settings(db: AsyncSession = Depends(get_db), a
 @router.put("/reminder-escalation-settings", response_model=schemas.ReminderEscalationSettingsOut)
 async def update_reminder_escalation_settings(body: schemas.ReminderEscalationSettingsUpdate, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
     settings = await _get_or_create_escalation_settings(db, admin)
-    previous_second = settings.second_delay_minutes
-    previous_third = settings.third_delay_minutes
     settings.second_delay_minutes = body.second_delay_minutes
     settings.third_delay_minutes = body.third_delay_minutes
     settings.updated_by = admin.id
-    rules = (await db.execute(select(StageSlaRule))).scalars().all()
-    for rule in rules:
-        if rule.second_escalation_delay_minutes == previous_second:
-            rule.second_escalation_delay_minutes = body.second_delay_minutes
-        if rule.third_escalation_delay_minutes == previous_third:
-            rule.third_escalation_delay_minutes = body.third_delay_minutes
     await db.flush()
     await db.refresh(settings)
     await _write_audit(db, admin, "reminder_escalation_settings_update", "reminder:escalation", body.model_dump())
