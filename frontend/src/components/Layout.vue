@@ -63,8 +63,7 @@
     <p>该账号已在其他地方强制登录，当前页面已停止操作。</p>
     <template #action>
       <n-space justify="end">
-        <n-button @click="acknowledgeSessionReplacement">确认</n-button>
-        <n-button type="primary" @click="reloginAfterSessionReplacement">重新登录</n-button>
+        <n-button type="primary" @click="acknowledgeSessionReplacement">确认</n-button>
       </n-space>
     </template>
   </n-modal>
@@ -181,9 +180,6 @@ function handleSessionReplaced() {
   sessionReplacementVisible.value = true
 }
 function acknowledgeSessionReplacement() {
-  sessionReplacementVisible.value = false
-}
-function reloginAfterSessionReplacement() {
   sessionReplacementVisible.value = false
   router.push('/login')
 }
