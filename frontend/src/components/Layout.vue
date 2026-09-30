@@ -59,6 +59,15 @@
       </n-space>
     </n-card>
   </n-modal>
+  <n-modal v-model:show="sessionReplacementVisible" :mask-closable="false" :close-on-esc="false" preset="dialog" type="warning" title="登录状态已失效">
+    <p>该账号已在其他地方强制登录，当前页面已停止操作。</p>
+    <template #action>
+      <n-space justify="end">
+        <n-button @click="acknowledgeSessionReplacement">确认</n-button>
+        <n-button type="primary" @click="reloginAfterSessionReplacement">重新登录</n-button>
+      </n-space>
+    </template>
+  </n-modal>
   </n-config-provider>
 </template>
 
@@ -115,6 +124,7 @@ const { doLogout } = useAuth()
 const message = useMessage()
 const showProfile = ref(false)
 const showPassword = ref(false)
+const sessionReplacementVisible = ref(false)
 const passwordSaving = ref(false)
 let sessionTimer = null
 let sessionReplacementHandled = false
@@ -166,8 +176,15 @@ async function handleLogout() { logoutStarted = true; await doLogout(); router.p
 function handleSessionReplaced() {
   if (sessionReplacementHandled) return
   sessionReplacementHandled = true
+  logoutStarted = true
   doLogout({ notifyServer: false })
-  message.warning('账号已在其他地方登录，当前页面将退出')
+  sessionReplacementVisible.value = true
+}
+function acknowledgeSessionReplacement() {
+  sessionReplacementVisible.value = false
+}
+function reloginAfterSessionReplacement() {
+  sessionReplacementVisible.value = false
   router.push('/login')
 }
 async function checkSession() {

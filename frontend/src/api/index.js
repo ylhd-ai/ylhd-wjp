@@ -20,7 +20,10 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       const code = error.response?.data?.detail?.code
       sessionStorage.removeItem('token')
-      if (code === 'SESSION_REPLACED') window.dispatchEvent(new CustomEvent('session-replaced'))
+      if (code === 'SESSION_REPLACED') {
+        window.dispatchEvent(new CustomEvent('session-replaced'))
+        return Promise.reject(error)
+      }
       router.push('/login')
     }
     return Promise.reject(error)
