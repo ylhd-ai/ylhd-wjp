@@ -61,8 +61,14 @@ class ErpDetailOut(BaseModel):
     next_sync_at: str | None = None
     document_status: str | None = None
     mrp_status: str | None = None
+    customer_code: str | None = None
+    customer_grade: str | None = None
+    business_unit: str | None = None
+    salesperson: str | None = None
     customer_name: str | None = None
     quantity: str | None = None
+    material_code: str | None = None
+    product_name: str | None = None
     delivery_date: str | None = None
     supply_documents: list[ErpSupplyDocOut] = []
     last_error: str | None = None

@@ -103,7 +103,7 @@
       </section>
 
       <section v-if="showErpPanel" class="panel erp-panel">
-        <div class="panel-heading"><div><span class="section-kicker">ERP 同步</span><h2>金蝶销售订单 {{ erpDetail.sales_order_no || erpDetail.sales_order_fid }}</h2><p>客户 {{ erpDetail.customer_name || '—' }} · 数量 {{ erpDetail.quantity || '—' }} · 交期 {{ erpDetail.delivery_date || '—' }}<template v-if="erpDetail.last_material_sync_at"> · 物料同步于 {{ formatTime(erpDetail.last_material_sync_at) }}</template></p><small v-if="isErpTrackingStage && !isMaterialKittingStage" class="erp-auto-status">后台自动同步中</small></div><n-button v-if="canRefreshErp" size="small" :loading="erpLoading" @click="runWithPreservedScroll(refreshErp)">手动重试</n-button></div>
+         <div class="panel-heading"><div><span class="section-kicker">ERP 同步</span><h2>金蝶销售订单 {{ erpDetail.sales_order_no || erpDetail.sales_order_fid }}</h2><p class="erp-order-summary" aria-label="销售订单摘要"><span v-for="item in erpOrderSummaryItems" :key="item.label">{{ item.label }}：{{ item.value }}</span><span v-if="erpDetail.last_material_sync_at">物料同步于：{{ formatTime(erpDetail.last_material_sync_at) }}</span></p><small v-if="isErpTrackingStage && !isMaterialKittingStage" class="erp-auto-status">后台自动同步中</small></div><n-button v-if="canRefreshErp" size="small" :loading="erpLoading" @click="runWithPreservedScroll(refreshErp)">手动重试</n-button></div>
         <n-alert v-if="erpDetail.last_error" type="error" :show-icon="true">最近一次同步失败：{{ erpDetail.last_error }}</n-alert>
         <div v-if="isErpTrackingStage" class="erp-sync-monitor" :class="`is-${erpSyncStatus.kind}`" role="status" aria-live="polite">
           <span class="erp-sync-indicator" aria-hidden="true"><span v-if="erpSyncStatus.kind === 'syncing'" class="erpSpinner"></span><span v-else class="erp-sync-dot"></span></span>
@@ -169,6 +169,25 @@ const showErpMaterialDetails = computed(() => order.value?.current_stage_code ==
 const phaseNames = [1, 2, 3, 4, 5, 6].map(id => phaseLabels[id])
 const erpSyncState = ref('waiting')
 const erpLastSyncAt = computed(() => erpDetail.value?.last_material_sync_at || erpDetail.value?.last_status_sync_at || null)
+function formatErpDeliveryDate(value) {
+  const text = String(value ?? '').trim()
+  if (!text) return '—'
+  const match = text.match(/^\d{4}-\d{2}-\d{2}/)
+  return match ? match[0] : text.split('T')[0] || '—'
+}
+const erpOrderSummaryItems = computed(() => {
+  const detail = erpDetail.value || {}
+  return [
+    ['客户代码', detail.customer_code],
+    ['等级', detail.customer_grade],
+    ['数量', detail.quantity],
+    ['销售部门', detail.business_unit],
+    ['销售员', detail.salesperson],
+    ['物料编码', detail.material_code],
+    ['物料名称', detail.product_name],
+    ['交期', formatErpDeliveryDate(detail.delivery_date)],
+  ].map(([label, value]) => ({ label, value: value ?? '—' }))
+})
 const erpLastSyncLabel = 'ERP 最近同步'
 const erpSyncStatus = computed(() => {
   if (erpDetail.value?.last_error) return { kind: 'error', label: 'ERP 同步异常', detail: erpDetail.value.last_error }
@@ -487,4 +506,5 @@ onMounted(() => {
 .file-browser-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid #edf1f6;background:#fff}.file-breadcrumb{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.file-breadcrumb .n-button{padding:0 4px}.folder-entry{cursor:pointer;background:#fcfdff}.folder-entry:hover{background:#f2f7fd}.folder-name{font-weight:600;color:#2c5d91}.folder-hint{color:#8795a8;font-size:12px}@media(max-width:640px){.file-browser-toolbar{align-items:flex-start;flex-direction:column}}
 .history-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.history-row--reject{margin:-2px -4px;padding:12px;border:1px solid #f4bbbb;border-left:4px solid #df4b4b;border-radius:9px;background:#fff5f5}.history-row--reject>span{margin-top:5px;background:#df4b4b;box-shadow:0 0 0 4px #ffe1e1}.history-row--reject strong{color:#a52d2d}.history-reject-badge{padding:2px 7px;border-radius:999px;background:#df4b4b;color:#fff;font-size:11px;font-weight:700;line-height:1.35}.history-reject-reason{display:flex;gap:7px;margin-top:8px!important;padding:8px 10px;border-radius:6px;background:#ffe8e8;color:#9e3030!important;line-height:1.55}.history-reject-reason span{flex:0 0 auto;font-weight:700;color:#b53a3a}
 .node.skipped .node-marker{border-color:#e6a23c;background:#e6a23c}.node.skipped .node-marker:after{content:'↷';display:block;color:#fff;font-size:9px;text-align:center;line-height:7px}.node.skipped strong{color:#a66b12}
+.erp-order-summary{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;color:#71819a;font-size:13px;line-height:1.6}.erp-order-summary span{white-space:nowrap}
 </style>
