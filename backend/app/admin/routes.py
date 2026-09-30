@@ -375,6 +375,7 @@ async def update_sla_rule(stage_code: str, body: schemas.StageSlaRuleUpdate, db:
     rule.third_manual_recipient_user_ids_json = json.dumps(body.third_manual_recipient_user_ids, ensure_ascii=False)
     rule.updated_by = admin.id
     await db.flush()
+    await reminder_service.repair_working_calendar_snapshots(db)
     await db.refresh(rule)
     await _write_audit(db, admin, "sla_rule_update", f"stage:{stage_code}", body.model_dump())
     return _to_sla_rule_out_with_escalation(rule, admin.display_name or "系统管理员")

@@ -12,6 +12,7 @@ from app.workflow.level_models import OrderStageAssignee
 
 from app.workflow.config_service import get_order_stage_rule
 from app.workflow.config_models import StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
+from app.workflow import reminder_service
 from app.workflow.inquiry_stages import MATERIAL_KITTING_CONFIRMED, get_stage
 from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
 from app.orders import files as inquiry_files
@@ -599,7 +600,15 @@ async def get_my_tasks(db: AsyncSession, user: User) -> list[dict]:
             continue
         arrived_at = order.current_stage_entered_at or order.updated_at or order.created_at
         sla_rule = sla_by_stage.get(stage.code)
-        deadline_at = arrived_at + timedelta(minutes=sla_rule.limit_minutes) if sla_rule and arrived_at else None
+        deadline_at = None
+        if sla_rule and arrived_at:
+            snapshot, _calendar = await reminder_service.get_or_create_stage_sla_snapshot(
+                db,
+                order,
+                sla_rule,
+                arrived_at.replace(tzinfo=None),
+            )
+            deadline_at = snapshot.deadline_at
         tasks.append({"id": f"stage-{order.id}-{stage.code}", "task_type": "stage", "order_id": order.id, "inquiry_no": order.inquiry_no, "project_no": order.project_no, "customer_name": order.customer_name, "current_node_id": order.current_node_id, "stage_code": stage.code, "stage_name": stage.label, "arrived_at": arrived_at, "deadline_at": deadline_at, "project_no_required": rule.requires_project_no})
     return tasks
 

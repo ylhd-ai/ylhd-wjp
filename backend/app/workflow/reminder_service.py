@@ -32,6 +32,7 @@ from app.workflow.calendar_service import (
     from_calendar_time,
     load_calendar_snapshot,
     to_calendar_time,
+    working_minutes_between,
 )
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,7 @@ def _schedule_reminders(entered_at: datetime, rule: StageSlaRule, now: datetime,
     return schedules
 
 
-async def _get_or_create_snapshot(db: AsyncSession, order: Order, rule: StageSlaRule, entered_at: datetime) -> tuple[StageSlaSnapshot, CalendarSnapshot | None]:
+async def get_or_create_stage_sla_snapshot(db: AsyncSession, order: Order, rule: StageSlaRule, entered_at: datetime) -> tuple[StageSlaSnapshot, CalendarSnapshot | None]:
     existing = await db.scalar(select(StageSlaSnapshot).where(StageSlaSnapshot.order_id == order.id, StageSlaSnapshot.stage_code == order.current_stage_code, StageSlaSnapshot.entered_at == entered_at))
     if existing is not None:
         calendar = await load_calendar_snapshot(db, existing.calendar_id) if existing.calendar_mode == "working_day" else None
@@ -157,6 +158,9 @@ async def _get_or_create_snapshot(db: AsyncSession, order: Order, rule: StageSla
     return snapshot, calendar
 
 
+_get_or_create_snapshot = get_or_create_stage_sla_snapshot
+
+
 async def repair_working_calendar_snapshots(db: AsyncSession) -> int:
     """Recalculate active current-stage snapshots after enabling working calendars."""
     rules_by_stage = {
@@ -179,31 +183,38 @@ async def repair_working_calendar_snapshots(db: AsyncSession) -> int:
     repaired = 0
     for snapshot, _order in rows:
         rule = rules_by_stage.get(snapshot.stage_code)
-        if rule is None or rule.calendar_mode != "working_day":
+        if rule is None:
             continue
-        calendar_key = rule.calendar_id
-        if calendar_key not in calendars:
-            calendars[calendar_key] = await load_calendar_snapshot(db, calendar_key)
-        calendar = calendars[calendar_key]
-        if calendar is None:
-            continue
-
-        entered_at_local = to_calendar_time(snapshot.entered_at, calendar)
         snapshot.limit_minutes = rule.limit_minutes
-        snapshot.calendar_mode = "working_day"
-        snapshot.calendar_id = calendar.calendar_id
-        snapshot.calendar_version = calendar.version
-        snapshot.deadline_at = from_calendar_time(
-            add_working_minutes(entered_at_local, rule.limit_minutes, calendar),
-            calendar,
-        )
-        if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
-            snapshot.first_remind_at = from_calendar_time(
-                add_working_minutes(entered_at_local, rule.first_remind_minutes, calendar),
+        calendar = None
+        if rule.calendar_mode == "working_day":
+            calendar_key = rule.calendar_id
+            if calendar_key not in calendars:
+                calendars[calendar_key] = await load_calendar_snapshot(db, calendar_key)
+            calendar = calendars[calendar_key]
+            if calendar is None:
+                continue
+            entered_at_local = to_calendar_time(snapshot.entered_at, calendar)
+            snapshot.deadline_at = from_calendar_time(
+                add_working_minutes(entered_at_local, rule.limit_minutes, calendar),
                 calendar,
             )
-        else:
             snapshot.first_remind_at = None
+            if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes:
+                snapshot.first_remind_at = from_calendar_time(
+                    add_working_minutes(entered_at_local, rule.first_remind_minutes, calendar),
+                    calendar,
+                )
+        else:
+            snapshot.deadline_at = snapshot.entered_at + timedelta(minutes=rule.limit_minutes)
+            snapshot.first_remind_at = (
+                snapshot.entered_at + timedelta(minutes=rule.first_remind_minutes)
+                if rule.first_remind_minutes is not None and rule.first_remind_minutes < rule.limit_minutes
+                else None
+            )
+        snapshot.calendar_mode = rule.calendar_mode
+        snapshot.calendar_id = calendar.calendar_id if calendar else None
+        snapshot.calendar_version = calendar.version if calendar else None
         snapshot.overdue_repeat_minutes = rule.overdue_repeat_minutes
         snapshot.recipient_types_json = rule.recipient_types_json
         snapshot.second_escalation_enabled = rule.second_escalation_enabled
@@ -437,7 +448,14 @@ async def scan_stage_sla_reminders(
                 db, order.id, order.current_stage_code, reminder_type, trigger_at
             ):
                 continue
-            wait_minutes = max(0, int((current_time - entered_at).total_seconds() // 60))
+            if calendar is not None and sla_rule.calendar_mode == "working_day":
+                wait_minutes = working_minutes_between(
+                    to_calendar_time(entered_at, calendar),
+                    to_calendar_time(current_time, calendar),
+                    calendar,
+                )
+            else:
+                wait_minutes = max(0, int((current_time - entered_at).total_seconds() // 60))
             try:
                 async with db.begin_nested():
                     outbox_record = await enqueue_stage_sla_reminder(
@@ -491,7 +509,17 @@ async def scan_stage_sla_reminders(
             delay_minutes = snapshot.second_escalation_delay_minutes
             if level == 3:
                 delay_minutes += snapshot.third_escalation_delay_minutes
-            trigger_at = snapshot.deadline_at + timedelta(minutes=delay_minutes)
+            if calendar is not None and sla_rule.calendar_mode == "working_day":
+                trigger_at = from_calendar_time(
+                    add_working_minutes(
+                        to_calendar_time(snapshot.deadline_at, calendar),
+                        delay_minutes,
+                        calendar,
+                    ),
+                    calendar,
+                )
+            else:
+                trigger_at = snapshot.deadline_at + timedelta(minutes=delay_minutes)
             if trigger_at > current_time or await _already_recorded(
                 db, order.id, order.current_stage_code, reminder_type, trigger_at,
             ):
@@ -508,7 +536,14 @@ async def scan_stage_sla_reminders(
                 async with db.begin_nested():
                     outbox_record = None
                     if escalation_recipients:
-                        wait_minutes = max(0, int((current_time - entered_at).total_seconds() // 60))
+                        if calendar is not None and sla_rule.calendar_mode == "working_day":
+                            wait_minutes = working_minutes_between(
+                                to_calendar_time(entered_at, calendar),
+                                to_calendar_time(current_time, calendar),
+                                calendar,
+                            )
+                        else:
+                            wait_minutes = max(0, int((current_time - entered_at).total_seconds() // 60))
                         outbox_record = await enqueue_stage_sla_reminder(
                             db,
                             order,

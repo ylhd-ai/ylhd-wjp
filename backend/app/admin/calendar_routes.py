@@ -27,6 +27,7 @@ from app.auth.models import Department, User
 from app.db.session import get_db
 from app.workflow.calendar_models import WorkCalendar, WorkCalendarException, WorkCalendarImportBatch
 from app.workflow.calendar_service import DEFAULT_PERIODS, encode_periods, validate_periods
+from app.workflow import reminder_service
 
 router = APIRouter(prefix="/api/admin/work-calendars", tags=["工作日历"])
 
@@ -103,6 +104,14 @@ def _ensure_calendar_exists(row):
         raise HTTPException(status_code=404, detail="工作日历不存在")
     if not row.is_active:
         raise HTTPException(status_code=409, detail="工作日历已停用")
+
+
+async def _touch_calendar_and_repair(db: AsyncSession, calendar_id: int) -> None:
+    calendar = await db.get(WorkCalendar, calendar_id)
+    if calendar is not None:
+        calendar.version += 1
+        await db.flush()
+    await reminder_service.repair_working_calendar_snapshots(db)
 
 
 @router.get("", response_model=list[WorkCalendarOut])
@@ -186,6 +195,7 @@ async def update_calendar(calendar_id: int, body: WorkCalendarUpdate, db: AsyncS
     row.version += 1
     row.updated_by = admin.id
     await db.flush()
+    await reminder_service.repair_working_calendar_snapshots(db)
     await db.refresh(row)
     return _calendar_out(row)
 
@@ -212,6 +222,7 @@ async def create_exception(calendar_id: int, body: CalendarExceptionCreate, db: 
         row.range_end_date = row.range_end_date or body.exception_date
     row.exception_type, row.periods_json, row.source, row.description, row.is_active, row.updated_by = body.exception_type, _encode_exception_periods(periods), "manual", body.description, body.is_active, admin.id
     await db.flush()
+    await _touch_calendar_and_repair(db, calendar_id)
     await db.refresh(row)
     return _exception_out(row)
 
@@ -261,6 +272,7 @@ async def update_exception(calendar_id: int, exception_id: int, body: CalendarEx
             updated_by=admin.id,
         ))
     await db.flush()
+    await _touch_calendar_and_repair(db, calendar_id)
     await db.refresh(row)
     return _exception_out(row)
 
@@ -277,6 +289,7 @@ async def delete_exception(calendar_id: int, exception_id: int, db: AsyncSession
         if _exception_group_key(candidate) == group_key:
             await db.delete(candidate)
     await db.flush()
+    await _touch_calendar_and_repair(db, calendar_id)
 
 
 @router.post("/{calendar_id}/exceptions/batch", response_model=list[CalendarExceptionOut])
@@ -298,6 +311,7 @@ async def batch_exceptions(calendar_id: int, body: CalendarBatchApply, db: Async
     await db.flush()
     for row in result:
         await db.refresh(row)
+    await _touch_calendar_and_repair(db, calendar_id)
     return [_exception_out(row) for row in result]
 
 
@@ -355,4 +369,6 @@ async def import_exceptions(calendar_id: int, file: UploadFile = File(...), db: 
             errors.append(f"第 {index} 行：{error}")
     batch.status, batch.error_count = ("partial" if errors and imported else "failed" if errors else "completed"), len(errors)
     await db.flush()
+    if imported:
+        await _touch_calendar_and_repair(db, calendar_id)
     return CalendarImportResult(batch_id=batch.id, imported=imported, errors=errors)
