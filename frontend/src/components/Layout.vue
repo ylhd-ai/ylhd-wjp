@@ -78,6 +78,7 @@ export function buildMenuOptions(store) {
       { label: '系统状态', key: '/system-status' },
       { label: '账号管理', key: '/developer/users' },
       { label: 'ERP配置状态', key: '/developer/erp-config' },
+      { label: 'MES配置状态', key: '/developer/mes-config' },
     ]
   }
   const isAdmin = role === 'admin'

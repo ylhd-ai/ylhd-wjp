@@ -103,6 +103,29 @@ async def update_erp_config(body: schemas.DeveloperErpConfigUpdate, db: AsyncSes
     )
 
 
+def _to_mes_config_out(config) -> schemas.DeveloperMesConfigOut:
+    settings = get_settings()
+    return schemas.DeveloperMesConfigOut(
+        mes_enabled=config.mes_enabled,
+        mes_sync_interval_minutes=config.mes_sync_interval_minutes,
+        mes_base_url=settings.mes_base_url,
+        mes_configured=bool(settings.mes_base_url and settings.mes_access_key_id and settings.mes_access_key_secret),
+        hint="MES access address and credentials are read only from environment variables; this page stores sync switch and interval.",
+    )
+
+
+@router.get("/mes/config", response_model=schemas.DeveloperMesConfigOut)
+async def get_mes_config(db: AsyncSession = Depends(get_db), developer: User = Depends(require_developer_admin)):
+    del developer
+    config = await service.get_mes_runtime_config(db)
+    return _to_mes_config_out(config)
+
+
+@router.put("/mes/config", response_model=schemas.DeveloperMesConfigOut)
+async def update_mes_config(body: schemas.DeveloperMesConfigUpdate, db: AsyncSession = Depends(get_db), developer: User = Depends(require_developer_admin)):
+    config = await service.update_mes_runtime_config(db, developer.id, body)
+    return _to_mes_config_out(config)
+
 @router.get("/wecom/status", response_model=schemas.DeveloperWeComStatusOut)
 async def get_wecom_status(db: AsyncSession = Depends(get_db), developer: User = Depends(require_developer_admin)):
     from app.wecom import service as wecom_service

@@ -16,6 +16,7 @@ const routes = [
       { path: 'reminder-config', name: 'ReminderConfig', component: () => import('../pages/ReminderConfigPage.vue'), meta: { plane: 'business', role: 'admin' } },
       { path: 'developer/users', name: 'DeveloperUserManagement', component: () => import('../pages/DeveloperUserManagementPage.vue'), meta: { role: 'developer_admin' } },
       { path: 'developer/erp-config', name: 'DeveloperErpConfig', component: () => import('../pages/ErpConfigPage.vue'), meta: { role: 'developer_admin' } },
+      { path: 'developer/mes-config', name: 'DeveloperMesConfig', component: () => import('../pages/MesConfigPage.vue'), meta: { role: 'developer_admin' } },
       { path: 'system-status', name: 'SystemStatus', component: () => import('../pages/SystemStatusPage.vue'), meta: { role: 'developer_admin' } },
     ]
   },

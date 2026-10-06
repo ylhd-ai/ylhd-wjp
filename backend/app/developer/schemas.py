@@ -27,6 +27,8 @@ class DeveloperUserStatusUpdate(BaseModel):
 
 class DeveloperPasswordReset(BaseModel):
     password: str = Field(min_length=6, max_length=128)
+
+
 class DeveloperErpConfigOut(BaseModel):
     erp_enabled: bool
     status_sync_interval_minutes: int
@@ -39,15 +41,27 @@ class DeveloperErpConfigOut(BaseModel):
     hint: str
 
 
-
-
 class DeveloperErpConfigUpdate(BaseModel):
     erp_enabled: bool = False
     status_sync_interval_minutes: int = Field(ge=1, le=1440)
     material_sync_interval_minutes: int = Field(ge=1, le=10080)
     material_sync_scan_seconds: int = Field(ge=5, le=3600)
+    mes_enabled: bool | None = None
+    mes_sync_interval_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class DeveloperMesConfigOut(BaseModel):
+    mes_enabled: bool
+    mes_sync_interval_minutes: int
+    mes_base_url: str = ""
+    mes_configured: bool = False
+    hint: str
+
+
+class DeveloperMesConfigUpdate(BaseModel):
     mes_enabled: bool = False
     mes_sync_interval_minutes: int = Field(ge=1, le=1440)
+
 
 class DeveloperWeComStatusOut(BaseModel):
     integration_state: str

@@ -30,13 +30,6 @@
           <n-form-item label="后台扫描周期（秒）">
             <n-input-number v-model:value="form.material_sync_scan_seconds" :min="5" :max="3600" />
           </n-form-item>
-          <div class="config-item">
-            <div><p class="item-label">MES 产品制造数据同步</p><p class="item-hint">只读同步 MES 工单、工艺路线和工序进度</p></div>
-            <n-switch v-model:value="form.mes_enabled" />
-          </div>
-          <n-form-item label="MES 同步周期（分钟）">
-            <n-input-number v-model:value="form.mes_sync_interval_minutes" :min="1" :max="1440" />
-          </n-form-item>
         </div>
         <div class="form-actions">
           <n-button :loading="saving" type="primary" @click="saveConfig">保存配置</n-button>
@@ -76,8 +69,6 @@ const form = ref({
   status_sync_interval_minutes: 2,
   material_sync_interval_minutes: 15,
   material_sync_scan_seconds: 30,
-  mes_enabled: false,
-  mes_sync_interval_minutes: 5,
 })
 
 function copyToForm(value) {
@@ -86,8 +77,6 @@ function copyToForm(value) {
     status_sync_interval_minutes: value.status_sync_interval_minutes,
     material_sync_interval_minutes: value.material_sync_interval_minutes,
     material_sync_scan_seconds: value.material_sync_scan_seconds,
-    mes_enabled: value.mes_enabled ?? false,
-    mes_sync_interval_minutes: value.mes_sync_interval_minutes ?? 5,
   }
 }
 
@@ -128,8 +117,6 @@ function resetDefaults() {
     status_sync_interval_minutes: 2,
     material_sync_interval_minutes: 15,
     material_sync_scan_seconds: 30,
-    mes_enabled: false,
-    mes_sync_interval_minutes: 5,
   }
 }
 

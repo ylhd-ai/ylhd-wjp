@@ -9,3 +9,5 @@ export const updateDeveloperErpConfig = data => api.put('/developer/erp/config',
 export const getSystemHealth = () => api.get('/health')
 export const getWeComStatus = () => api.get('/developer/wecom/status')
 export const syncDeveloperWeComUsers = () => api.post('/developer/users/sync')
+export const getDeveloperMesConfig = () => api.get('/developer/mes/config')
+export const updateDeveloperMesConfig = data => api.put('/developer/mes/config', data)
