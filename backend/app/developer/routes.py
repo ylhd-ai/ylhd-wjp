@@ -110,7 +110,7 @@ def _to_mes_config_out(config) -> schemas.DeveloperMesConfigOut:
         mes_sync_interval_minutes=config.mes_sync_interval_minutes,
         mes_base_url=settings.mes_base_url,
         mes_configured=bool(settings.mes_base_url and settings.mes_access_key_id and settings.mes_access_key_secret),
-        hint="MES access address and credentials are read only from environment variables; this page stores sync switch and interval.",
+        hint="MES 访问地址和凭据仅从环境变量读取；此页面只保存同步开关和同步周期。",
     )
 
 
