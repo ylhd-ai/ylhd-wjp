@@ -32,6 +32,8 @@ class DeveloperErpConfigOut(BaseModel):
     status_sync_interval_minutes: int
     material_sync_interval_minutes: int
     material_sync_scan_seconds: int
+    mes_enabled: bool
+    mes_sync_interval_minutes: int
     kingdee_configured: bool
     kingdee_base_url: str = ""
     hint: str
@@ -44,6 +46,8 @@ class DeveloperErpConfigUpdate(BaseModel):
     status_sync_interval_minutes: int = Field(ge=1, le=1440)
     material_sync_interval_minutes: int = Field(ge=1, le=10080)
     material_sync_scan_seconds: int = Field(ge=5, le=3600)
+    mes_enabled: bool = False
+    mes_sync_interval_minutes: int = Field(ge=1, le=1440)
 
 class DeveloperWeComStatusOut(BaseModel):
     integration_state: str

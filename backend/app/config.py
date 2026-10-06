@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     erp_status_sync_interval_minutes: int = 2
     erp_material_sync_interval_minutes: int = 15
     erp_material_sync_scan_seconds: int = 30
+    # MES read-only integration; secrets are supplied only by environment.
+    mes_base_url: str = "http://10.0.0.253"
+    mes_access_key_id: str = ""
+    mes_access_key_secret: str = ""
+    mes_time_window_hours: int = 24
+    mes_qps_limit: int = 10
     # WeChat Work
     wecom_corpid: str = ""
     wecom_agentid: int = 1000002

@@ -1,0 +1,136 @@
+"""Small async, read-only client for the LightMES open API."""
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from .schemas import MesProgress, MesProgressPage, MesRoute, MesRouteStep, MesWorkorder
+
+
+class MesApiError(RuntimeError):
+    """MES rejected a request or returned an invalid response."""
+
+
+def _value(item: dict[str, Any], *names: str, default: Any = None) -> Any:
+    for name in names:
+        if name in item and item[name] is not None:
+            return item[name]
+    return default
+
+
+class MesClient:
+    PREFIX = "/lightmesapi/open"
+
+    def __init__(self, settings: Any, *, http: Any | None = None, timeout_seconds: float = 20) -> None:
+        self.settings = settings
+        self._http = http or httpx.AsyncClient(timeout=timeout_seconds)
+        self._owns_http = http is None
+        self._rate_lock = asyncio.Lock()
+        self._last_request = 0.0
+
+    async def __aenter__(self) -> "MesClient":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        if self._owns_http:
+            await self._http.aclose()
+
+    async def _throttle(self) -> None:
+        qps = max(1, int(getattr(self.settings, "mes_qps_limit", 10)))
+        interval = 1 / qps
+        async with self._rate_lock:
+            delay = interval - (time.monotonic() - self._last_request)
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._last_request = time.monotonic()
+
+    def _url(self, path: str) -> str:
+        return f"{str(self.settings.mes_base_url).rstrip('/')}{self.PREFIX}/{path.lstrip('/')}"
+
+    async def _post(self, path: str, payload: dict[str, Any]) -> Any:
+        await self._throttle()
+        headers = {
+            "Content-Type": "application/json",
+            "AccessKeyId": str(getattr(self.settings, "mes_access_key_id", "")),
+            "AccessKeySecret": str(getattr(self.settings, "mes_access_key_secret", "")),
+        }
+        try:
+            response = await self._http.post(self._url(path), json=payload, headers=headers)
+            response.raise_for_status()
+            body = response.json()
+        except MesApiError:
+            raise
+        except Exception as exc:
+            raise MesApiError(f"MES request failed: {exc}") from exc
+        if isinstance(body, dict) and (body.get("success") is False or str(body.get("code", "")).lower() in {"error", "fail", "failed"}):
+            raise MesApiError(str(body.get("message") or body.get("msg") or "MES returned an error"))
+        if isinstance(body, dict) and "data" in body:
+            return body["data"]
+        return body
+
+    async def filter_workorders(self, payload: dict[str, Any]) -> list[MesWorkorder]:
+        data = await self._post("workorderController/filterWorkorder", payload)
+        if isinstance(data, dict):
+            data = data.get("records") or data.get("list") or data.get("rows") or data.get("data") or []
+        result = []
+        for item in data or []:
+            if not isinstance(item, dict):
+                continue
+            result.append(MesWorkorder(
+                workorder_no=str(_value(item, "workorderNo", "workorder_no", "woNo", default="")),
+                woid=None if _value(item, "woid", "woId") is None else str(_value(item, "woid", "woId")),
+                mtid=None if _value(item, "mtid", "mTid") is None else str(_value(item, "mtid", "mTid")),
+                material_code=_value(item, "materialNo", "materialCode", "material_code"),
+                material_name=_value(item, "materialName", "material_name"),
+                plan_qty=_value(item, "planQty", "quantity", "qty"), raw=item,
+            ))
+        return result
+
+    async def get_route(self, mtid: str) -> MesRoute:
+        data = await self._post("material/queryCraftHoursDetails", {"mtid": mtid})
+        if isinstance(data, dict):
+            data = data.get("records") or data.get("list") or data.get("rows") or data.get("data") or []
+        steps = []
+        for index, item in enumerate(data or [], 1):
+            if not isinstance(item, dict):
+                continue
+            order = int(_value(item, "procedureOrder", "procedure_order", "order", default=index) or index)
+            name = str(_value(item, "procedureName", "procedure_name", "craftName", "name", default="未命名工序"))
+            steps.append(MesRouteStep(procedure_order=order, procedure_name=name, raw=item))
+        steps.sort(key=lambda step: step.procedure_order)
+        return MesRoute(mtid=str(mtid), steps=steps, raw=data)
+
+    async def get_production_progress(self, start_time: datetime, end_time: datetime, page_num: int, page_size: int) -> MesProgressPage:
+        if end_time < start_time:
+            raise ValueError("end_time must not be before start_time")
+        max_hours = int(getattr(self.settings, "mes_time_window_hours", 24))
+        if (end_time - start_time).total_seconds() > max_hours * 3600:
+            raise ValueError(f"MES time window cannot exceed {max_hours} hours")
+        data = await self._post("workorderController/selectProductionBackParamsByTime", {
+            "startTime": start_time.isoformat(), "endTime": end_time.isoformat(),
+            "pageNum": page_num, "pageSize": page_size,
+        })
+        has_more = False
+        if isinstance(data, dict):
+            has_more = bool(data.get("hasNext") or data.get("has_more"))
+            data = data.get("records") or data.get("list") or data.get("rows") or data.get("data") or []
+        items = []
+        for item in data or []:
+            if not isinstance(item, dict):
+                continue
+            items.append(MesProgress(
+                workorder_no=str(_value(item, "workorderNo", "workorder_no", default="")),
+                wopid=str(_value(item, "wopid", "wopId", "id", default="")),
+                procedure_order=_value(item, "procedureOrder", "procedure_order"),
+                procedure_name=_value(item, "procedureName", "procedure_name"),
+                plan_qty=_value(item, "planQty", "plan_qty"), arranged_qty=_value(item, "arrangedQty", "arranged_qty"),
+                completed_qty=_value(item, "completedQty", "completed_qty"), pending_qty=_value(item, "pendingQty", "pending_qty"), raw=item,
+            ))
+        return MesProgressPage(items=items, page_num=page_num, page_size=page_size, has_more=has_more or len(items) >= page_size)

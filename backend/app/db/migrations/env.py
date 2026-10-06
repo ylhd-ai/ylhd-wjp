@@ -22,6 +22,7 @@ from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssig
 from app.admin.models import AdminAuditLog
 from app.personal_tasks.models import PersonalTask
 from app.wecom.models import WeComEventLog, WeComUserLeaderRelation
+from app.mes.models import MesOrderBinding, MesRouteSnapshot, MesProcedureSnapshot
 
 config = context.config
 if config.config_file_name is not None:

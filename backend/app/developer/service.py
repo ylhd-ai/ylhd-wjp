@@ -21,6 +21,8 @@ async def get_or_create_erp_runtime_config(db: AsyncSession) -> ErpRuntimeConfig
         status_sync_interval_minutes=settings.erp_status_sync_interval_minutes,
         material_sync_interval_minutes=settings.erp_material_sync_interval_minutes,
         material_sync_scan_seconds=settings.erp_material_sync_scan_seconds,
+        mes_enabled=False,
+        mes_sync_interval_minutes=5,
     )
     db.add(config)
     await db.flush()
@@ -33,6 +35,8 @@ async def update_erp_runtime_config(db: AsyncSession, actor_id: int, payload) ->
     config.status_sync_interval_minutes = payload.status_sync_interval_minutes
     config.material_sync_interval_minutes = payload.material_sync_interval_minutes
     config.material_sync_scan_seconds = payload.material_sync_scan_seconds
+    config.mes_enabled = getattr(payload, "mes_enabled", config.mes_enabled)
+    config.mes_sync_interval_minutes = getattr(payload, "mes_sync_interval_minutes", config.mes_sync_interval_minutes)
     config.updated_by = actor_id
     config.updated_at = datetime.now(UTC).replace(tzinfo=None)
     await db.flush()
