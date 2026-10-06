@@ -14,6 +14,7 @@ class MesOrderBinding(Base):
     workorder_no = Column(String(128), nullable=False, index=True)
     woid = Column(String(64), nullable=True, index=True)
     mtid = Column(String(64), nullable=True, index=True)
+    route_id = Column(String(64), nullable=True, index=True)
     material_code = Column(String(128), nullable=True, index=True)
     material_name = Column(String(255), nullable=True)
     plan_qty = Column(Float, nullable=True)

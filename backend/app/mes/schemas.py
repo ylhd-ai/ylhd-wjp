@@ -9,6 +9,7 @@ class MesWorkorder(BaseModel):
     workorder_no: str
     woid: str | None = None
     mtid: str | None = None
+    route_id: str | None = None
     material_code: str | None = None
     material_name: str | None = None
     plan_qty: float | None = None
@@ -25,6 +26,7 @@ class MesRouteStep(BaseModel):
 
 class MesRoute(BaseModel):
     mtid: str
+    route_id: str | None = None
     steps: list[MesRouteStep] = Field(default_factory=list)
     raw: Any = None
 

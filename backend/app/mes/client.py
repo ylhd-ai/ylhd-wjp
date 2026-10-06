@@ -99,6 +99,7 @@ class MesClient:
                 workorder_no=str(_value(item, "workorderNo", "workorder_no", "woNo", default="")),
                 woid=None if _value(item, "woid", "woId") is None else str(_value(item, "woid", "woId")),
                 mtid=None if _value(item, "mtid", "mTid") is None else str(_value(item, "mtid", "mTid")),
+                route_id=None if _value(item, "rid", "routeId", "route_id") is None else str(_value(item, "rid", "routeId", "route_id")),
                 material_code=_value(item, "materialNo", "materialCode", "material_code"),
                 material_name=_value(item, "materialName", "materialDesc", "material_name"),
                 plan_qty=_value(item, "planQty", "quantity", "qty"),
@@ -107,18 +108,27 @@ class MesClient:
             ))
         return result
 
-    async def get_route(self, mtid: str) -> MesRoute:
+    async def get_route(self, mtid: str, route_id: str | None = None) -> MesRoute:
         data = await self._post("material/queryCraftHoursDetails", {"mtid": mtid})
         if isinstance(data, dict):
             data = data.get("records") or data.get("list") or data.get("rows") or data.get("data") or []
-        records = list(data or [])
-        route_versions = [
-            item.get("routingsProcedureMsgList") or item.get("routings_procedure_msg_list")
-            for item in records
-            if isinstance(item, dict) and isinstance(item.get("routingsProcedureMsgList") or item.get("routings_procedure_msg_list"), list)
-        ]
-        if route_versions:
-            records = route_versions[0]
+        route_records = [item for item in list(data or []) if isinstance(item, dict)]
+        selected_route = None
+        if route_id:
+            selected_route = next(
+                (item for item in route_records
+                 if str(_value(item, "rid", "routeId", "route_id", default="")) == str(route_id)),
+                None,
+            )
+        if selected_route is None and route_records:
+            selected_route = route_records[0]
+        records = []
+        selected_route_id = None
+        if selected_route is not None:
+            selected_route_id = _value(selected_route, "rid", "routeId", "route_id")
+            records = _value(selected_route, "routingsProcedureMsgList", "routings_procedure_msg_list", default=[]) or []
+        if not records:
+            records = route_records if route_records else list(data or [])
         steps = []
         for index, item in enumerate(records, 1):
             if not isinstance(item, dict):
@@ -127,7 +137,7 @@ class MesClient:
             name = str(_value(item, "procedureName", "procedure_name", "craftName", "name", default="Unnamed procedure"))
             steps.append(MesRouteStep(procedure_order=order, procedure_name=name, raw=item))
         steps.sort(key=lambda step: step.procedure_order)
-        return MesRoute(mtid=str(mtid), steps=steps, raw=data)
+        return MesRoute(mtid=str(mtid), route_id=None if selected_route_id is None else str(selected_route_id), steps=steps, raw=data)
 
     async def get_production_progress(self, start_time: datetime, end_time: datetime, page_num: int, page_size: int) -> MesProgressPage:
         if end_time < start_time:

@@ -49,6 +49,7 @@ async def match_order(db: AsyncSession, order_id: int, erp_bill_no: str, materia
     binding.workorder_no = selected.workorder_no
     binding.woid = selected.woid
     binding.mtid = selected.mtid
+    binding.route_id = selected.route_id
     binding.material_code = selected.material_code
     binding.material_name = selected.material_name
     binding.plan_qty = _number(selected.plan_qty)
@@ -77,13 +78,15 @@ async def sync_route(db: AsyncSession, binding: MesOrderBinding, *, client: MesC
             for step in cached_route
         )
         if not legacy_route:
-            return existing
-    route: MesRoute = await client.get_route(binding.mtid)
+            expected_route_id = binding.route_id or binding.mtid
+            if existing.source_route_id == expected_route_id:
+                return existing
+    route: MesRoute = await client.get_route(binding.mtid, route_id=binding.route_id)
     if existing is None:
         existing = MesRouteSnapshot(binding_id=binding.id, mtid=binding.mtid)
         db.add(existing)
     existing.route_json = json.dumps([step.model_dump() for step in route.steps], ensure_ascii=False)
-    existing.source_route_id = binding.mtid
+    existing.source_route_id = route.route_id or binding.route_id or binding.mtid
     existing.fetched_at = _now()
     binding.last_route_sync_at = existing.fetched_at
     await db.flush()
@@ -200,19 +203,30 @@ async def get_mes_detail(db: AsyncSession, order_id: int, binding_id: int | None
             arranged_qty=snapshot.arranged_qty,
         ))
     procedures.sort(key=lambda item: item.order)
-    current_orders = [item.order for item in procedures if item.status == "current"]
-    if current_orders:
-        latest_current = max(current_orders)
+    incomplete_orders = [
+        item.order for item in procedures
+        if item.order
+        and item.plan_qty is not None
+        and (_number(item.completed_qty) or 0) < (_number(item.plan_qty) or 0)
+    ]
+    if incomplete_orders:
+        target_order = min(incomplete_orders)
+    else:
+        target_order = max(completed_orders, default=0)
+        if not target_order and procedures:
+            target_order = next((item.order for item in procedures if item.status == "pending"), procedures[0].order)
+    if target_order:
         for item in procedures:
-            if item.status == "current" and item.order < latest_current:
+            if item.order < target_order:
                 item.status = "completed"
-    elif procedures:
-        for item in procedures:
-            if item.status == "pending":
+            elif item.order == target_order:
                 item.status = "current"
-                break
+            else:
+                item.status = "pending"
     latest_snapshot = max(snapshots, key=lambda item: int(item.procedure_order or 0), default=None)
-    plan_qty = _number(latest_snapshot.plan_qty) if latest_snapshot and latest_snapshot.plan_qty is not None else _number(binding.plan_qty)
+    plan_qty = _number(binding.plan_qty)
+    if plan_qty is None and latest_snapshot and latest_snapshot.plan_qty is not None:
+        plan_qty = _number(latest_snapshot.plan_qty)
     completed_qty = _number(latest_snapshot.completed_qty) if latest_snapshot and latest_snapshot.completed_qty is not None else None
     progress = round(completed_qty / plan_qty * 100, 2) if plan_qty and completed_qty is not None else None
     return MesDetailOut(
