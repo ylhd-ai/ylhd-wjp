@@ -147,6 +147,11 @@ def is_session_expired_error(value: object) -> bool:
         for marker in (
             "会话信息已丢失",
             "会话已失效",
+            "登录状态已过期",
+            "登录已过期",
+            "请重新登录",
+            "无效会话",
+            "会话超时",
             "session expired",
             "session is invalid",
             "please login",
@@ -194,7 +199,6 @@ class KingdeeClient:
         if not field_keys:
             raise ValueError("field_keys must not be empty")
 
-        await self._ensure_login()
         page_size = max(int(self._settings.kingdee_page_size), 1)
         start_row = 0
         result: list[dict[str, object]] = []
@@ -398,7 +402,6 @@ class KingdeeClient:
         fid: str,
         need_return_fields: tuple[str, ...],
     ) -> dict[str, object]:
-        await self._ensure_login()
         payload = await self._post(
             VIEW_PATH,
             {"formid": form_id, "data": {"Id": fid, "NeedReturnFields": list(need_return_fields)}},
@@ -468,11 +471,18 @@ class KingdeeClient:
             await self._login_new_session()
 
     async def _post(self, path: str, payload: Mapping[str, object]) -> object:
-        await self._ensure_login()
         recovery_attempts = max(
             int(getattr(self._settings, "kingdee_session_reconnect_attempts", 2)),
             1,
         )
+        try:
+            await self._ensure_login()
+        except KingdeeApiError as error:
+            if not is_session_expired_error(error):
+                raise
+            await self._replace_http_client()
+            await self._login_new_session()
+
         try:
             response = await self._post_once(path, payload)
         except KingdeeApiError as error:

@@ -19,7 +19,7 @@ from app.notifications.outbox import enqueue_erp_material_ready_reminder
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import (
     ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PLAN_ORDER_APPROVED,
-    PMC_CALCULATION_COMPLETE, get_stage,
+    PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED, get_stage,
 )
 
 
