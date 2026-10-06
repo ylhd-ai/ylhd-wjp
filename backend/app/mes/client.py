@@ -97,12 +97,20 @@ class MesClient:
         data = await self._post("material/queryCraftHoursDetails", {"mtid": mtid})
         if isinstance(data, dict):
             data = data.get("records") or data.get("list") or data.get("rows") or data.get("data") or []
+        records = list(data or [])
+        route_versions = [
+            item.get("routingsProcedureMsgList") or item.get("routings_procedure_msg_list")
+            for item in records
+            if isinstance(item, dict) and isinstance(item.get("routingsProcedureMsgList") or item.get("routings_procedure_msg_list"), list)
+        ]
+        if route_versions:
+            records = route_versions[0]
         steps = []
-        for index, item in enumerate(data or [], 1):
+        for index, item in enumerate(records, 1):
             if not isinstance(item, dict):
                 continue
             order = int(_value(item, "procedureOrder", "procedure_order", "order", default=index) or index)
-            name = str(_value(item, "procedureName", "procedure_name", "craftName", "name", default="未命名工序"))
+            name = str(_value(item, "procedureName", "procedure_name", "craftName", "name", default="Unnamed procedure"))
             steps.append(MesRouteStep(procedure_order=order, procedure_name=name, raw=item))
         steps.sort(key=lambda step: step.procedure_order)
         return MesRoute(mtid=str(mtid), steps=steps, raw=data)
@@ -114,7 +122,8 @@ class MesClient:
         if (end_time - start_time).total_seconds() > max_hours * 3600:
             raise ValueError(f"MES time window cannot exceed {max_hours} hours")
         data = await self._post("workorderController/selectProductionBackParamsByTime", {
-            "startTime": start_time.isoformat(), "endTime": end_time.isoformat(),
+            "startTime": start_time.strftime("%Y-%m-%d %H:%M:%S"),
+            "endTime": end_time.strftime("%Y-%m-%d %H:%M:%S"),
             "pageNum": page_num, "pageSize": page_size,
         })
         has_more = False

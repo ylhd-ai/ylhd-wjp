@@ -30,7 +30,12 @@ async def match_order(db: AsyncSession, order_id: int, erp_bill_no: str, materia
     existing = await db.scalar(select(MesOrderBinding).where(MesOrderBinding.order_id == order_id, MesOrderBinding.match_status == "matched"))
     if existing is not None:
         return existing
-    candidates = await client.filter_workorders({"workorderNo": erp_bill_no, "materialNo": material_code})
+    candidates = await client.filter_workorders({
+        "workorderNo": erp_bill_no,
+        "materialNo": material_code,
+        "pageNum": 1,
+        "pageSize": 100,
+    })
     expected = str(material_code or "").strip()
     selected = next((item for item in candidates if str(item.material_code or "").strip() == expected), None)
     if selected is None:
@@ -55,7 +60,18 @@ async def sync_route(db: AsyncSession, binding: MesOrderBinding, *, client: MesC
         return None
     existing = await db.scalar(select(MesRouteSnapshot).where(MesRouteSnapshot.binding_id == binding.id))
     if existing is not None and existing.route_json not in ("", "[]", "{}"):
-        return existing
+        try:
+            cached_route = json.loads(existing.route_json)
+        except json.JSONDecodeError:
+            cached_route = []
+        legacy_route = any(
+            isinstance(step, dict)
+            and isinstance(step.get("raw"), dict)
+            and ("routingsProcedureMsgList" in step["raw"] or "routings_procedure_msg_list" in step["raw"])
+            for step in cached_route
+        )
+        if not legacy_route:
+            return existing
     route: MesRoute = await client.get_route(binding.mtid)
     if existing is None:
         existing = MesRouteSnapshot(binding_id=binding.id, mtid=binding.mtid)
