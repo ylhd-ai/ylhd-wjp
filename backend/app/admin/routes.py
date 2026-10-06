@@ -22,8 +22,8 @@ from app.wecom.client import WeComApiError, WeComClient
 router = APIRouter(prefix="/api/admin", tags=["管理后台"])
 _RECIPIENT_TYPES = {"assignee", "creator", "admin"}
 _SLA_CALENDAR_MODES = {"natural", "working_day"}
-_COMPLETION_MODE_TO_RUNTIME = {"manual": "manual", "erp": "erp", "automatic": "auto", "auto": "auto"}
-_RUNTIME_MODE_TO_API = {"manual": "manual", "erp": "erp", "auto": "automatic"}
+_COMPLETION_MODE_TO_RUNTIME = {"manual": "manual", "erp": "erp", "mes": "mes", "automatic": "auto", "auto": "auto"}
+_RUNTIME_MODE_TO_API = {"manual": "manual", "erp": "erp", "mes": "mes", "auto": "automatic"}
 _PHASE_LABELS = {1: "询案阶段", 2: "立项开发阶段", 3: "PMC 阶段", 4: "生产阶段", 5: "出货阶段", 6: "结案完成阶段"}
 
 

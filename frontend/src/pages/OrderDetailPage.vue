@@ -125,20 +125,23 @@
         <section class="node-panel panel">
           <div class="panel-heading"><div><span class="section-kicker">{{ phaseName }}</span><h2>阶段节点</h2></div><span class="node-count">{{ phaseStages.length }} 个节点</span></div>
           <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stageDescription(stage) }}</p>
-              <div v-if="stage.code === 'product_manufacturing'" class="mes-node-card" data-testid="mes-product-manufacturing">
-                <div class="mes-node-summary" v-if="mesDetail.matched">
-                  <span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span>
-                  <span><small>产品</small><strong>{{ mesDetail.material_code || mesDetail.material_name || '—' }}</strong></span>
-                  <span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span>
-                  <span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span>
-                  <span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : `${mesDetail.progress_pct}%` }}</strong></span>
+              <div v-if="stage.code === 'product_manufacturing'" class="mes-node-stack" data-testid="mes-product-manufacturing">
+                <div v-for="mesDetail in mesDetails" :key="mesDetail.workorder_no" class="mes-node-card">
+                  <div class="mes-node-summary">
+                    <span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span>
+                    <span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span>
+                    <span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span>
+                    <span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span>
+                    <span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span>
+                    <span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : `${mesDetail.progress_pct}%` }}</strong></span>
+                  </div>
+                  <div v-if="mesDetail.procedures?.length" class="mes-route" aria-label="MES 工艺路线">
+                    <span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="`is-${point.status}`">
+                      <i aria-hidden="true"></i><small>{{ point.name }}</small>
+                    </span>
+                  </div>
                 </div>
-                <div v-else class="mes-node-empty">{{ mesDetail.message || '暂无数据' }}</div>
-                <div v-if="mesDetail.matched && mesRoutePoints.length" class="mes-route" aria-label="MES 工艺路线">
-                  <span v-for="point in mesRoutePoints" :key="point.order" class="mes-route-point" :class="`is-${point.status}`">
-                    <i aria-hidden="true"></i><small>{{ point.name }}</small>
-                  </span>
-                </div>
+                <div v-if="!mesDetails.length" class="mes-node-card mes-node-empty">暂无数据</div>
               </div>
             </div><n-tag v-if="stage.source === 'erp' || stage.code === 'material_kitting_confirmed'" size="small" type="info">{{ stage.code === 'material_kitting_confirmed' ? 'ERP + 人工' : 'ERP' }}</n-tag></article></div>
         </section>
@@ -178,8 +181,7 @@ const route = useRoute(); const router = useRouter(); const message = useMessage
 const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), completeTransitionKey = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), showBasicInfoEditor = ref(false), basicInfoSaving = ref(false), customerNameDraft = ref(''), customerLevelDraft = ref(''), quantityDraft = ref(null)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
-const mesDetail = ref({ matched: false, message: '暂无数据', procedures: [] })
-const mesRoutePoints = computed(() => buildMesRoutePoints(mesDetail.value))
+const mesDetails = ref([])
 const downloadingAll = ref(false)
 const currentFilePath = ref('')
 const materialStages = new Set(workflowStages.filter(stage => stage.phaseId < 3).map(stage => stage.code))
@@ -397,8 +399,8 @@ async function load() {
       const path = String(file.relative_path || file.original_name || '').replaceAll('\\', '/')
       return path === currentFilePath.value || path.startsWith(`${currentFilePath.value}/`)
     })) currentFilePath.value = ''
-    const mesResponse = await getMesDetail(props.id).catch(() => ({ data: { matched: false, message: '暂无数据', procedures: [] } }))
-    mesDetail.value = mesResponse.data
+    const mesResponse = await getMesDetail(props.id).catch(() => ({ data: { items: [] } }))
+    mesDetails.value = mesResponse.data?.items || []
     await loadErpDetail()
     if (isErpTrackingStage.value) erpSyncState.value = erpDetail.value?.last_error ? 'request-error' : 'success'
   } catch (e) {
@@ -530,5 +532,5 @@ onMounted(() => {
 .node.skipped .node-marker{border-color:#e6a23c;background:#e6a23c}.node.skipped .node-marker:after{content:'↷';display:block;color:#fff;font-size:9px;text-align:center;line-height:7px}.node.skipped strong{color:#a66b12}
 .erp-order-summary{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;color:#71819a;font-size:13px;line-height:1.6}.erp-order-summary span{white-space:nowrap}
 
-.mes-node-card{margin-top:10px;padding:10px 12px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff}.mes-node-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.mes-node-summary span{display:grid;gap:2px}.mes-node-summary small{font-size:11px;color:#7f8fa5}.mes-node-summary strong{font-size:13px;color:#203a5c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mes-node-empty{padding:8px 0;color:#8b99aa;font-size:13px}.mes-route{display:flex;gap:0;overflow-x:auto;margin-top:12px;padding:3px 0 6px}.mes-route-point{position:relative;display:flex;min-width:92px;flex:1;align-items:center;gap:5px;color:#8794a8;font-size:11px}.mes-route-point:not(:last-child)::after{content:'';height:2px;flex:1;background:#d7e0eb}.mes-route-point i{display:block;width:11px;height:11px;flex:0 0 11px;border-radius:50%;background:#c9d4e1;border:2px solid #c9d4e1}.mes-route-point.is-completed{color:#17875c}.mes-route-point.is-completed i{background:#21a875;border-color:#21a875}.mes-route-point.is-current{color:#176bd0;font-weight:600}.mes-route-point.is-current i{background:#2b84f7;border-color:#2b84f7;box-shadow:0 0 0 3px #dcecff}.mes-route-point.is-error{color:#d34d4d}.mes-route-point.is-error i{background:#e85a5a;border-color:#e85a5a}@media (max-width:800px){.mes-node-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.mes-route-point{min-width:110px;flex:none}}
+.mes-node-stack{display:grid;gap:8px;margin-top:10px}.mes-node-card{margin-top:0;padding:10px 12px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff}.mes-node-summary{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.mes-node-summary span{display:grid;gap:2px}.mes-node-summary small{font-size:11px;color:#7f8fa5}.mes-node-summary strong{font-size:13px;color:#203a5c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mes-node-empty{padding:8px 0;color:#8b99aa;font-size:13px}.mes-route{display:flex;gap:0;overflow-x:auto;margin-top:12px;padding:3px 0 6px}.mes-route-point{position:relative;display:flex;min-width:92px;flex:1;align-items:center;gap:5px;color:#8794a8;font-size:11px}.mes-route-point:not(:last-child)::after{content:'';height:2px;flex:1;background:#d7e0eb}.mes-route-point i{display:block;width:11px;height:11px;flex:0 0 11px;border-radius:50%;background:#c9d4e1;border:2px solid #c9d4e1}.mes-route-point.is-completed{color:#17875c}.mes-route-point.is-completed i{background:#21a875;border-color:#21a875}.mes-route-point.is-current{color:#176bd0;font-weight:600}.mes-route-point.is-current i{background:#2b84f7;border-color:#2b84f7;box-shadow:0 0 0 3px #dcecff}.mes-route-point.is-error{color:#d34d4d}.mes-route-point.is-error i{background:#e85a5a;border-color:#e85a5a}@media (max-width:800px){.mes-node-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.mes-route-point{min-width:110px;flex:none}}
 </style>

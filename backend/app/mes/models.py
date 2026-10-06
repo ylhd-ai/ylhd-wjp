@@ -10,11 +10,15 @@ class MesOrderBinding(Base):
     __tablename__ = "mes_order_bindings"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
     workorder_no = Column(String(128), nullable=False, index=True)
     woid = Column(String(64), nullable=True, index=True)
     mtid = Column(String(64), nullable=True, index=True)
     material_code = Column(String(128), nullable=True, index=True)
+    material_name = Column(String(255), nullable=True)
+    plan_qty = Column(Float, nullable=True)
+    mes_start_at = Column(DateTime, nullable=True)
+    mes_end_at = Column(DateTime, nullable=True)
     match_status = Column(String(16), nullable=False, default="matched", index=True)
     error_message = Column(Text, nullable=True)
     last_matched_at = Column(DateTime, nullable=True)
@@ -22,6 +26,8 @@ class MesOrderBinding(Base):
     last_progress_sync_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (UniqueConstraint("order_id", "workorder_no", name="uq_mes_order_binding_order_workorder"),)
 
 
 class MesRouteSnapshot(Base):

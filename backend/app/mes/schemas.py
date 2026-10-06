@@ -12,6 +12,8 @@ class MesWorkorder(BaseModel):
     material_code: str | None = None
     material_name: str | None = None
     plan_qty: float | None = None
+    start_time: datetime | None = None
+    end_time: datetime | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -66,3 +68,7 @@ class MesDetailOut(BaseModel):
     procedures: list[MesProcedureOut] = Field(default_factory=list)
     synced_at: datetime | None = None
     message: str = "暂无数据"
+
+
+class MesDetailsOut(BaseModel):
+    items: list[MesDetailOut] = Field(default_factory=list)

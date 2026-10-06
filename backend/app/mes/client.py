@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -20,6 +20,18 @@ def _value(item: dict[str, Any], *names: str, default: Any = None) -> Any:
         if name in item and item[name] is not None:
             return item[name]
     return default
+
+
+def _mes_datetime(value: Any) -> datetime | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
+        return datetime.fromtimestamp(float(value) / 1000, UTC).replace(tzinfo=None)
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC).replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
 class MesClient:
@@ -88,8 +100,10 @@ class MesClient:
                 woid=None if _value(item, "woid", "woId") is None else str(_value(item, "woid", "woId")),
                 mtid=None if _value(item, "mtid", "mTid") is None else str(_value(item, "mtid", "mTid")),
                 material_code=_value(item, "materialNo", "materialCode", "material_code"),
-                material_name=_value(item, "materialName", "material_name"),
-                plan_qty=_value(item, "planQty", "quantity", "qty"), raw=item,
+                material_name=_value(item, "materialName", "materialDesc", "material_name"),
+                plan_qty=_value(item, "planQty", "quantity", "qty"),
+                start_time=_mes_datetime(_value(item, "startTime", "start_time")),
+                end_time=_mes_datetime(_value(item, "endTime", "end_time")), raw=item,
             ))
         return result
 
@@ -118,7 +132,7 @@ class MesClient:
     async def get_production_progress(self, start_time: datetime, end_time: datetime, page_num: int, page_size: int) -> MesProgressPage:
         if end_time < start_time:
             raise ValueError("end_time must not be before start_time")
-        max_hours = int(getattr(self.settings, "mes_time_window_hours", 24))
+        max_hours = min(int(getattr(self.settings, "mes_time_window_hours", 48)), 48)
         if (end_time - start_time).total_seconds() > max_hours * 3600:
             raise ValueError(f"MES time window cannot exceed {max_hours} hours")
         data = await self._post("workorderController/selectProductionBackParamsByTime", {

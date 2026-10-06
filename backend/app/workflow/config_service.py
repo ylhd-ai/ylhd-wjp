@@ -247,7 +247,7 @@ def _validate_stage_rule(rule: StageRuleInput) -> None:
     stage = get_stage(rule.stage_code)
     if stage is None:
         raise ValueError("节点不存在")
-    if not rule.completion_modes <= {"manual", "erp", "auto"} or not rule.completion_modes:
+    if not rule.completion_modes <= {"manual", "erp", "mes", "auto"} or not rule.completion_modes:
         raise ValueError("节点的完成方式无效")
     if "auto" in rule.completion_modes and rule.stage_code != "case_closed":
         raise ValueError("只有结案节点允许系统自动完成")
