@@ -161,15 +161,34 @@
         <div v-else-if="historyView" class="history-view-panel">
           <div class="history-view-heading"><div><span class="section-kicker">只读回溯</span><h3>{{ historyStageLabel() }}</h3></div><n-tag :type="historyView.stage.state === 'current' ? 'info' : 'success'">{{ historyView.stage.state === 'current' ? '当前节点' : historyView.stage.state === 'skipped' ? '已跳过' : '已流转' }}</n-tag></div>
           <p class="history-view-meta">进入时间：{{ formatTime(historyView.stage.entered_at) }} · 完成时间：{{ formatTime(historyView.stage.completed_at) }}</p>
-          <section v-if="historyView.history?.length" class="history-view-section"><h4>本节点流转记录</h4><div class="history-list"><div v-for="item in historyView.history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}</p></div></div></div></section><section v-if="historyView.content_type === 'erp'" class="history-view-section"><h4>ERP 原始卡片</h4><div v-if="historyView.erp?.bound" class="history-view-erp-card"><strong>{{ historyView.erp.sales_order_no || historyView.erp.sales_order_fid || 'ERP 订单' }}</strong><span>物料编码：{{ historyView.erp.material_code || '—' }}</span><span>产品：{{ historyView.erp.product_name || '—' }}</span><span>数量：{{ historyView.erp.quantity ?? '—' }}</span></div><n-empty v-else description="暂无 ERP 数据" size="small" /></section>
-          <section v-else-if="historyView.content_type === 'mes'" class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
-          <section v-else-if="historyView.content_type === 'inquiry_files'" class="history-view-section"><h4>本节点询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" @click="downloadHistoryViewFile(file)">查看/下载</n-button></div></n-list-item></n-list><n-empty v-else description="本节点暂无询案资料" size="small" /></section>
+          <section v-if="historyView.history?.length" class="history-view-section"><h4>本节点流转记录</h4><div class="history-list"><div v-for="item in historyView.history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}</p></div></div></div></section><section v-if="historyView.content_type === 'erp'" class="history-view-section">
+            <h4>ERP 原始卡片</h4>
+            <template v-if="historyView.erp?.bound">
+              <div class="history-view-erp-card">
+                <strong>{{ historyView.erp.sales_order_no || historyView.erp.sales_order_fid || 'ERP 订单' }}</strong>
+                <span>物料编码：{{ historyView.erp.material_code || '—' }}</span>
+                <span>产品：{{ historyView.erp.product_name || '—' }}</span>
+                <span>数量：{{ historyView.erp.quantity ?? '—' }}</span>
+              </div>
+              <n-table v-if="historyView.erp.supply_documents?.length" size="small" :bordered="false" class="history-erp-table">
+                <thead><tr><th>类别</th><th>单据号</th><th>物料编码</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>交期</th><th>单据状态</th><th>业务状态</th><th>齐套状态</th></tr></thead>
+                <tbody><tr v-for="doc in historyView.erp.supply_documents" :key="doc.id"><td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no || '—' }}</td><td>{{ doc.material_code || '—' }}</td><td>{{ doc.material_name || '—' }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td><td>{{ formatErpDeliveryDate(doc.expected_date) }}</td><td>{{ erpDocumentStatusLabel(doc.document_status_code) }}</td><td>{{ productionBusinessStatusLabel(doc.business_status) }}</td><td><n-tag size="small" :type="doc.eligible_for_auto_transition ? 'success' : 'warning'">{{ doc.eligible_for_auto_transition ? '已满足' : '未满足' }}</n-tag></td></tr></tbody>
+              </n-table>
+              <n-empty v-else description="暂无采购、委外或生产订单明细" size="small" />
+            </template>
+            <n-empty v-else description="暂无 ERP 数据" size="small" />
+          </section>
+          <section v-if="historyView.content_type === 'mes'" class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
+          <section class="history-view-section"><h4>订单询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-space v-if="file.can_download" size="small"><n-button size="small" @click="viewHistoryViewFile(file)">查看</n-button><n-button size="small" type="primary" @click="downloadHistoryViewFile(file)">下载</n-button></n-space></div></n-list-item></n-list><n-empty v-else description="本节点暂无询案资料" size="small" /></section>
         </div>
       </n-spin>
     </n-modal>
     <n-modal v-model:show="showBasicInfoEditor" :mask-closable="false"><n-card title="信息修改" style="width:520px"><div class="basic-info-form"><n-form-item label="客户" required><n-input v-model:value="customerNameDraft" maxlength="128" placeholder="请输入客户名称" /></n-form-item><n-form-item label="客户等级"><n-input v-model:value="customerLevelDraft" maxlength="64" placeholder="请输入客户等级" /></n-form-item><n-form-item label="数量"><n-input-number v-model:value="quantityDraft" :min="0" :precision="4" placeholder="请输入数量" /></n-form-item></div><n-space justify="end"><n-button @click="showBasicInfoEditor=false">取消</n-button><n-button type="primary" :loading="basicInfoSaving" :disabled="!customerNameDraft.trim()" @click="saveBasicInfo">保存</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card :title="completeTransitionKey === 'skip' ? '选择“无需运算”目标' : '选择流转目标'" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" :placeholder="completeTransitionKey === 'skip' ? '请选择跳过运算后的目标节点' : '请选择完成后的目标节点'" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget, completeTransitionKey)">{{ completeTransitionKey === 'skip' ? '确认无需运算' : '确认流转' }}</n-button></n-space></n-card></n-modal>
+    <n-modal v-model:show="showHistoryFileViewer" :mask-closable="false" style="width:92vw">
+      <n-card :title="historyViewingFile?.original_name || '历史资料查看'" closable @close="closeHistoryFileViewer"><InquiryExcelEditor v-if="historyViewingFile" :key="historyViewingFile.id + '-' + (historyViewingFile.version_id || 'legacy')" :order-id="props.id" :file-id="historyViewingFile.id" :version-id="historyViewingFile.version_id" :read-only="true" @close-requested="closeHistoryFileViewer" /></n-card>
+    </n-modal>
     <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="handleEditorCloseRequested" /></n-card></n-modal>
   </n-spin>
 </template>
@@ -198,7 +217,7 @@ const order = ref(null), history = ref([]), files = ref([]), loading = ref(true)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const mesDetails = ref([])
-const showHistoryView = ref(false), historyViewLoading = ref(false), historyViewError = ref(''), historyView = ref(null), selectedHistoryStage = ref(null), selectedPhaseNode = ref(null)
+const showHistoryView = ref(false), historyViewLoading = ref(false), historyViewError = ref(''), historyView = ref(null), selectedHistoryStage = ref(null), selectedPhaseNode = ref(null), showHistoryFileViewer = ref(false), historyViewingFile = ref(null)
 const downloadingAll = ref(false)
 const currentFilePath = ref('')
 const materialStages = new Set(workflowStages.filter(stage => stage.phaseId < 3).map(stage => stage.code))
@@ -302,17 +321,62 @@ function openStatusList(status) {
   router.push({ path: '/orders', query: { status, page: 1, page_size: 20 } })
 }
 
-async function downloadHistoryViewFile(file) {
+function closeHistoryFileViewer() {
+  showHistoryFileViewer.value = false
+  historyViewingFile.value = null
+}
+function saveHistoryFileBlob(blob, fileName) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+async function historyFileErrorMessage(error) {
+  const payload = error.response?.data
+  if (payload instanceof Blob) {
+    try {
+      const detail = JSON.parse(await payload.text())?.detail
+      if (detail) return detail
+    } catch (_) {
+      // Keep the generic error below for non-JSON file responses.
+    }
+  }
+  return payload?.detail || '资料操作失败'
+}
+async function viewHistoryViewFile(file) {
+  if (file.is_excel) {
+    historyViewingFile.value = file
+    showHistoryFileViewer.value = true
+    return
+  }
+  const preview = window.open('', '_blank')
   try {
     const response = await downloadHistoryFile(props.id, file.id, file.version_id)
     const url = URL.createObjectURL(response.data)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = file.original_name
-    link.click()
-    URL.revokeObjectURL(url)
+    if (preview) {
+      preview.location.replace(url)
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } else {
+      saveHistoryFileBlob(response.data, file.original_name)
+      message.warning('浏览器阻止了预览窗口，已改为下载文件。')
+    }
   } catch (error) {
-    message.error(error.response?.data?.detail || '资料下载失败')
+    preview?.close()
+    message.error(await historyFileErrorMessage(error))
+  }
+}
+async function downloadHistoryViewFile(file) {
+  try {
+    const response = await downloadHistoryFile(props.id, file.id, file.version_id)
+    saveHistoryFileBlob(response.data, file.original_name)
+    message.success('资料下载已开始')
+  } catch (error) {
+    message.error(await historyFileErrorMessage(error))
   }
 }
 function closeHistoryView() {
@@ -618,5 +682,5 @@ onMounted(() => {
 .erp-order-summary{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;color:#71819a;font-size:13px;line-height:1.6}.erp-order-summary span{white-space:nowrap}
 
 .mes-node-stack{display:grid;gap:8px;margin-top:10px}.mes-node-card{margin-top:0;padding:10px 12px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff}.mes-node-summary{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}.mes-node-summary span{display:grid;gap:2px}.mes-node-summary small{font-size:11px;color:#7f8fa5}.mes-node-summary strong{font-size:13px;color:#203a5c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mes-operation-stack{display:grid;gap:10px;margin-top:16px}.mes-operation-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}.mes-operation-heading>span:last-child{color:#71819a;font-size:12px}.mes-node-empty{padding:8px 0;color:#8b99aa;font-size:13px}.mes-route{display:flex;gap:0;overflow-x:auto;margin-top:12px;padding:3px 0 6px}.mes-route-point{position:relative;display:flex;min-width:92px;flex:1;align-items:center;gap:5px;color:#8794a8;font-size:11px}.mes-route-point:not(:last-child)::after{content:'';height:2px;flex:1;background:#d7e0eb}.mes-route-point i{display:block;width:11px;height:11px;flex:0 0 11px;border-radius:50%;background:#c9d4e1;border:2px solid #c9d4e1}.mes-route-point.is-completed{color:#17875c}.mes-route-point.is-completed i{background:#21a875;border-color:#21a875}.mes-route-point.is-current{color:#176bd0;font-weight:600}.mes-route-point.is-current i{background:#2b84f7;border-color:#2b84f7;box-shadow:0 0 0 3px #dcecff}.mes-route-point.is-error{color:#d34d4d}.mes-route-point.is-error i{background:#e85a5a;border-color:#e85a5a}@media (max-width:800px){.mes-node-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.mes-route-point{min-width:110px;flex:none}}
-.history-view-panel{display:grid;gap:16px;max-height:70vh;overflow:auto;padding-right:4px}.history-view-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.history-view-heading h3{margin:4px 0 0;color:#172a46;font-size:18px}.history-view-meta{margin:0;color:#71819a;font-size:12px}.history-view-section{display:grid;gap:8px}.history-view-section h4{margin:0;color:#2b3e5b;font-size:14px}.history-view-erp-card{display:flex;flex-wrap:wrap;gap:10px 18px;padding:13px 15px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff;color:#38506d;font-size:13px}.history-view-erp-card strong{color:#176bd0}.history-file-row{display:flex;justify-content:space-between;gap:12px;width:100%}.history-file-row small{color:#8b99aa}.stage-flow-item[aria-disabled="false"],.node[aria-disabled="false"]{cursor:pointer}.stage-flow-item[aria-disabled="false"]:hover,.node[aria-disabled="false"]:hover{filter:brightness(.98)}.stage-flow-item[aria-disabled="true"],.node[aria-disabled="true"]{cursor:default}.clickable-status{cursor:pointer}.clickable-status:hover{filter:brightness(.97)}
+.history-view-panel{display:grid;gap:16px;max-height:70vh;overflow:auto;padding-right:4px}.history-view-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.history-view-heading h3{margin:4px 0 0;color:#172a46;font-size:18px}.history-view-meta{margin:0;color:#71819a;font-size:12px}.history-view-section{display:grid;gap:8px}.history-view-section h4{margin:0;color:#2b3e5b;font-size:14px}.history-view-erp-card{display:flex;flex-wrap:wrap;gap:10px 18px;padding:13px 15px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff;color:#38506d;font-size:13px}.history-view-erp-card strong{color:#176bd0}.history-file-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;flex-wrap:wrap}.history-erp-table{font-size:12px}.history-file-row small{color:#8b99aa}.stage-flow-item[aria-disabled="false"],.node[aria-disabled="false"]{cursor:pointer}.stage-flow-item[aria-disabled="false"]:hover,.node[aria-disabled="false"]:hover{filter:brightness(.98)}.stage-flow-item[aria-disabled="true"],.node[aria-disabled="true"]{cursor:default}.clickable-status{cursor:pointer}.clickable-status:hover{filter:brightness(.97)}
 </style>

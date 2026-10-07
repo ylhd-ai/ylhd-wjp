@@ -229,6 +229,67 @@ async def download_history_file(
         filename=attachment.original_name,
         media_type=(version.content_type if version else None) or attachment.content_type or "application/octet-stream",
     )
+
+@router.get("/{order_id}/history-view/files/{file_id}/viewer-config")
+async def history_file_viewer_config(
+    order_id: int,
+    file_id: int,
+    version_id: int | None = Query(default=None, ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_business_user),
+):
+    """Return a read-only OnlyOffice configuration for a historical Excel file."""
+    order = await _get_order_detail_access(db, order_id, current_user)
+    attachment = await _get_attachment(db, order_id, file_id)
+    version = await db.get(InquiryFileVersion, version_id) if version_id else None
+    if version is not None and version.file_id != attachment.id:
+        raise HTTPException(status_code=404, detail="附件版本不存在")
+    if version is None and attachment.current_version_id:
+        version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    if not attachment.original_name.lower().endswith((".xls", ".xlsx")):
+        raise HTTPException(status_code=409, detail="仅支持在线查看xls或xlsx文件")
+    return onlyoffice.build_history_viewer_config(order, attachment, version, current_user)
+
+
+@router.get("/{order_id}/history-view/files/{file_id}/office-download")
+async def history_office_download(
+    order_id: int,
+    file_id: int,
+    token: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Serve the immutable historical file used by the read-only viewer."""
+    claims = onlyoffice.verify_token(token)
+    if (
+        claims.get("kind") != "office_history_file"
+        or claims.get("order_id") != order_id
+        or claims.get("file_id") != file_id
+    ):
+        raise HTTPException(status_code=403, detail="在线历史文档访问被拒绝")
+    order = await service.get_order(db, order_id)
+    actor = await db.get(User, claims.get("user_id"))
+    if order is None or actor is None:
+        raise HTTPException(status_code=404, detail="在线历史文档上下文不存在")
+    if not await service._can_view_order(db, order, actor):
+        raise HTTPException(status_code=403, detail="您无权查看此订单资料")
+    attachment = await _get_attachment(db, order_id, file_id)
+    version_id = claims.get("version_id")
+    version = await db.get(InquiryFileVersion, version_id) if version_id else None
+    if version is not None and version.file_id != attachment.id:
+        raise HTTPException(status_code=404, detail="附件版本不存在")
+    if version is None and attachment.current_version_id:
+        version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    path = inquiry_files.resolve_version_path(order, version) if version else (
+        inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else None
+    )
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="附件文件不存在")
+    return FileResponse(
+        path,
+        filename=attachment.original_name,
+        media_type=(version.content_type if version else None) or attachment.content_type or "application/octet-stream",
+    )
+
 @router.put("/{order_id}/basic-info", response_model=schemas.OrderResponse)
 async def update_order_basic_info(
     order_id: int,

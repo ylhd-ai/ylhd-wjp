@@ -34,7 +34,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { NAlert, NButton, NSpin } from 'naive-ui'
 import api from '../api/index'
 
-const props = defineProps({ orderId: [String, Number], fileId: [String, Number] })
+const props = defineProps({ orderId: [String, Number], fileId: [String, Number], readOnly: Boolean, versionId: [String, Number] })
 const emit = defineEmits(['close-requested'])
 const loading = ref(false)
 const errorMessage = ref('')
@@ -65,7 +65,8 @@ async function initialize() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const response = await api.get(`/orders/${props.orderId}/files/${props.fileId}/editor-config`)
+    const endpoint = props.readOnly ? `/orders/${props.orderId}/history-view/files/${props.fileId}/viewer-config` : `/orders/${props.orderId}/files/${props.fileId}/editor-config`
+    const response = await api.get(endpoint, { params: props.readOnly && props.versionId ? { version_id: props.versionId } : undefined })
     const { document_server_url: serverUrl, config } = response.data
     if (!serverUrl || !config) throw new Error('editor config missing')
     await loadScript(`${serverUrl}/web-apps/apps/api/documents/api.js`)
