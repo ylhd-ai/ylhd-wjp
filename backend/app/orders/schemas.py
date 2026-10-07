@@ -1,6 +1,6 @@
 """Pydantic schemas for Order API requests and responses."""
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -169,12 +169,14 @@ class HistoryViewFile(BaseModel):
     original_name: str
     relative_path: str
     current_version: int = 0
+    version_id: Optional[int] = None
     size_bytes: int = 0
     can_download: bool = True
     is_excel: bool = False
 
 
 class OrderHistoryViewResponse(BaseModel):
+    content_type: Literal["history", "inquiry_files", "erp", "mes"]
     stage: HistoryViewStage
     history: list[OrderHistoryResponse]
     erp: object | None = None

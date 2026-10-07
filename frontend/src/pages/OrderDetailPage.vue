@@ -12,7 +12,7 @@
           <div class="detail-status-tags" aria-label="订单状态标签">
             <span class="detail-status-tag phase">当前阶段：<strong>{{ phaseName }}</strong></span>
             <span class="detail-status-tag stage-node">当前节点：<strong>{{ currentStageName }}</strong></span>
-            <span class="detail-status-tag state clickable-status" :aria-disabled="!order.current_stage_code" tabindex="0" @click="openHistoryView(order.current_stage_code)" @keydown.enter="openHistoryView(order.current_stage_code)" @keydown.space.prevent="openHistoryView(order.current_stage_code)">状态：<strong>{{ statusText }}</strong></span>
+            <span class="detail-status-tag state clickable-status" :aria-disabled="!order.status" tabindex="0" @click="openStatusList(order.status)" @keydown.enter="openStatusList(order.status)" @keydown.space.prevent="openStatusList(order.status)">状态：<strong>{{ statusText }}</strong></span>
           </div>
         </div>
         <div class="detail-actions">
@@ -161,9 +161,9 @@
         <div v-else-if="historyView" class="history-view-panel">
           <div class="history-view-heading"><div><span class="section-kicker">只读回溯</span><h3>{{ historyStageLabel() }}</h3></div><n-tag :type="historyView.stage.state === 'current' ? 'info' : 'success'">{{ historyView.stage.state === 'current' ? '当前节点' : historyView.stage.state === 'skipped' ? '已跳过' : '已流转' }}</n-tag></div>
           <p class="history-view-meta">进入时间：{{ formatTime(historyView.stage.entered_at) }} · 完成时间：{{ formatTime(historyView.stage.completed_at) }}</p>
-          <section class="history-view-section"><h4>ERP 原始卡片</h4><div v-if="historyView.erp?.bound" class="history-view-erp-card"><strong>{{ historyView.erp.sales_order_no || historyView.erp.sales_order_fid || 'ERP 订单' }}</strong><span>物料编码：{{ historyView.erp.material_code || '—' }}</span><span>产品：{{ historyView.erp.product_name || '—' }}</span><span>数量：{{ historyView.erp.quantity ?? '—' }}</span></div><n-empty v-else description="暂无 ERP 数据" size="small" /></section>
-          <section class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
-          <section class="history-view-section"><h4>询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" @click="downloadHistoryViewFile(file)">查看/下载</n-button></div></n-list-item></n-list><n-empty v-else description="暂无询案资料" size="small" /></section>
+          <section v-if="historyView.history?.length" class="history-view-section"><h4>本节点流转记录</h4><div class="history-list"><div v-for="item in historyView.history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}</p></div></div></div></section><section v-if="historyView.content_type === 'erp'" class="history-view-section"><h4>ERP 原始卡片</h4><div v-if="historyView.erp?.bound" class="history-view-erp-card"><strong>{{ historyView.erp.sales_order_no || historyView.erp.sales_order_fid || 'ERP 订单' }}</strong><span>物料编码：{{ historyView.erp.material_code || '—' }}</span><span>产品：{{ historyView.erp.product_name || '—' }}</span><span>数量：{{ historyView.erp.quantity ?? '—' }}</span></div><n-empty v-else description="暂无 ERP 数据" size="small" /></section>
+          <section v-else-if="historyView.content_type === 'mes'" class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
+          <section v-else-if="historyView.content_type === 'inquiry_files'" class="history-view-section"><h4>本节点询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" @click="downloadHistoryViewFile(file)">查看/下载</n-button></div></n-list-item></n-list><n-empty v-else description="本节点暂无询案资料" size="small" /></section>
         </div>
       </n-spin>
     </n-modal>
@@ -293,9 +293,14 @@ async function openHistoryView(stageCode) {
     historyViewLoading.value = false
   }
 }
+function openStatusList(status) {
+  if (!status) return
+  router.push({ path: '/orders', query: { status, page: 1, page_size: 20 } })
+}
+
 async function downloadHistoryViewFile(file) {
   try {
-    const response = await downloadHistoryFile(props.id, file.id)
+    const response = await downloadHistoryFile(props.id, file.id, file.version_id)
     const url = URL.createObjectURL(response.data)
     const link = document.createElement('a')
     link.href = url

@@ -805,13 +805,33 @@ async def get_order_history(
     return histories
 
 
+_HISTORY_VIEW_ERP_STAGES = frozenset({
+    "erp_order_submitted",
+    "erp_order_reviewed",
+    "pmc_calculation_complete",
+    "plan_order_approved",
+    "material_kitting_confirmed",
+    "pmc_production_plan_released",
+})
+
+
+def _history_view_content_type(stage) -> str:
+    if stage.code == "product_manufacturing":
+        return "mes"
+    if stage.code in _HISTORY_VIEW_ERP_STAGES or stage.status_source == "erp":
+        return "erp"
+    if stage.allows_material_files:
+        return "inquiry_files"
+    return "history"
+
+
 async def get_order_history_view(
     db: AsyncSession,
     order_id: int,
     stage_code: str,
     user: User,
 ) -> dict:
-    """Build a read-only historical stage projection without mutating data."""
+    """Build a read-only, stage-scoped historical projection."""
     order = await get_order(db, order_id)
     if order is None or not await _can_view_order(db, order, user):
         raise LookupError("订单不存在")
@@ -859,27 +879,37 @@ async def get_order_history_view(
         None,
     )
 
-    attachments = (
-        await db.execute(
-            select(InquiryFile)
-            .where(InquiryFile.order_id == order_id, InquiryFile.deleted_at.is_(None))
-            .order_by(InquiryFile.id)
-        )
-    ).scalars().all()
+    content_type = _history_view_content_type(stage)
     files = []
-    for attachment in attachments:
-        version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
-        files.append({
-            "id": attachment.id,
-            "original_name": attachment.original_name,
-            "relative_path": attachment.current_path or (version.relative_path if version else attachment.original_name),
-            "current_version": version.version_no if version else 0,
-            "size_bytes": attachment.size_bytes if attachment.current_path else (version.size_bytes if version else 0),
-            "can_download": True,
-            "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
-        })
+    if content_type == "inquiry_files":
+        rows = (await db.execute(
+            select(InquiryFile, InquiryFileVersion)
+            .join(InquiryFileVersion, InquiryFileVersion.file_id == InquiryFile.id)
+            .where(
+                InquiryFile.order_id == order_id,
+                InquiryFile.deleted_at.is_(None),
+                InquiryFileVersion.stage_code == stage.code,
+            )
+            .order_by(InquiryFile.id, InquiryFileVersion.version_no.desc())
+        )).all()
+        seen_file_ids: set[int] = set()
+        for attachment, version in rows:
+            if attachment.id in seen_file_ids:
+                continue
+            seen_file_ids.add(attachment.id)
+            files.append({
+                "id": attachment.id,
+                "original_name": attachment.original_name,
+                "relative_path": version.relative_path,
+                "current_version": version.version_no,
+                "version_id": version.id,
+                "size_bytes": version.size_bytes,
+                "can_download": True,
+                "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
+            })
 
     return {
+        "content_type": content_type,
         "stage": {
             "code": stage.code,
             "label": stage.label,
@@ -887,6 +917,6 @@ async def get_order_history_view(
             "entered_at": entered_at,
             "completed_at": completed_at,
         },
-        "history": history,
+        "history": stage_events,
         "files": files,
     }

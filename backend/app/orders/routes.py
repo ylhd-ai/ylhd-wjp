@@ -192,32 +192,43 @@ async def get_history_view(
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    from app.erp.routes import get_erp_detail
-    from app.mes.routes import get_mes_detail
+    if result["content_type"] == "erp":
+        from app.erp.routes import get_erp_detail
 
-    erp_detail = await get_erp_detail(order_id, db=db, current_user=current_user)
-    mes_detail = await get_mes_detail(order_id, db=db, current_user=current_user)
-    result["erp"] = erp_detail.model_dump()
-    result["mes"] = [item.model_dump() for item in mes_detail.items]
+        result["erp"] = (await get_erp_detail(order_id, db=db, current_user=current_user)).model_dump()
+    elif result["content_type"] == "mes":
+        from app.mes.routes import get_mes_detail
+
+        mes_detail = await get_mes_detail(order_id, db=db, current_user=current_user)
+        result["mes"] = [item.model_dump() for item in mes_detail.items]
     return schemas.OrderHistoryViewResponse.model_validate(result)
 
 @router.get("/{order_id}/history-view/files/{file_id}/download")
 async def download_history_file(
     order_id: int,
     file_id: int,
+    version_id: int | None = Query(default=None, ge=1),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_business_user),
 ):
-    """Download an inquiry file through the read-only history permission."""
+    """Download a history-view file, preserving the version shown for its stage."""
     order = await _get_order_detail_access(db, order_id, current_user)
     attachment = await _get_attachment(db, order_id, file_id)
-    version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
-    path = inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else (
-        inquiry_files.resolve_version_path(order, version) if version else None
+    version = await db.get(InquiryFileVersion, version_id) if version_id else None
+    if version is not None and version.file_id != attachment.id:
+        raise HTTPException(status_code=404, detail="附件版本不存在")
+    if version is None and attachment.current_version_id:
+        version = await db.get(InquiryFileVersion, attachment.current_version_id)
+    path = inquiry_files.resolve_version_path(order, version) if version else (
+        inquiry_files.resolve_attachment_path(order, attachment) if attachment.current_path else None
     )
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="附件文件不存在")
-    return FileResponse(path, filename=attachment.original_name, media_type=(version.content_type if version else None) or attachment.content_type or "application/octet-stream")
+    return FileResponse(
+        path,
+        filename=attachment.original_name,
+        media_type=(version.content_type if version else None) or attachment.content_type or "application/octet-stream",
+    )
 @router.put("/{order_id}/basic-info", response_model=schemas.OrderResponse)
 async def update_order_basic_info(
     order_id: int,

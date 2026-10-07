@@ -40,6 +40,12 @@
         placeholder="生命周期：全部"
         clearable
         @update:value="(value) => updateListContext({ filterType: value, page: 1 })"
+      /><n-select
+        v-model:value="statusFilter"
+        :options="statusOpts"
+        placeholder="订单状态：全部"
+        clearable
+        @update:value="(value) => updateListContext({ statusFilter: value, page: 1 })"
       />
       <n-input
         v-model:value="search"
@@ -88,13 +94,17 @@ const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const filterType = ref(null)
+const statusFilter = ref(null)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
 const nodeOpts = [1, 2, 3, 4, 5, 6].map((id) => ({ label: phaseLabels[id] || nodeLabels[id], value: id }))
 const stageOpts = Object.entries(stageLabels).map(([value, label]) => ({ label, value }))
 const lifecycleOpts = Object.entries(filterTypeMap).map(([value, item]) => ({ label: item.label, value }))
+const orderStatusLabels = { pending: '进行中', in_progress: '进行中', paused: '已暂停', terminated: '已终止', completed: '结案完成' }
+const statusOpts = Object.entries(orderStatusLabels).map(([value, label]) => ({ label, value }))
 const orderRowClassName = row => row.status === 'completed' ? 'completed-order-row' : ''
 
 const activeFilter = computed(() => {
+  if (statusFilter.value) return { label: `订单状态：${orderStatusLabels[statusFilter.value] || statusFilter.value}` }
   if (!filterType.value) return null
   return filterTypeMap[filterType.value] || null
 })
@@ -206,6 +216,7 @@ function asPositiveInteger(value, fallback) {
 function listQuery(state = {}) {
   return Object.fromEntries(Object.entries({
     filter_type: state.filterType,
+    status: state.statusFilter,
     search: state.search,
     node: state.nodeFilter,
     stage: state.stageFilter,
@@ -218,6 +229,7 @@ function listQuery(state = {}) {
 function updateListContext(changes) {
   const state = {
     filterType: filterType.value,
+    statusFilter: statusFilter.value,
     search: search.value,
     nodeFilter: nodeFilter.value,
     stageFilter: stageFilter.value,
@@ -232,6 +244,7 @@ function updateListContext(changes) {
 function openDetail(id) {
   const returnTo = orderListReturnPath({
     filterType: filterType.value,
+    statusFilter: statusFilter.value,
     search: search.value,
     nodeFilter: nodeFilter.value,
     stageFilter: stageFilter.value,
@@ -253,6 +266,7 @@ async function fetchData() {
       handler: handlerFilter.value,
       search: search.value || undefined,
       filter_type: filterType.value || undefined,
+      status: statusFilter.value || undefined,
     })
     orders.value = response.data.items
     total.value = response.data.total
@@ -273,6 +287,7 @@ function clearFilter() {
 
 watch(() => route.fullPath, () => {
   filterType.value = typeof route.query.filter_type === 'string' ? route.query.filter_type : null
+  statusFilter.value = typeof route.query.status === 'string' ? route.query.status : null
   search.value = typeof route.query.search === 'string' ? route.query.search : ''
   nodeFilter.value = route.query.node ? asPositiveInteger(route.query.node, null) : null
   stageFilter.value = typeof route.query.stage === 'string' ? route.query.stage : null
