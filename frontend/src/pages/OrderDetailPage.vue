@@ -37,7 +37,7 @@
       <section class="stage-rail stage-flow panel">
         <div class="panel-heading"><div><span class="section-kicker">订单连续流转</span><h2>阶段进度</h2></div><span class="rail-caption">当前：{{ phaseName }}</span></div>
         <div class="stage-flow-track">
-          <div v-for="phase in phaseRail" :key="phase.id" class="stage-flow-item" :class="phase.state" :aria-disabled="phase.state === 'pending'" :tabindex="phase.state === 'pending' ? -1 : 0" @click="phase.state !== 'pending' && openHistoryView(phase.stageCode)" @keydown.enter="phase.state !== 'pending' && openHistoryView(phase.stageCode)" @keydown.space.prevent="phase.state !== 'pending' && openHistoryView(phase.stageCode)">
+          <div v-for="phase in phaseRail" :key="phase.id" class="stage-flow-item" :class="phase.state" :aria-disabled="phase.state === 'pending'" :tabindex="phase.state === 'pending' ? -1 : 0" @click="phase.state !== 'pending' && openPhaseList(phase.id)" @keydown.enter="phase.state !== 'pending' && openPhaseList(phase.id)" @keydown.space.prevent="phase.state !== 'pending' && openPhaseList(phase.id)">
             <span class="stage-flow-node">{{ phase.state === 'done' ? '✓' : phase.id }}</span><strong>{{ phase.name }}</strong><small>{{ phase.state === 'current' ? '进行中' : phase.state === 'done' ? '已完成' : '未开始' }}</small>
           </div>
         </div>
@@ -292,6 +292,10 @@ async function openHistoryView(stageCode) {
   } finally {
     historyViewLoading.value = false
   }
+}
+function openPhaseList(node) {
+  if (!node) return
+  router.push({ path: '/orders', query: { node, page: 1, page_size: 20 } })
 }
 function openStatusList(status) {
   if (!status) return
