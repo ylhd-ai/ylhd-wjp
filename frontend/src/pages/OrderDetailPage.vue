@@ -179,16 +179,13 @@
             <n-empty v-else description="暂无 ERP 数据" size="small" />
           </section>
           <section v-if="historyView.content_type === 'mes'" class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
-          <section class="history-view-section"><h4>订单询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-space v-if="file.can_download" size="small"><n-button size="small" @click="viewHistoryViewFile(file)">查看</n-button><n-button size="small" type="primary" @click="downloadHistoryViewFile(file)">下载</n-button></n-space></div></n-list-item></n-list><n-empty v-else description="本节点暂无询案资料" size="small" /></section>
+          <section v-if="historyView.content_type === 'inquiry_files' && historyView.stage.state === 'done'" class="history-view-section"><h4>本节点询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" type="primary" @click="downloadHistoryViewFile(file)">下载</n-button></div></n-list-item></n-list><n-empty v-else description="本节点暂无询案资料" size="small" /></section>
         </div>
       </n-spin>
     </n-modal>
     <n-modal v-model:show="showBasicInfoEditor" :mask-closable="false"><n-card title="信息修改" style="width:520px"><div class="basic-info-form"><n-form-item label="客户" required><n-input v-model:value="customerNameDraft" maxlength="128" placeholder="请输入客户名称" /></n-form-item><n-form-item label="客户等级"><n-input v-model:value="customerLevelDraft" maxlength="64" placeholder="请输入客户等级" /></n-form-item><n-form-item label="数量"><n-input-number v-model:value="quantityDraft" :min="0" :precision="4" placeholder="请输入数量" /></n-form-item></div><n-space justify="end"><n-button @click="showBasicInfoEditor=false">取消</n-button><n-button type="primary" :loading="basicInfoSaving" :disabled="!customerNameDraft.trim()" @click="saveBasicInfo">保存</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card :title="completeTransitionKey === 'skip' ? '选择“无需运算”目标' : '选择流转目标'" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" :placeholder="completeTransitionKey === 'skip' ? '请选择跳过运算后的目标节点' : '请选择完成后的目标节点'" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget, completeTransitionKey)">{{ completeTransitionKey === 'skip' ? '确认无需运算' : '确认流转' }}</n-button></n-space></n-card></n-modal>
-    <n-modal v-model:show="showHistoryFileViewer" :mask-closable="false" style="width:92vw">
-      <n-card :title="historyViewingFile?.original_name || '历史资料查看'" closable @close="closeHistoryFileViewer"><InquiryExcelEditor v-if="historyViewingFile" :key="historyViewingFile.id + '-' + (historyViewingFile.version_id || 'legacy')" :order-id="props.id" :file-id="historyViewingFile.id" :version-id="historyViewingFile.version_id" :read-only="true" @close-requested="closeHistoryFileViewer" /></n-card>
-    </n-modal>
     <n-modal v-model:show="showEditor" :mask-closable="false" :close-on-esc="false" style="width:92vw"><n-card :title="editingFile?.original_name || '在线编辑'" closable @close="requestEditorClose"><InquiryExcelEditor v-if="editingFile" ref="editorRef" :order-id="props.id" :file-id="editingFile.id" @close-requested="handleEditorCloseRequested" /></n-card></n-modal>
   </n-spin>
 </template>
@@ -217,7 +214,7 @@ const order = ref(null), history = ref([]), files = ref([]), loading = ref(true)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const mesDetails = ref([])
-const showHistoryView = ref(false), historyViewLoading = ref(false), historyViewError = ref(''), historyView = ref(null), selectedHistoryStage = ref(null), selectedPhaseNode = ref(null), showHistoryFileViewer = ref(false), historyViewingFile = ref(null)
+const showHistoryView = ref(false), historyViewLoading = ref(false), historyViewError = ref(''), historyView = ref(null), selectedHistoryStage = ref(null), selectedPhaseNode = ref(null)
 const downloadingAll = ref(false)
 const currentFilePath = ref('')
 const materialStages = new Set(workflowStages.filter(stage => stage.phaseId < 3).map(stage => stage.code))
@@ -321,10 +318,6 @@ function openStatusList(status) {
   router.push({ path: '/orders', query: { status, page: 1, page_size: 20 } })
 }
 
-function closeHistoryFileViewer() {
-  showHistoryFileViewer.value = false
-  historyViewingFile.value = null
-}
 function saveHistoryFileBlob(blob, fileName) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -347,28 +340,6 @@ async function historyFileErrorMessage(error) {
     }
   }
   return payload?.detail || '资料操作失败'
-}
-async function viewHistoryViewFile(file) {
-  if (file.is_excel) {
-    historyViewingFile.value = file
-    showHistoryFileViewer.value = true
-    return
-  }
-  const preview = window.open('', '_blank')
-  try {
-    const response = await downloadHistoryFile(props.id, file.id, file.version_id)
-    const url = URL.createObjectURL(response.data)
-    if (preview) {
-      preview.location.replace(url)
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } else {
-      saveHistoryFileBlob(response.data, file.original_name)
-      message.warning('浏览器阻止了预览窗口，已改为下载文件。')
-    }
-  } catch (error) {
-    preview?.close()
-    message.error(await historyFileErrorMessage(error))
-  }
 }
 async function downloadHistoryViewFile(file) {
   try {

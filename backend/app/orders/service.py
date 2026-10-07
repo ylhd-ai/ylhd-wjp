@@ -886,57 +886,61 @@ async def get_order_history_view(
 
     content_type = _history_view_content_type(stage)
     files = []
-    rows = (await db.execute(
-        select(InquiryFile, InquiryFileVersion)
-        .join(InquiryFileVersion, InquiryFileVersion.file_id == InquiryFile.id)
-        .where(
-            InquiryFile.order_id == order_id,
-            InquiryFile.deleted_at.is_(None),
-        )
-        .order_by(InquiryFile.id, InquiryFileVersion.version_no.desc())
-    )).all()
-    seen_file_ids: set[int] = set()
-    for attachment, version in rows:
-        if attachment.id in seen_file_ids:
-            continue
-        seen_file_ids.add(attachment.id)
-        files.append({
-            "id": attachment.id,
-            "original_name": attachment.original_name,
-            "relative_path": version.relative_path,
-            "current_version": version.version_no,
-            "version_id": version.id,
-            "size_bytes": version.size_bytes,
-            "can_download": True,
-            "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
-        })
+    # Inquiry evidence belongs to the exact node that saved it.  Do not
+    # project those files into ERP, MES, or unfinished-node history views.
+    if content_type == "inquiry_files" and state == "done":
+        rows = (await db.execute(
+            select(InquiryFile, InquiryFileVersion)
+            .join(InquiryFileVersion, InquiryFileVersion.file_id == InquiryFile.id)
+            .where(
+                InquiryFile.order_id == order_id,
+                InquiryFile.deleted_at.is_(None),
+                InquiryFileVersion.stage_code == stage.code,
+            )
+            .order_by(InquiryFile.id, InquiryFileVersion.version_no.desc())
+        )).all()
+        seen_file_ids: set[int] = set()
+        for attachment, version in rows:
+            if attachment.id in seen_file_ids:
+                continue
+            seen_file_ids.add(attachment.id)
+            files.append({
+                "id": attachment.id,
+                "original_name": attachment.original_name,
+                "relative_path": version.relative_path,
+                "current_version": version.version_no,
+                "version_id": version.id,
+                "size_bytes": version.size_bytes,
+                "can_download": True,
+                "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
+            })
 
-    # Legacy uploads have no version snapshot.  They are still retained as
-    # read-only historical evidence and use their stored attachment path.
-    legacy_rows = (await db.execute(
-        select(InquiryFile)
-        .where(
-            InquiryFile.order_id == order_id,
-            InquiryFile.deleted_at.is_(None),
-            InquiryFile.current_path.is_not(None),
-            ~exists(select(InquiryFileVersion.id).where(InquiryFileVersion.file_id == InquiryFile.id)),
-        )
-        .order_by(InquiryFile.id)
-    )).scalars().all()
-    for attachment in legacy_rows:
-        if attachment.id in seen_file_ids:
-            continue
-        seen_file_ids.add(attachment.id)
-        files.append({
-            "id": attachment.id,
-            "original_name": attachment.original_name,
-            "relative_path": attachment.current_path or attachment.original_name,
-            "current_version": 0,
-            "version_id": None,
-            "size_bytes": attachment.size_bytes,
-            "can_download": True,
-            "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
-        })
+        legacy_rows = (await db.execute(
+            select(InquiryFile, InquiryFileEvent)
+            .join(InquiryFileEvent, InquiryFileEvent.file_id == InquiryFile.id)
+            .where(
+                InquiryFile.order_id == order_id,
+                InquiryFile.deleted_at.is_(None),
+                InquiryFileEvent.stage_code == stage.code,
+                InquiryFileEvent.event_type.in_(("uploaded", "file_saved")),
+                ~exists(select(InquiryFileVersion.id).where(InquiryFileVersion.file_id == InquiryFile.id)),
+            )
+            .order_by(InquiryFile.id, InquiryFileEvent.id.desc())
+        )).all()
+        for attachment, _event in legacy_rows:
+            if attachment.id in seen_file_ids:
+                continue
+            seen_file_ids.add(attachment.id)
+            files.append({
+                "id": attachment.id,
+                "original_name": attachment.original_name,
+                "relative_path": attachment.current_path or attachment.original_name,
+                "current_version": 0,
+                "version_id": None,
+                "size_bytes": attachment.size_bytes,
+                "can_download": True,
+                "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
+            })
 
     return {
         "content_type": content_type,

@@ -62,44 +62,6 @@ def build_editor_config(order: Order, attachment: InquiryFile, version: InquiryF
     return {"document_server_url": settings.onlyoffice_url, "config": config}
 
 
-def build_history_viewer_config(order: Order, attachment: InquiryFile, version: InquiryFileVersion | None, user: User) -> dict:
-    """Build a read-only OnlyOffice configuration for a historical file version."""
-    settings = get_settings()
-    suffix = Path(attachment.original_name).suffix.lower()
-    file_type = suffix.lstrip(".") or "xlsx"
-    version_marker = (
-        f"version-{version.id}-{version.version_no}-{version.relative_path}"
-        if version is not None
-        else f"legacy-{attachment.current_path or attachment.id}"
-    )
-    viewer_key = hashlib.sha256(
-        f"history:{order.id}:{attachment.id}:{version_marker}".encode("utf-8")
-    ).hexdigest()
-    file_token = _token({
-        "kind": "office_history_file",
-        "order_id": order.id,
-        "file_id": attachment.id,
-        "version_id": version.id if version is not None else None,
-        "user_id": user.id,
-    })
-    config = {
-        "documentType": "cell",
-        "document": {
-            "fileType": file_type,
-            "key": f"history-{order.id}-{viewer_key}",
-            "title": attachment.original_name,
-            "url": f"{settings.app_internal_url}/api/orders/{order.id}/history-view/files/{attachment.id}/office-download?token={file_token}",
-            "permissions": {"edit": False, "download": True},
-        },
-        "editorConfig": {
-            "mode": "view",
-            "user": {"id": str(user.id), "name": user.display_name},
-            "customization": {"autosave": False, "forcesave": False},
-        },
-    }
-    config["token"] = _token(config)
-    return {"document_server_url": settings.onlyoffice_url, "config": config}
-
 def should_save_callback(payload: dict) -> bool:
     """Whether an OnlyOffice callback contains a document to persist."""
     return payload.get("status") in (2, 6) and bool(payload.get("url"))

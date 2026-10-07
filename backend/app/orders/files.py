@@ -71,6 +71,39 @@ def resolve_version_path(order: Order, version: InquiryFileVersion) -> Path:
     return target
 
 
+async def resolve_download_path(
+    db: AsyncSession,
+    order: Order,
+    attachment: InquiryFile,
+    version: InquiryFileVersion | None = None,
+) -> Path | None:
+    """Find a stored file in staging, or in its immutable archive after flow archival."""
+    active_path = resolve_version_path(order, version) if version else (
+        resolve_attachment_path(order, attachment) if attachment.current_path else None
+    )
+    if active_path is not None and active_path.is_file():
+        return active_path
+
+    archive = await db.scalar(
+        select(OrderArchive)
+        .where(OrderArchive.order_id == order.id)
+        .order_by(OrderArchive.archive_version.desc())
+        .limit(1)
+    )
+    if archive is None:
+        return active_path
+    archive_root = _root(get_settings().inquiry_archive_root)
+    archive_relative = _attachment_relative_path(archive.relative_path)
+    archive_dir = (archive_root / Path(*PurePosixPath(archive_relative).parts)).resolve()
+    if archive_root not in archive_dir.parents:
+        raise ValueError("归档目录不合法")
+    relative_path = version.relative_path if version else relative_path_for_attachment(attachment)
+    safe_relative = _attachment_relative_path(relative_path)
+    archived_path = (archive_dir / Path(*PurePosixPath(safe_relative).parts)).resolve()
+    if archive_dir not in archived_path.parents:
+        raise ValueError("归档附件路径不合法")
+    return archived_path if archived_path.is_file() else active_path
+
 async def _new_version(
     db: AsyncSession,
     order: Order,
