@@ -101,6 +101,8 @@ async def list_orders(
     page_size: int = Query(default=20, ge=1, le=100),
     status: str | None = Query(default=None),
     node: int | None = Query(default=None, ge=1, le=6),
+    stage_node: int | None = Query(default=None, ge=1, le=6),
+    stage_scope: str = Query(default="current", pattern="^(current|history)$"),
     search: str | None = Query(default=None),
     stage: str | None = Query(default=None),
     handler: int | None = Query(default=None, ge=1),
@@ -113,7 +115,7 @@ async def list_orders(
     """List orders with role-based filtering and pagination."""
     items, total = await service.list_orders(
         db, current_user, page, page_size, status, node, search, filter_type, my_nodes_only,
-        stage_filter=stage, handler_filter=handler,
+        stage_filter=stage, handler_filter=handler, stage_node_filter=stage_node, stage_scope=stage_scope,
     )
     return schemas.OrderListResponse(
         items=[schemas.OrderResponse.model_validate(o) for o in items],

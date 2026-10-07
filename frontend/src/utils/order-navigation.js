@@ -23,13 +23,15 @@ export function orderDetailLocation(orderId, returnTo) {
   }
 }
 
-export function orderListReturnPath({ filterType, statusFilter, search, nodeFilter, stageFilter, handlerFilter, page, pageSize }) {
+export function orderListReturnPath({ filterType, statusFilter, stageNodeFilter, stageScope, search, nodeFilter, stageFilter, handlerFilter, page, pageSize }) {
   return buildReturnPath('/orders', {
     filter_type: filterType,
     status: statusFilter,
     search,
     node: nodeFilter,
     stage: stageFilter,
+    stage_node: stageNodeFilter,
+    stage_scope: stageScope,
     handler: handlerFilter,
     page,
     page_size: pageSize,

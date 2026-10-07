@@ -295,7 +295,7 @@ async function openHistoryView(stageCode) {
 }
 function openPhaseList(node) {
   if (!node) return
-  router.push({ path: '/orders', query: { node, page: 1, page_size: 20 } })
+  router.push({ path: '/orders', query: { stage_node: node, stage_scope: 'history', page: 1, page_size: 20 } })
 }
 function openStatusList(status) {
   if (!status) return

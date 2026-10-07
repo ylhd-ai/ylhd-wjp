@@ -659,6 +659,8 @@ async def list_orders(
     my_nodes_only: bool = False,
     stage_filter: Optional[str] = None,
     handler_filter: Optional[int] = None,
+    stage_node_filter: Optional[int] = None,
+    stage_scope: str = "current",
 ) -> tuple[list[Order], int]:
     """List orders within the current user's owner-or-stage-assignee scope."""
     stmt = select(Order, User.display_name.label("creator_name")).outerjoin(
@@ -668,6 +670,21 @@ async def list_orders(
         stmt = stmt.where(Order.status == status_filter)
     if node_filter:
         stmt = stmt.where(Order.current_node_id == node_filter)
+    if stage_node_filter and stage_scope == "history":
+        stmt = stmt.where(or_(
+            Order.current_node_id == stage_node_filter,
+            exists(
+                select(1).where(
+                    OrderHistory.order_id == Order.id,
+                    or_(
+                        OrderHistory.from_node == stage_node_filter,
+                        OrderHistory.to_node == stage_node_filter,
+                    ),
+                )
+            ),
+        ))
+    elif stage_node_filter:
+        stmt = stmt.where(Order.current_node_id == stage_node_filter)
     if stage_filter:
         stmt = stmt.where(Order.current_stage_code == stage_filter)
     if handler_filter:
@@ -730,6 +747,32 @@ async def list_orders(
     handler_names = await _current_handler_names(db, orders)
     for order in orders:
         order.current_handler_name = handler_names.get(order.current_stage_code)
+
+    if stage_node_filter and stage_scope == "history":
+        order_ids = [order.id for order in orders]
+        history_rows = []
+        if order_ids:
+            history_rows = (await db.execute(
+                select(OrderHistory.order_id, OrderHistory.action, OrderHistory.from_node, OrderHistory.to_node)
+                .where(
+                    OrderHistory.order_id.in_(order_ids),
+                    or_(
+                        OrderHistory.from_node == stage_node_filter,
+                        OrderHistory.to_node == stage_node_filter,
+                    ),
+                )
+            )).all()
+        history_by_order: dict[int, list] = {}
+        for row in history_rows:
+            history_by_order.setdefault(row.order_id, []).append(row)
+        for order in orders:
+            order.stage_match_node = stage_node_filter
+            if order.current_node_id == stage_node_filter:
+                order.stage_match_status = "in_progress"
+            elif any(row.action == "skip" and row.from_node == stage_node_filter for row in history_by_order.get(order.id, [])):
+                order.stage_match_status = "skipped"
+            else:
+                order.stage_match_status = "completed"
     return orders, total
 
 

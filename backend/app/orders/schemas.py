@@ -42,6 +42,8 @@ class OrderResponse(BaseModel):
     amount: float
     delivery_date: Optional[datetime] = None
     current_node_id: int
+    stage_match_node: Optional[int] = None
+    stage_match_status: Optional[Literal["completed", "in_progress", "skipped"]] = None
     current_stage_code: Optional[str] = None
     status: str
     version: int
