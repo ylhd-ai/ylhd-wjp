@@ -170,9 +170,9 @@
                 <span>产品：{{ historyView.erp.product_name || '—' }}</span>
                 <span>数量：{{ historyView.erp.quantity ?? '—' }}</span>
               </div>
-              <n-table v-if="historyView.erp.supply_documents?.length" size="small" :bordered="false" class="history-erp-table">
+              <n-table v-if="historyErpSupplyDocuments.length" size="small" :bordered="false" class="history-erp-table">
                 <thead><tr><th>类别</th><th>单据号</th><th>物料编码</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>交期</th><th>单据状态</th><th>业务状态</th><th>齐套状态</th></tr></thead>
-                <tbody><tr v-for="doc in historyView.erp.supply_documents" :key="doc.id"><td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no || '—' }}</td><td>{{ doc.material_code || '—' }}</td><td>{{ doc.material_name || '—' }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td><td>{{ formatErpDeliveryDate(doc.expected_date) }}</td><td>{{ erpDocumentStatusLabel(doc.document_status_code) }}</td><td>{{ productionBusinessStatusLabel(doc.business_status) }}</td><td><n-tag size="small" :type="doc.eligible_for_auto_transition ? 'success' : 'warning'">{{ doc.eligible_for_auto_transition ? '已满足' : '未满足' }}</n-tag></td></tr></tbody>
+                <tbody><tr v-for="doc in historyErpSupplyDocuments" :key="doc.id"><td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no || '—' }}</td><td>{{ doc.material_code || '—' }}</td><td>{{ doc.material_name || '—' }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td><td>{{ formatErpDeliveryDate(doc.expected_date) }}</td><td>{{ erpDocumentStatusLabel(doc.document_status_code) }}</td><td>{{ productionBusinessStatusLabel(doc.business_status) }}</td><td><n-tag size="small" :type="doc.eligible_for_auto_transition ? 'success' : 'warning'">{{ doc.eligible_for_auto_transition ? '已满足' : '未满足' }}</n-tag></td></tr></tbody>
               </n-table>
               <n-empty v-else description="暂无采购、委外或生产订单明细" size="small" />
             </template>
@@ -258,6 +258,13 @@ const visibleSupplyDocuments = computed(() => {
   const documents = erpDetail.value?.supply_documents || []
   if (isMaterialKittingStage.value) return documents.filter(doc => ['purchase_order', 'outsource_order'].includes(doc.document_kind))
   if (isProductionPlanStage.value) return documents.filter(doc => doc.document_kind === 'production_order')
+  return []
+})
+const historyErpSupplyDocuments = computed(() => {
+  const documents = historyView.value?.erp?.supply_documents || []
+  const stageCode = historyView.value?.stage?.code
+  if (stageCode === 'material_kitting_confirmed') return documents.filter(doc => ['purchase_order', 'outsource_order'].includes(doc.document_kind))
+  if (stageCode === 'pmc_production_plan_released') return documents.filter(doc => doc.document_kind === 'production_order')
   return []
 })
 const fileEntries = computed(() => buildDirectoryEntries(files.value, currentFilePath.value))
