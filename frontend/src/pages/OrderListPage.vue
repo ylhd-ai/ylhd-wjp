@@ -95,8 +95,6 @@ const pageSize = ref(20)
 const total = ref(0)
 const filterType = ref(null)
 const statusFilter = ref(null)
-const stageNodeFilter = ref(null)
-const stageScope = ref(null)
 const pagination = ref({ page: 1, pageSize: 20, itemCount: 0, showSizePicker: true, pageSizes: [10, 20, 50] })
 const nodeOpts = [1, 2, 3, 4, 5, 6].map((id) => ({ label: phaseLabels[id] || nodeLabels[id], value: id }))
 const stageOpts = Object.entries(stageLabels).map(([value, label]) => ({ label, value }))
@@ -106,7 +104,6 @@ const statusOpts = Object.entries(orderStatusLabels).map(([value, label]) => ({ 
 const orderRowClassName = row => row.status === 'completed' ? 'completed-order-row' : ''
 
 const activeFilter = computed(() => {
-  if (stageNodeFilter.value && stageScope.value === 'history') return { label: `阶段历史：${phaseLabels[stageNodeFilter.value] || nodeLabels[stageNodeFilter.value]}` }
   if (statusFilter.value) return { label: `订单状态：${orderStatusLabels[statusFilter.value] || statusFilter.value}` }
   if (!filterType.value) return null
   return filterTypeMap[filterType.value] || null
@@ -151,17 +148,6 @@ const columns = [
     width: 120,
     ellipsis: { tooltip: true },
     render: row => stageLabels[row.current_stage_code] || nodeLabels[row.current_node_id] || '待处理',
-  },
-  {
-    title: '命中阶段',
-    key: 'stage_match_status',
-    width: 130,
-    render(row) {
-      if (!row.stage_match_status) return '—'
-      const labels = { completed: '已完成', in_progress: '进行中', skipped: '已跳过' }
-      const types = { completed: 'success', in_progress: 'info', skipped: 'warning' }
-      return h(NTag, { size: 'small', type: types[row.stage_match_status] || 'default' }, { default: () => `${phaseLabels[row.stage_match_node] || '阶段'}：${labels[row.stage_match_status] || row.stage_match_status}` })
-    },
   },
   {
     title: '当前处理人',
@@ -231,8 +217,6 @@ function listQuery(state = {}) {
   return Object.fromEntries(Object.entries({
     filter_type: state.filterType,
     status: state.statusFilter,
-    stage_node: state.stageNodeFilter,
-    stage_scope: state.stageScope,
     search: state.search,
     node: state.nodeFilter,
     stage: state.stageFilter,
@@ -246,8 +230,6 @@ function updateListContext(changes) {
   const state = {
     filterType: filterType.value,
     statusFilter: statusFilter.value,
-    stageNodeFilter: stageNodeFilter.value,
-    stageScope: stageScope.value,
     search: search.value,
     nodeFilter: nodeFilter.value,
     stageFilter: stageFilter.value,
@@ -263,8 +245,6 @@ function openDetail(id) {
   const returnTo = orderListReturnPath({
     filterType: filterType.value,
     statusFilter: statusFilter.value,
-    stageNodeFilter: stageNodeFilter.value,
-    stageScope: stageScope.value,
     search: search.value,
     nodeFilter: nodeFilter.value,
     stageFilter: stageFilter.value,
@@ -287,8 +267,6 @@ async function fetchData() {
       search: search.value || undefined,
       filter_type: filterType.value || undefined,
       status: statusFilter.value || undefined,
-      stage_node: stageNodeFilter.value || undefined,
-      stage_scope: stageScope.value || undefined,
     })
     orders.value = response.data.items
     total.value = response.data.total
@@ -310,8 +288,6 @@ function clearFilter() {
 watch(() => route.fullPath, () => {
   filterType.value = typeof route.query.filter_type === 'string' ? route.query.filter_type : null
   statusFilter.value = typeof route.query.status === 'string' ? route.query.status : null
-  stageNodeFilter.value = route.query.stage_node ? asPositiveInteger(route.query.stage_node, null) : null
-  stageScope.value = typeof route.query.stage_scope === 'string' ? route.query.stage_scope : null
   search.value = typeof route.query.search === 'string' ? route.query.search : ''
   nodeFilter.value = route.query.node ? asPositiveInteger(route.query.node, null) : null
   stageFilter.value = typeof route.query.stage === 'string' ? route.query.stage : null
