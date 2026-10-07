@@ -97,6 +97,7 @@ class ErpSupplyDocumentSnapshot(Base):
     quantity = Column(Numeric(18, 4), nullable=True)
     received_quantity = Column(Numeric(18, 4), nullable=True)
     expected_date = Column(DateTime, nullable=True)
+    business_status = Column(String(32), nullable=True)
     association_method = Column(String(64), nullable=False, default="unverified")
     association_verified = Column(Boolean, nullable=False, default=False)
     eligible_for_auto_transition = Column(Boolean, nullable=False, default=False)

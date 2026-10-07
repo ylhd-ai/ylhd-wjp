@@ -13,7 +13,7 @@ from app.erp import service as erp_service
 from app.erp.models import ErpOrderBinding
 from app.orders.models import Order
 from app.workflow.inquiry_stages import (
-    ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PMC_CALCULATION_COMPLETE,
+    ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PMC_CALCULATION_COMPLETE, PMC_PRODUCTION_PLAN_RELEASED,
 )
 
 logger = logging.getLogger("erp.sync")
@@ -46,7 +46,7 @@ async def run_sync_cycle(db, gateway, settings, now: datetime) -> int:
         if order is None or order.status not in ("pending", "in_progress"):
             continue
         stage = order.current_stage_code
-        if stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
+        if stage in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE, PMC_PRODUCTION_PLAN_RELEASED):
             if not _status_sync_due(binding, order, now, status_interval):
                 continue
             result = await erp_service.refresh_current_erp_stage(

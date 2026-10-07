@@ -42,6 +42,8 @@ class ErpSupplyDocOut(BaseModel):
     requested_quantity: float | None
     quantity: float | None
     received_quantity: float | None
+    expected_date: str | None
+    business_status: str | None
     association_method: str
     eligible_for_auto_transition: bool
     parent_id: int | None

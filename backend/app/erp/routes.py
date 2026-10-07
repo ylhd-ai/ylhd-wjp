@@ -22,6 +22,7 @@ from app.workflow.inquiry_stages import (
     ERP_ORDER_REVIEWED,
     MATERIAL_KITTING_CONFIRMED,
     PMC_CALCULATION_COMPLETE,
+    PMC_PRODUCTION_PLAN_RELEASED,
 )
 
 router = APIRouter(prefix="/api/orders", tags=["ERP 同步"])
@@ -77,7 +78,7 @@ def _sync_result_detail(result: dict) -> str | None:
 
 
 def _current_sync_kind(stage_code: str | None) -> str | None:
-    if stage_code in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE):
+    if stage_code in (ERP_ORDER_REVIEWED, PMC_CALCULATION_COMPLETE, PMC_PRODUCTION_PLAN_RELEASED):
         return "status"
     if stage_code == MATERIAL_KITTING_CONFIRMED:
         return "material"
@@ -95,6 +96,8 @@ def _doc_out(row: ErpSupplyDocumentSnapshot) -> schemas.ErpSupplyDocOut:
         requested_quantity=float(row.requested_quantity) if row.requested_quantity is not None else None,
         quantity=float(row.quantity) if row.quantity is not None else None,
         received_quantity=float(row.received_quantity) if row.received_quantity is not None else None,
+        expected_date=_iso(row.expected_date),
+        business_status=row.business_status,
         association_method=row.association_method,
         eligible_for_auto_transition=row.eligible_for_auto_transition,
         parent_id=row.parent_id,

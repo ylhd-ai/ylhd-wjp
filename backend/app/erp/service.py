@@ -19,7 +19,7 @@ from app.notifications.outbox import enqueue_erp_material_ready_reminder
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow.inquiry_stages import (
     ERP_ORDER_REVIEWED, MATERIAL_KITTING_CONFIRMED, PLAN_ORDER_APPROVED,
-    PMC_CALCULATION_COMPLETE, SUPPLY_ORDERS_RELEASED, get_stage,
+    PMC_CALCULATION_COMPLETE, PMC_PRODUCTION_PLAN_RELEASED, SUPPLY_ORDERS_RELEASED, get_stage,
 )
 
 
@@ -27,6 +27,7 @@ ERP_AUDITED_STATUS_CODES = {"C"}
 ERP_AUTO_SYNC_STAGES = frozenset({
     ERP_ORDER_REVIEWED,
     PMC_CALCULATION_COMPLETE,
+    PMC_PRODUCTION_PLAN_RELEASED,
     MATERIAL_KITTING_CONFIRMED,
 })
 ERP_SYNC_LOCK_MINUTES = 5
@@ -100,6 +101,10 @@ async def refresh_current_erp_stage(
                     gateway=gateway,
                     trigger=trigger,
                     material_interval_minutes=material_interval_minutes,
+                )
+            elif stage_code == PMC_PRODUCTION_PLAN_RELEASED:
+                last_result = await refresh_production_plan_sync(
+                    db, order_id, gateway=gateway, trigger=trigger,
                 )
             else:
                 last_result = await refresh_status_sync(
@@ -336,6 +341,143 @@ async def _latest_sales_payload(db: AsyncSession, binding: ErpOrderBinding) -> d
         return {}
 
 
+def _to_datetime(value: object) -> datetime | None:
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).replace(tzinfo=None)
+    except ValueError:
+        for pattern in ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.strptime(text, pattern)
+            except ValueError:
+                continue
+    return None
+
+
+async def _fetch_supply_documents(db: AsyncSession, order: Order, binding: ErpOrderBinding, gateway: object) -> list:
+    payload = await _latest_sales_payload(db, binding)
+    material_code = str(payload.get("material_code") or "")
+    project_no = str(payload.get("project_no") or order.project_no or "")
+    plans = await gateway.find_plan_orders(binding.sales_order_entry_id, project_no, material_code)
+    material_plans = [
+        plan for plan in plans
+        if _normalize_material_code(plan.material_code)
+        != _normalize_material_code(material_code)
+    ]
+    documents = await gateway.find_supply_documents(material_plans)
+    if not plans:
+        raise ValueError("未查询到关联计划订单")
+    return documents
+
+
+async def _replace_supply_snapshots(
+    db: AsyncSession,
+    order: Order,
+    binding: ErpOrderBinding,
+    documents: list,
+) -> list[ErpSupplyDocumentSnapshot]:
+    await db.execute(delete(ErpSupplyDocumentSnapshot).where(
+        ErpSupplyDocumentSnapshot.binding_id == binding.id
+    ))
+    await db.flush()
+    rows: list[ErpSupplyDocumentSnapshot] = []
+    for doc in documents:
+        rows.append(ErpSupplyDocumentSnapshot(
+            binding_id=binding.id,
+            order_id=order.id,
+            document_kind=doc.document_type,
+            external_document_id=doc.fid,
+            external_entry_id=doc.entry_id or "",
+            bill_no=doc.bill_no,
+            document_status_code=doc.document_status,
+            creator_name=doc.creator,
+            creator_field_verified=doc.creator_field_verified,
+            material_code=doc.material_code,
+            material_name=doc.material_name,
+            project_no=doc.project_no,
+            requested_quantity=_to_decimal(doc.requested_quantity),
+            quantity=_to_decimal(doc.quantity),
+            received_quantity=_to_decimal(doc.received_quantity),
+            expected_date=_to_datetime(doc.expected_date),
+            business_status=doc.business_status,
+            association_method=doc.association_method,
+            association_verified=doc.association_verified,
+            payload_json=json.dumps(asdict(doc), ensure_ascii=False, sort_keys=True),
+        ))
+    db.add_all(rows)
+    await db.flush()
+    requisition_rows = {r.material_code: r for r in rows if r.document_kind == "purchase_requisition"}
+    for row in rows:
+        if row.document_kind == "purchase_order" and row.material_code in requisition_rows:
+            row.parent_id = requisition_rows[row.material_code].id
+        if row.document_kind == "purchase_order":
+            row.eligible_for_auto_transition = (
+                row.quantity is not None
+                and row.received_quantity is not None
+                and row.received_quantity >= row.quantity
+            )
+    await db.flush()
+    return rows
+
+
+async def refresh_production_plan_sync(
+    db: AsyncSession,
+    order_id: int,
+    *,
+    gateway: object,
+    trigger: str = "periodic",
+) -> dict:
+    """Refresh self-made orders and advance when every order is released."""
+    order = await db.get(Order, order_id)
+    if order is None:
+        raise LookupError("订单不存在")
+    binding = (await db.execute(
+        select(ErpOrderBinding).where(ErpOrderBinding.order_id == order_id)
+    )).scalar_one_or_none()
+    if binding is None:
+        raise ValueError("订单尚未绑定 ERP 订单")
+    if order.current_stage_code != PMC_PRODUCTION_PLAN_RELEASED:
+        return {"status": "skipped", "reason": "订单不在生产计划下达节点"}
+    run = ErpSyncRun(
+        binding_id=binding.id, order_id=order.id,
+        trigger=trigger, sync_kind="status", status="running",
+    )
+    db.add(run)
+    await db.flush()
+    try:
+        documents = await _fetch_supply_documents(db, order, binding, gateway)
+        rows = await _replace_supply_snapshots(db, order, binding, documents)
+    except KingdeeApiError as error:
+        run.status = "failed"
+        run.error_message = f"{ERP_SYNC_TECHNICAL_ERROR_PREFIX}{error}"
+        run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+        await db.flush()
+        return {"status": "failed", "error": ERP_SYNC_CONNECTION_FAILURE_MESSAGE}
+    except Exception as error:
+        run.status = "failed"
+        run.error_message = str(error)
+        run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+        await db.flush()
+        return {"status": "failed", "error": str(error)}
+    production_rows = [row for row in rows if row.document_kind == "production_order"]
+    released = bool(production_rows) and all(
+        str(row.business_status or "").strip() == "3" for row in production_rows
+    )
+    advanced = False
+    if released:
+        advanced = await advance_from_erp(
+            db, order, PMC_PRODUCTION_PLAN_RELEASED, "material_preparation",
+            "ERP 自制订单业务状态均为下达",
+        )
+    run.status = "success"
+    run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.flush()
+    return {"status": "advanced" if advanced else "waiting", "documents": len(rows)}
+
 async def refresh_material_sync(
     db: AsyncSession,
     order_id: int,
@@ -419,6 +561,8 @@ async def refresh_material_sync(
             requested_quantity=_to_decimal(doc.requested_quantity),
             quantity=_to_decimal(doc.quantity),
             received_quantity=_to_decimal(doc.received_quantity),
+            expected_date=_to_datetime(doc.expected_date),
+            business_status=doc.business_status,
             association_method=doc.association_method,
             association_verified=doc.association_verified,
             payload_json=json.dumps(asdict(doc), ensure_ascii=False, sort_keys=True),
@@ -429,41 +573,29 @@ async def refresh_material_sync(
     await db.flush()
 
 
-    # A purchase-order row has its own display status.  It must not participate
-    # in the aggregate readiness check because multiple purchase orders may
-    # jointly satisfy one requisition.
+    # Keep the requisition parent link for traceability, while readiness ignores
+    # requisition aggregates and evaluates each purchase order independently.
+    requisition_rows = {r.material_code: r for r in rows if r.document_kind == "purchase_requisition"}
+    for row in rows:
+        if row.document_kind == "purchase_order" and row.material_code in requisition_rows:
+            row.parent_id = requisition_rows[row.material_code].id
+    # Each purchase or outsource order is judged independently; self-made
+    # orders are displayed here only for the production-plan node.
     for row in rows:
         if row.document_kind == "purchase_order":
             row.eligible_for_auto_transition = (
                 row.quantity is not None
                 and row.received_quantity is not None
                 and row.received_quantity >= row.quantity
-            )    # Link child purchase orders to their requisition rows when the key matches.
-    requisition_rows = {r.material_code: r for r in rows if r.document_kind == "purchase_requisition"}
-    for row in rows:
-        if row.document_kind == "purchase_order" and row.material_code in requisition_rows:
-            row.parent_id = requisition_rows[row.material_code].id
+            )
 
-    satisfied: list[bool] = []
-    for kind, need_field, have_field in (
-        ("purchase_requisition", "requested_quantity", "received_quantity"),
-        ("outsource_order", "quantity", "received_quantity"),
-        ("production_order", "quantity", "received_quantity"),
-    ):
-        for row in (r for r in rows if r.document_kind == kind):
-            if kind == "purchase_requisition":
-                children = [
-                    c for c in rows
-                    if c.document_kind == "purchase_order" and c.material_code == row.material_code
-                ]
-                have = sum((c.received_quantity or Decimal(0)) for c in children)
-            else:
-                have = row.received_quantity or Decimal(0)
-            need = row.requested_quantity if kind == "purchase_requisition" else row.quantity
-            ok = need is not None and have >= need
-            row.eligible_for_auto_transition = ok
-            satisfied.append(ok)
-
+    satisfied = [
+        row.quantity is not None
+        and row.received_quantity is not None
+        and row.received_quantity >= row.quantity
+        for row in rows
+        if row.document_kind in ("purchase_order", "outsource_order")
+    ]
     is_ready = bool(satisfied) and all(satisfied)
     was_ready = binding.material_ready_at is not None
     if is_ready:

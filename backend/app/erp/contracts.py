@@ -66,6 +66,7 @@ class SupplyDocumentRecord:
     received_quantity: str | None
     expected_date: str | None
     association_method: str
+    business_status: str | None = None
     entry_id: str | None = None
     parent_document_id: str | None = None
     parent_entry_id: str | None = None
