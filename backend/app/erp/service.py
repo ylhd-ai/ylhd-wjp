@@ -358,7 +358,14 @@ def _to_datetime(value: object) -> datetime | None:
     return None
 
 
-async def _fetch_supply_documents(db: AsyncSession, order: Order, binding: ErpOrderBinding, gateway: object) -> list:
+async def _fetch_supply_documents(
+    db: AsyncSession,
+    order: Order,
+    binding: ErpOrderBinding,
+    gateway: object,
+    *,
+    require_plans: bool = True,
+) -> list:
     payload = await _latest_sales_payload(db, binding)
     material_code = str(payload.get("material_code") or "")
     project_no = str(payload.get("project_no") or order.project_no or "")
@@ -368,10 +375,11 @@ async def _fetch_supply_documents(db: AsyncSession, order: Order, binding: ErpOr
         if _normalize_material_code(plan.material_code)
         != _normalize_material_code(material_code)
     ]
-    documents = await gateway.find_supply_documents(material_plans)
     if not plans:
-        raise ValueError("未查询到关联计划订单")
-    return documents
+        if require_plans:
+            raise ValueError("未查询到关联计划订单")
+        return []
+    return await gateway.find_supply_documents(material_plans)
 
 
 async def _replace_supply_snapshots(
@@ -414,7 +422,7 @@ async def _replace_supply_snapshots(
     for row in rows:
         if row.document_kind == "purchase_order" and row.material_code in requisition_rows:
             row.parent_id = requisition_rows[row.material_code].id
-        if row.document_kind == "purchase_order":
+        if row.document_kind in ("purchase_order", "outsource_order"):
             row.eligible_for_auto_transition = (
                 row.quantity is not None
                 and row.received_quantity is not None
@@ -449,7 +457,9 @@ async def refresh_production_plan_sync(
     db.add(run)
     await db.flush()
     try:
-        documents = await _fetch_supply_documents(db, order, binding, gateway)
+        documents = await _fetch_supply_documents(
+            db, order, binding, gateway, require_plans=False,
+        )
         rows = await _replace_supply_snapshots(db, order, binding, documents)
     except KingdeeApiError as error:
         run.status = "failed"
@@ -582,7 +592,7 @@ async def refresh_material_sync(
     # Each purchase or outsource order is judged independently; self-made
     # orders are displayed here only for the production-plan node.
     for row in rows:
-        if row.document_kind == "purchase_order":
+        if row.document_kind in ("purchase_order", "outsource_order"):
             row.eligible_for_auto_transition = (
                 row.quantity is not None
                 and row.received_quantity is not None

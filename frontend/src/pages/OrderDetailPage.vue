@@ -140,7 +140,7 @@
             </tr>
           </tbody>
         </n-table>
-        <n-empty v-else-if="showErpSupplyDetails" description="尚未同步到下推物料明细" size="small" />
+        <n-empty v-else-if="showErpSupplyDetails" :description="isProductionPlanStage ? '暂无数据' : '尚未同步到下推物料明细'" size="small" />
       </section>
 
       <div class="detail-grid">
