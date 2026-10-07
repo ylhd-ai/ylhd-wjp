@@ -510,8 +510,11 @@ async function load() {
   loading.value = true
   try {
     const [o, h] = await Promise.all([getOrder(props.id), getOrderHistory(props.id)])
+    const previousPhaseNode = order.value?.current_node_id
     order.value = o.data
-    if (!selectedPhaseNode.value) selectedPhaseNode.value = order.value.current_node_id || 1
+    if (!selectedPhaseNode.value || previousPhaseNode !== order.value.current_node_id) {
+      selectedPhaseNode.value = order.value.current_node_id || 1
+    }
     projectNoDraft.value = order.value.project_no || ''
     history.value = h.data
     files.value = isMaterialStage.value && order.value?.can_operate_order ? (await listInquiryFiles(props.id)).data : []
