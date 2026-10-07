@@ -154,3 +154,29 @@ class OrderHistoryResponse(BaseModel):
     created_at: Optional[datetime]
 
     model_config = {"from_attributes": True}
+
+
+class HistoryViewStage(BaseModel):
+    code: str
+    label: str
+    state: str
+    entered_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+
+class HistoryViewFile(BaseModel):
+    id: int
+    original_name: str
+    relative_path: str
+    current_version: int = 0
+    size_bytes: int = 0
+    can_download: bool = True
+    is_excel: bool = False
+
+
+class OrderHistoryViewResponse(BaseModel):
+    stage: HistoryViewStage
+    history: list[OrderHistoryResponse]
+    erp: object | None = None
+    mes: list[object] = []
+    files: list[HistoryViewFile] = []

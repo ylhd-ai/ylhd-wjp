@@ -38,3 +38,9 @@ export function getInquiryEditorSessions(id) { return api.get(`/orders/${id}/edi
 export function getOrderHistory(id) {
   return api.get(`/orders/${id}/history`)
 }
+
+export function getOrderHistoryView(id, stageCode) {
+  return api.get(`/orders/${id}/history-view`, { params: { stage_code: stageCode } })
+}
+
+export function downloadHistoryFile(id, fileId) { return api.get(`/orders/${id}/history-view/files/${fileId}/download`, { responseType: 'blob' }) }

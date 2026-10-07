@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, exists, false
 from sqlalchemy.orm import selectinload
-from app.orders.models import InquiryEditorSession, Order, OrderHistory, InquiryFile
+from app.orders.models import InquiryEditorSession, InquiryFile, InquiryFileVersion, Order, OrderHistory
 from app.orders.filters import week_cond, month_cond
 from app.auth.models import User, NodeTransition
 from app.workflow.level_models import OrderStageAssignee
@@ -13,7 +13,7 @@ from app.workflow.level_models import OrderStageAssignee
 from app.workflow.config_service import get_order_stage_rule
 from app.workflow.config_models import StageSlaRule, WorkflowStageRule, WorkflowStageRuleAssignee
 from app.workflow import reminder_service
-from app.workflow.inquiry_stages import MATERIAL_KITTING_CONFIRMED, get_stage
+from app.workflow.inquiry_stages import MATERIAL_KITTING_CONFIRMED, STAGES, get_stage
 from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
 from app.orders import files as inquiry_files
 from app.notifications import outbox as notif_outbox
@@ -803,3 +803,90 @@ async def get_order_history(
         }
         histories.append(d)
     return histories
+
+
+async def get_order_history_view(
+    db: AsyncSession,
+    order_id: int,
+    stage_code: str,
+    user: User,
+) -> dict:
+    """Build a read-only historical stage projection without mutating data."""
+    order = await get_order(db, order_id)
+    if order is None or not await _can_view_order(db, order, user):
+        raise LookupError("订单不存在")
+    stage = get_stage(stage_code)
+    if stage is None:
+        raise LookupError("节点不存在")
+
+    history = await get_order_history(db, order_id)
+    visited_codes = {
+        code
+        for item in history
+        for code in (item.get("from_stage_code"), item.get("to_stage_code"))
+        if code
+    }
+    current_index = next(
+        (index for index, candidate in enumerate(STAGES) if candidate.code == order.current_stage_code),
+        -1,
+    )
+    stage_index = next(
+        (index for index, candidate in enumerate(STAGES) if candidate.code == stage.code),
+        -1,
+    )
+    if stage.code != order.current_stage_code and stage.code not in visited_codes and stage_index > current_index:
+        raise LookupError("节点尚未到达")
+    if stage.code == order.current_stage_code:
+        state = "current"
+    elif any(
+        item.get("action") == "stage_skip" and item.get("from_stage_code") == stage.code
+        for item in history
+    ):
+        state = "skipped"
+    else:
+        state = "done"
+
+    stage_events = [
+        item for item in history
+        if item.get("from_stage_code") == stage.code or item.get("to_stage_code") == stage.code
+    ]
+    entered_at = next(
+        (item.get("created_at") for item in stage_events if item.get("to_stage_code") == stage.code),
+        None,
+    )
+    completed_at = next(
+        (item.get("created_at") for item in reversed(stage_events) if item.get("from_stage_code") == stage.code),
+        None,
+    )
+
+    attachments = (
+        await db.execute(
+            select(InquiryFile)
+            .where(InquiryFile.order_id == order_id, InquiryFile.deleted_at.is_(None))
+            .order_by(InquiryFile.id)
+        )
+    ).scalars().all()
+    files = []
+    for attachment in attachments:
+        version = await db.get(InquiryFileVersion, attachment.current_version_id) if attachment.current_version_id else None
+        files.append({
+            "id": attachment.id,
+            "original_name": attachment.original_name,
+            "relative_path": attachment.current_path or (version.relative_path if version else attachment.original_name),
+            "current_version": version.version_no if version else 0,
+            "size_bytes": attachment.size_bytes if attachment.current_path else (version.size_bytes if version else 0),
+            "can_download": True,
+            "is_excel": attachment.original_name.lower().endswith((".xls", ".xlsx")),
+        })
+
+    return {
+        "stage": {
+            "code": stage.code,
+            "label": stage.label,
+            "state": state,
+            "entered_at": entered_at,
+            "completed_at": completed_at,
+        },
+        "history": history,
+        "files": files,
+    }

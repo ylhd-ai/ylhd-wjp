@@ -4,7 +4,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "042_add_erp_supply_business_status"
+revision = "042_erp_supply_status"
 down_revision = "041_add_mes_workorder_status"
 branch_labels = None
 depends_on = None

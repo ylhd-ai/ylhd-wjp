@@ -12,7 +12,7 @@
           <div class="detail-status-tags" aria-label="订单状态标签">
             <span class="detail-status-tag phase">当前阶段：<strong>{{ phaseName }}</strong></span>
             <span class="detail-status-tag stage-node">当前节点：<strong>{{ currentStageName }}</strong></span>
-            <span class="detail-status-tag state">状态：<strong>{{ statusText }}</strong></span>
+            <span class="detail-status-tag state clickable-status" :aria-disabled="!order.current_stage_code" tabindex="0" @click="openHistoryView(order.current_stage_code)" @keydown.enter="openHistoryView(order.current_stage_code)" @keydown.space.prevent="openHistoryView(order.current_stage_code)">状态：<strong>{{ statusText }}</strong></span>
           </div>
         </div>
         <div class="detail-actions">
@@ -37,7 +37,7 @@
       <section class="stage-rail stage-flow panel">
         <div class="panel-heading"><div><span class="section-kicker">订单连续流转</span><h2>阶段进度</h2></div><span class="rail-caption">当前：{{ phaseName }}</span></div>
         <div class="stage-flow-track">
-          <div v-for="phase in phaseRail" :key="phase.id" class="stage-flow-item" :class="phase.state">
+          <div v-for="phase in phaseRail" :key="phase.id" class="stage-flow-item" :class="phase.state" :aria-disabled="phase.state === 'pending'" :tabindex="phase.state === 'pending' ? -1 : 0" @click="phase.state !== 'pending' && openHistoryView(phase.stageCode)" @keydown.enter="phase.state !== 'pending' && openHistoryView(phase.stageCode)" @keydown.space.prevent="phase.state !== 'pending' && openHistoryView(phase.stageCode)">
             <span class="stage-flow-node">{{ phase.state === 'done' ? '✓' : phase.id }}</span><strong>{{ phase.name }}</strong><small>{{ phase.state === 'current' ? '进行中' : phase.state === 'done' ? '已完成' : '未开始' }}</small>
           </div>
         </div>
@@ -146,7 +146,7 @@
       <div class="detail-grid">
         <section class="node-panel panel">
           <div class="panel-heading"><div><span class="section-kicker">{{ phaseName }}</span><h2>阶段节点</h2></div><span class="node-count">{{ phaseStages.length }} 个节点</span></div>
-          <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stageDescription(stage) }}</p>
+          <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)" :aria-disabled="stageState(stage.code) === 'pending'" :tabindex="stageState(stage.code) !== 'pending' ? 0 : -1" @click="stageState(stage.code) !== 'pending' && openHistoryView(stage.code)" @keydown.enter="stageState(stage.code) !== 'pending' && openHistoryView(stage.code)" @keydown.space.prevent="stageState(stage.code) !== 'pending' && openHistoryView(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stageDescription(stage) }}</p>
             </div><n-tag v-if="stage.source === 'erp' || stage.code === 'material_kitting_confirmed'" size="small" type="info">{{ stage.code === 'material_kitting_confirmed' ? 'ERP + 人工' : 'ERP' }}</n-tag></article></div>
         </section>
         <aside class="side-column">
@@ -155,6 +155,18 @@
         </aside>
       </div>
     </main>
+    <n-modal v-model:show="showHistoryView" :mask-closable="false" preset="card" style="width: min(1100px, 94vw)" title="节点历史查看" @close="closeHistoryView">
+      <n-spin :show="historyViewLoading">
+        <n-alert v-if="historyViewError" type="error" :show-icon="true">{{ historyViewError }}</n-alert>
+        <div v-else-if="historyView" class="history-view-panel">
+          <div class="history-view-heading"><div><span class="section-kicker">只读回溯</span><h3>{{ historyStageLabel() }}</h3></div><n-tag :type="historyView.stage.state === 'current' ? 'info' : 'success'">{{ historyView.stage.state === 'current' ? '当前节点' : historyView.stage.state === 'skipped' ? '已跳过' : '已流转' }}</n-tag></div>
+          <p class="history-view-meta">进入时间：{{ formatTime(historyView.stage.entered_at) }} · 完成时间：{{ formatTime(historyView.stage.completed_at) }}</p>
+          <section class="history-view-section"><h4>ERP 原始卡片</h4><div v-if="historyView.erp?.bound" class="history-view-erp-card"><strong>{{ historyView.erp.sales_order_no || historyView.erp.sales_order_fid || 'ERP 订单' }}</strong><span>物料编码：{{ historyView.erp.material_code || '—' }}</span><span>产品：{{ historyView.erp.product_name || '—' }}</span><span>数量：{{ historyView.erp.quantity ?? '—' }}</span></div><n-empty v-else description="暂无 ERP 数据" size="small" /></section>
+          <section class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
+          <section class="history-view-section"><h4>询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" @click="downloadHistoryViewFile(file)">查看/下载</n-button></div></n-list-item></n-list><n-empty v-else description="暂无询案资料" size="small" /></section>
+        </div>
+      </n-spin>
+    </n-modal>
     <n-modal v-model:show="showBasicInfoEditor" :mask-closable="false"><n-card title="信息修改" style="width:520px"><div class="basic-info-form"><n-form-item label="客户" required><n-input v-model:value="customerNameDraft" maxlength="128" placeholder="请输入客户名称" /></n-form-item><n-form-item label="客户等级"><n-input v-model:value="customerLevelDraft" maxlength="64" placeholder="请输入客户等级" /></n-form-item><n-form-item label="数量"><n-input-number v-model:value="quantityDraft" :min="0" :precision="4" placeholder="请输入数量" /></n-form-item></div><n-space justify="end"><n-button @click="showBasicInfoEditor=false">取消</n-button><n-button type="primary" :loading="basicInfoSaving" :disabled="!customerNameDraft.trim()" @click="saveBasicInfo">保存</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showReject" :mask-closable="false"><n-card title="驳回当前节点" style="width:520px"><n-form-item label="驳回目标" required><n-select v-model:value="rejectTarget" :options="rejectTargetOptions" placeholder="请选择驳回目标节点" /></n-form-item><n-form-item label="驳回理由" required><n-input v-model:value="rejectReason" type="textarea" placeholder="请填写驳回理由" /></n-form-item><n-space justify="end"><n-button @click="showReject=false">取消</n-button><n-button type="error" :disabled="editorSaveBlocked || !rejectReason.trim() || !rejectTarget" :loading="submitting" @click="rejectStage">确认驳回</n-button></n-space></n-card></n-modal>
      <n-modal v-model:show="showCompleteTarget" :mask-closable="false"><n-card :title="completeTransitionKey === 'skip' ? '选择“无需运算”目标' : '选择流转目标'" style="width:520px"><n-form-item label="目标节点" required><n-select v-model:value="completeTarget" :options="completeTargetOptions" :placeholder="completeTransitionKey === 'skip' ? '请选择跳过运算后的目标节点' : '请选择完成后的目标节点'" /></n-form-item><n-space justify="end"><n-button @click="showCompleteTarget=false">取消</n-button><n-button type="primary" :disabled="editorSaveBlocked || !completeTarget" :loading="submitting" @click="completeStage(completeTarget, completeTransitionKey)">{{ completeTransitionKey === 'skip' ? '确认无需运算' : '确认流转' }}</n-button></n-space></n-card></n-modal>
@@ -168,7 +180,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NEmpty, NFormItem, NInput, NInputNumber, NList, NListItem, NModal, NSelect, NSpace, NSpin, NTag, useDialog, useMessage } from 'naive-ui'
 import { flowCompletionMessage } from '../components/ContinuousFlow.vue'
 import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
-import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadAllInquiryFiles, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, listInquiryFiles, rejectInquiryStage, updateOrderBasicInfo, updateProjectNo, uploadInquiryFiles } from '../api/orders'
+import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadAllInquiryFiles, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, getOrderHistoryView, downloadHistoryFile, listInquiryFiles, rejectInquiryStage, updateOrderBasicInfo, updateProjectNo, uploadInquiryFiles } from '../api/orders'
 import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } from '../api/erpOrders'
 import { getMesDetail } from '../api/mes'
 import { buildMesRoutePoints } from '../utils/mes-display'
@@ -186,6 +198,7 @@ const order = ref(null), history = ref([]), files = ref([]), loading = ref(true)
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const mesDetails = ref([])
+const showHistoryView = ref(false), historyViewLoading = ref(false), historyViewError = ref(''), historyView = ref(null), selectedHistoryStage = ref(null)
 const downloadingAll = ref(false)
 const currentFilePath = ref('')
 const materialStages = new Set(workflowStages.filter(stage => stage.phaseId < 3).map(stage => stage.code))
@@ -250,12 +263,58 @@ const completeTargetOptions = computed(() => (completeTransitionKey.value === 's
 const rejectTargetOptions = computed(() => rejectTargets.value.map(toStageOption))
 const isOrderCompleted = computed(() => order.value?.status === 'completed')
 const phaseRail = computed(() => {
-  if (isOrderCompleted.value) return phaseNames.map((name, index) => ({ id: index + 1, name, state: 'done' }))
+  if (isOrderCompleted.value) return phaseNames.map((name, index) => ({ id: index + 1, name, state: 'done', stageCode: stages.filter(stage => stage.node === index + 1).at(-1)?.code }))
   const currentNode = order.value?.current_node_id || 1
-  return phaseNames.map((name, index) => ({ id: index + 1, name, state: index + 1 < currentNode ? 'done' : index + 1 === currentNode ? 'current' : 'pending' }))
+  return phaseNames.map((name, index) => {
+    const node = index + 1
+    const nodeStages = stages.filter(stage => stage.node === node)
+    const state = node < currentNode ? 'done' : node === currentNode ? 'current' : 'pending'
+    const stageCode = node === currentNode ? order.value?.current_stage_code : nodeStages.filter(stage => stageState(stage.code) !== 'pending').at(-1)?.code
+    return { id: node, name, state, stageCode }
+  })
 })
 const phaseStages = computed(() => stages.filter(stage => stage.node === (order.value?.current_node_id || 1)))
 const currentStageIndex = computed(() => stages.findIndex(stage => stage.code === order.value?.current_stage_code))
+function historyStageCanOpen(code) {
+  return Boolean(code) && stageState(code) !== 'pending'
+}
+async function openHistoryView(stageCode) {
+  if (!historyStageCanOpen(stageCode)) return
+  selectedHistoryStage.value = stageCode
+  showHistoryView.value = true
+  historyViewLoading.value = true
+  historyViewError.value = ''
+  historyView.value = null
+  try {
+    historyView.value = (await getOrderHistoryView(props.id, stageCode)).data
+  } catch (error) {
+    historyViewError.value = error.response?.data?.detail || '历史节点数据加载失败'
+  } finally {
+    historyViewLoading.value = false
+  }
+}
+async function downloadHistoryViewFile(file) {
+  try {
+    const response = await downloadHistoryFile(props.id, file.id)
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.original_name
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    message.error(error.response?.data?.detail || '资料下载失败')
+  }
+}
+function closeHistoryView() {
+  showHistoryView.value = false
+  historyView.value = null
+  selectedHistoryStage.value = null
+  historyViewError.value = ''
+}
+function historyStageLabel() {
+  return historyView.value?.stage?.label || labels[selectedHistoryStage.value] || '—'
+}
 function isSkippedStage(code) {
   const index = stages.findIndex(stage => stage.code === code)
   if (index < 0) return false
@@ -549,4 +608,5 @@ onMounted(() => {
 .erp-order-summary{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;color:#71819a;font-size:13px;line-height:1.6}.erp-order-summary span{white-space:nowrap}
 
 .mes-node-stack{display:grid;gap:8px;margin-top:10px}.mes-node-card{margin-top:0;padding:10px 12px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff}.mes-node-summary{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}.mes-node-summary span{display:grid;gap:2px}.mes-node-summary small{font-size:11px;color:#7f8fa5}.mes-node-summary strong{font-size:13px;color:#203a5c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mes-operation-stack{display:grid;gap:10px;margin-top:16px}.mes-operation-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}.mes-operation-heading>span:last-child{color:#71819a;font-size:12px}.mes-node-empty{padding:8px 0;color:#8b99aa;font-size:13px}.mes-route{display:flex;gap:0;overflow-x:auto;margin-top:12px;padding:3px 0 6px}.mes-route-point{position:relative;display:flex;min-width:92px;flex:1;align-items:center;gap:5px;color:#8794a8;font-size:11px}.mes-route-point:not(:last-child)::after{content:'';height:2px;flex:1;background:#d7e0eb}.mes-route-point i{display:block;width:11px;height:11px;flex:0 0 11px;border-radius:50%;background:#c9d4e1;border:2px solid #c9d4e1}.mes-route-point.is-completed{color:#17875c}.mes-route-point.is-completed i{background:#21a875;border-color:#21a875}.mes-route-point.is-current{color:#176bd0;font-weight:600}.mes-route-point.is-current i{background:#2b84f7;border-color:#2b84f7;box-shadow:0 0 0 3px #dcecff}.mes-route-point.is-error{color:#d34d4d}.mes-route-point.is-error i{background:#e85a5a;border-color:#e85a5a}@media (max-width:800px){.mes-node-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.mes-route-point{min-width:110px;flex:none}}
+.history-view-panel{display:grid;gap:16px;max-height:70vh;overflow:auto;padding-right:4px}.history-view-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.history-view-heading h3{margin:4px 0 0;color:#172a46;font-size:18px}.history-view-meta{margin:0;color:#71819a;font-size:12px}.history-view-section{display:grid;gap:8px}.history-view-section h4{margin:0;color:#2b3e5b;font-size:14px}.history-view-erp-card{display:flex;flex-wrap:wrap;gap:10px 18px;padding:13px 15px;border:1px solid #dce8f4;border-radius:10px;background:#f8fbff;color:#38506d;font-size:13px}.history-view-erp-card strong{color:#176bd0}.history-file-row{display:flex;justify-content:space-between;gap:12px;width:100%}.history-file-row small{color:#8b99aa}.stage-flow-item[aria-disabled="false"],.node[aria-disabled="false"]{cursor:pointer}.stage-flow-item[aria-disabled="false"]:hover,.node[aria-disabled="false"]:hover{filter:brightness(.98)}.stage-flow-item[aria-disabled="true"],.node[aria-disabled="true"]{cursor:default}.clickable-status{cursor:pointer}.clickable-status:hover{filter:brightness(.97)}
 </style>
