@@ -606,6 +606,126 @@ async def get_my_transition_history(
     start = (page - 1) * page_size
     return records[start:start + page_size], total
 
+_TRANSITION_ACTION_LABELS = {
+    "submit": "新订单录入",
+    "stage_complete": "节点完成",
+    "stage_reject": "节点驳回",
+    "skip": "跳过节点",
+    "erp_binding": "ERP 绑定",
+    "erp_sync_transition": "ERP 同步",
+    "mes_sync_transition": "MES 同步",
+    "project_update": "项目资料更新",
+    "lifecycle_pause": "订单暂停",
+    "lifecycle_resume": "订单恢复",
+    "lifecycle_terminate": "订单终止",
+    "lifecycle_restore": "订单恢复",
+}
+
+
+_PHASE_LABELS = {
+    1: "询案阶段",
+    2: "立项开发阶段",
+    3: "PMC 阶段",
+    4: "生产阶段",
+    5: "出货阶段",
+    6: "结案完成阶段",
+}
+def _history_node_label(node_id: int | None) -> str | None:
+    if not node_id:
+        return None
+    return NODES.get(node_id, {}).get("label", f"节点{node_id}")
+
+
+def _history_stage_label(stage_code: str | None) -> str | None:
+    stage = get_stage(stage_code)
+    return stage.label if stage else None
+
+
+def _history_comment(comment: str | None, from_label: str | None, to_label: str | None) -> str | None:
+    """Hide generated transition text; keep real operator opinions visible."""
+    if not comment:
+        return None
+    normalized = " ".join(comment.split())
+    generated = " ".join(f"{from_label} → {to_label}".split()) if from_label and to_label else ""
+    return None if generated and normalized == generated else comment
+
+
+async def get_transition_history(
+    db: AsyncSession,
+    *,
+    page: int = 1,
+    page_size: int = 50,
+    search: str | None = None,
+    action: str | None = None,
+    operator_id: int | None = None,
+    phase: int | None = None,
+) -> tuple[list[dict], int]:
+    """Return paginated workflow operations across every business order."""
+    conditions = []
+    normalized_search = (search or "").strip()
+    if normalized_search:
+        like = f"%{normalized_search}%"
+        conditions.append(or_(
+            Order.inquiry_no.ilike(like),
+            Order.project_no.ilike(like),
+            Order.order_no.ilike(like),
+            Order.customer_name.ilike(like),
+        ))
+    if action:
+        conditions.append(OrderHistory.action == action.strip())
+    if operator_id:
+        conditions.append(OrderHistory.operator_id == operator_id)
+    if phase:
+        conditions.append(or_(OrderHistory.from_node == phase, OrderHistory.to_node == phase))
+
+    count_stmt = select(func.count(OrderHistory.id)).join(Order, Order.id == OrderHistory.order_id)
+    if conditions:
+        count_stmt = count_stmt.where(*conditions)
+    total = int(await db.scalar(count_stmt) or 0)
+
+    stmt = (
+        select(OrderHistory, Order, User.display_name.label("operator_name"))
+        .join(Order, Order.id == OrderHistory.order_id)
+        .outerjoin(User, User.id == OrderHistory.operator_id)
+        .order_by(OrderHistory.created_at.desc(), OrderHistory.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    if conditions:
+        stmt = stmt.where(*conditions)
+    result = await db.execute(stmt)
+    records = []
+    for history, order, operator_name in result.all():
+        from_stage = get_stage(history.from_stage_code)
+        to_stage = get_stage(history.to_stage_code)
+        stage = from_stage or to_stage
+        phase_id = stage.parent_node_id if stage else (history.from_node or history.to_node)
+        phase_name = _PHASE_LABELS.get(phase_id, f"阶段 {phase_id}" if phase_id else "未知阶段")
+        from_stage_label = _history_stage_label(history.from_stage_code) or _history_node_label(history.from_node)
+        to_stage_label = _history_stage_label(history.to_stage_code) or _history_node_label(history.to_node)
+        records.append({
+            "id": history.id,
+            "order_id": order.id,
+            "phase_id": phase_id,
+            "phase_name": phase_name,
+            "project_no": order.project_no,
+            "inquiry_no": order.inquiry_no,
+            "customer_name": order.customer_name,
+            "from_node": history.from_node,
+            "to_node": history.to_node,
+            "from_node_label": from_stage_label,
+            "to_node_label": to_stage_label,
+            "from_stage_label": from_stage_label,
+            "to_stage_label": to_stage_label,
+            "stage_name": phase_name,
+            "action": history.action,
+            "action_label": _TRANSITION_ACTION_LABELS.get(history.action, history.action),
+            "operator_name": operator_name,
+            "comment": _history_comment(history.comment, from_stage_label, to_stage_label),
+            "created_at": history.created_at,
+        })
+    return records, total
+
 async def get_order(db: AsyncSession, order_id: int) -> Optional[Order]:
     """Get a single order by ID."""
     result = await db.execute(select(Order).where(Order.id == order_id))

@@ -122,6 +122,36 @@ class TransitionHistoryResponse(BaseModel):
     page_size: int
 
 
+class TransitionHistoryRecord(BaseModel):
+    """A workflow operation record across all orders."""
+    id: int
+    order_id: int
+    phase_id: Optional[int] = None
+    phase_name: Optional[str] = None
+    project_no: Optional[str] = None
+    inquiry_no: Optional[str] = None
+    customer_name: str
+    from_node: Optional[int] = None
+    to_node: Optional[int] = None
+    from_node_label: Optional[str] = None
+    to_node_label: Optional[str] = None
+    stage_name: str
+    from_stage_label: Optional[str] = None
+    to_stage_label: Optional[str] = None
+    action: str
+    action_label: str
+    operator_name: Optional[str] = None
+    comment: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class TransitionHistoryPageResponse(BaseModel):
+    items: list[TransitionHistoryRecord]
+    total: int
+    page: int
+    page_size: int
+
+
 class WorkflowTaskResponse(BaseModel):
     """A task that requires current-stage handling."""
     id: str

@@ -10,6 +10,9 @@ export function getOrderFilterOptions() {
 export function myTransitionHistory(params = {}) {
   return api.get('/orders/transitions/my', { params })
 }
+export function getTransitionHistory(params = {}) {
+  return api.get('/orders/transitions', { params })
+}
 export function getOrder(id) {
   return api.get(`/orders/${id}`)
 }

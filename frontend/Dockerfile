@@ -8,7 +8,9 @@ ENV VITE_DEMO_LOGIN_PASSWORD=$VITE_DEMO_LOGIN_PASSWORD
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN VITE_DEMO_LOGIN_USER="$VITE_DEMO_LOGIN_USER" \
+    VITE_DEMO_LOGIN_PASSWORD="$VITE_DEMO_LOGIN_PASSWORD" \
+    npm run build
 
 # Stage 2: Serve
 FROM nginx:alpine

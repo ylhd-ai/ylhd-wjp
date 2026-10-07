@@ -134,6 +134,52 @@ async def order_filter_options(
         handlers=[schemas.OrderFilterHandler.model_validate(item) for item in handlers]
     )
 
+@router.get("/transitions", response_model=schemas.TransitionHistoryPageResponse)
+async def transition_history(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=50),
+    search: str | None = Query(default=None, max_length=128),
+    action: str | None = Query(default=None, max_length=64),
+    operator_id: int | None = Query(default=None, ge=1),
+    phase: int | None = Query(default=None, ge=1, le=6),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_business_user),
+):
+    """Return workflow operations for the history modal."""
+    del current_user
+    records, total = await service.get_transition_history(
+        db,
+        page=page,
+        page_size=page_size,
+        search=search,
+        action=action,
+        operator_id=operator_id,
+        phase=phase,
+    )
+    return schemas.TransitionHistoryPageResponse(
+        items=[schemas.TransitionHistoryRecord.model_validate(record) for record in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+@router.get("/transitions/my", response_model=schemas.TransitionHistoryResponse)
+async def my_transition_records(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_business_user),
+):
+    """Return the current user's own material-stage transition records."""
+    records, total = await service.get_my_transition_history(
+        db, current_user, page=page, page_size=page_size
+    )
+    return schemas.TransitionHistoryResponse(
+        items=[schemas.TransitionRecord.model_validate(record) for record in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
 @router.get("/tasks/my", response_model=schemas.WorkflowTaskListResponse)
 async def my_workflow_tasks(
     db: AsyncSession = Depends(get_db),
@@ -271,25 +317,6 @@ async def get_history(
     await _get_order_detail_access(db, order_id, current_user)
     items = await service.get_order_history(db, order_id)
     return [schemas.OrderHistoryResponse.model_validate(h) for h in items]
-
-
-@router.get("/transitions/my", response_model=schemas.TransitionHistoryResponse)
-async def my_transition_records(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_business_user),
-):
-    """Return the current user's own material-stage transition records."""
-    records, total = await service.get_my_transition_history(
-        db, current_user, page=page, page_size=page_size
-    )
-    return schemas.TransitionHistoryResponse(
-        items=[schemas.TransitionRecord.model_validate(record) for record in records],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
 
 
 async def _get_attachment(db: AsyncSession, order_id: int, file_id: int) -> InquiryFile:

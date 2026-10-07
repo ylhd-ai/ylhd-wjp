@@ -2,9 +2,8 @@ from datetime import datetime, timedelta
 """SQL aggregation queries for the Dashboard."""
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, case, exists, or_, false
-from app.orders.models import Order
+from app.orders.models import Order, OrderHistory
 from app.orders.dashboard_filters import delivery_risk_condition, month_new_condition, stage_overdue_condition
-from app.dashboard.models import DashboardActivity
 from app.dashboard.retention import activity_cutoff
 from app.auth.models import User
 from app.auth.middleware import BUSINESS_ROLES
@@ -227,15 +226,15 @@ async def get_risk_orders(db: AsyncSession, limit: int = 10) -> list[dict]:
 
 
 async def get_recent_activity_page(db: AsyncSession, page: int = 1, page_size: int = 10) -> dict:
-    """Return the paginated seven-day dashboard activity feed."""
-    conditions = (DashboardActivity.created_at >= activity_cutoff(),)
-    total = await db.scalar(select(func.count(DashboardActivity.id)).where(*conditions))
+    """Return the paginated seven-day dashboard activity feed from raw history."""
+    conditions = (OrderHistory.created_at >= activity_cutoff(),)
+    total = await db.scalar(select(func.count(OrderHistory.id)).where(*conditions))
     result = await db.execute(
-        select(DashboardActivity, Order, User.display_name)
-        .join(Order, Order.id == DashboardActivity.order_id)
-        .outerjoin(User, User.id == DashboardActivity.operator_id)
+        select(OrderHistory, Order, User.display_name)
+        .join(Order, Order.id == OrderHistory.order_id)
+        .outerjoin(User, User.id == OrderHistory.operator_id)
         .where(*conditions)
-        .order_by(DashboardActivity.created_at.desc(), DashboardActivity.id.desc())
+        .order_by(OrderHistory.created_at.desc(), OrderHistory.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

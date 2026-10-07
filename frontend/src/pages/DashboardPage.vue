@@ -48,7 +48,7 @@
       <section class="dashboard-card activity-card">
         <div class="card-heading">
           <h2>最近动态</h2>
-          <button type="button" class="text-link" @click="goOrders()">查看订单</button>
+          <button type="button" class="text-link" @click="showTransitionHistory = true">查看操作汇总</button>
         </div>
         <button
           v-for="item in activityRows"
@@ -67,6 +67,7 @@
         <n-empty v-if="!activityRows.length" description="暂无最近动态" />
       </section>
     </section>
+    <TransitionHistoryModal v-model:show="showTransitionHistory" />
   </main>
 </template>
 
@@ -74,9 +75,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NEmpty } from 'naive-ui'
-import { getOverview, getNodeDistribution, getSummary, ssePath } from '../api/dashboard'
+import { getOverview, getNodeDistribution, getRecentActivity, getSummary, ssePath } from '../api/dashboard'
 import { useSSE } from '../hooks/useSSE'
 import { orderDetailLocation } from '../utils/order-navigation'
+import TransitionHistoryModal from '../components/TransitionHistoryModal.vue'
 
 const router = useRouter()
 const loading = ref(false)
@@ -91,6 +93,7 @@ const summary = ref({
 })
 const nodeData = ref([])
 const recentActivity = ref([])
+const showTransitionHistory = ref(false)
 let pollTimer = null
 
 const phaseDefinitions = [
@@ -157,6 +160,14 @@ function relativeTime(value) {
   return `${Math.floor(hours / 24)} 天前`
 }
 
+async function refreshRecentActivity() {
+  try {
+    const response = await getRecentActivity({ page: 1, page_size: 10 })
+    recentActivity.value = response.data?.items || []
+  } catch {
+    // The summary dashboard remains usable when the lightweight activity refresh fails.
+  }
+}
 function goOrders(query = {}) {
   const normalized = { ...query }
   if (typeof normalized.node === 'number') normalized.node = String(normalized.node)
@@ -208,6 +219,7 @@ async function loadAll() {
 useSSE(ssePath(), {
   onMessage(data) {
     if (data && data.in_progress !== undefined) summary.value = { ...summary.value, ...data }
+    refreshRecentActivity()
   },
 })
 
