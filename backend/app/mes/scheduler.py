@@ -14,7 +14,7 @@ from app.erp.models import ErpOrderBinding, ErpPlanOrderSnapshot, ErpSupplyDocum
 from app.config import get_settings
 from app.orders.models import Order
 from .client import MesClient
-from .service import match_order, sync_progress_window, sync_route
+from .service import match_order, maybe_advance_from_mes, sync_progress_window, sync_route
 
 logger = logging.getLogger("mes.sync")
 
@@ -89,6 +89,11 @@ async def run_sync_cycle(db, client: MesClient, now: datetime) -> int:
             now,
             min(int(getattr(settings, "mes_time_window_hours", 48)), 48),
         )
+        matched_ids_by_order: dict[int, set[int]] = {}
+        for binding in matched:
+            matched_ids_by_order.setdefault(binding.order_id, set()).add(binding.id)
+        for order_id, binding_ids in matched_ids_by_order.items():
+            await maybe_advance_from_mes(db, order_id, synced_binding_ids=binding_ids)
     await db.commit()
     return len({binding.id for binding in matched})
 

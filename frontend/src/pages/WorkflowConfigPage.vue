@@ -81,7 +81,7 @@
                   <n-space>
                     <n-checkbox value="manual">人工确认</n-checkbox>
                     <n-checkbox value="erp">ERP 同步</n-checkbox>
-                    <n-checkbox value="mes">MES 同步</n-checkbox>
+                    <n-checkbox value="mes">MES 同步确认</n-checkbox>
                   </n-space>
                 </n-checkbox-group>
               </n-form-item-gi>

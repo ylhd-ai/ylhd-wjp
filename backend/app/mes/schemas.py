@@ -10,6 +10,8 @@ class MesWorkorder(BaseModel):
     woid: str | None = None
     mtid: str | None = None
     route_id: str | None = None
+    status_code: str | None = None
+    status_label: str | None = None
     material_code: str | None = None
     material_name: str | None = None
     plan_qty: float | None = None
@@ -61,6 +63,8 @@ class MesProcedureOut(BaseModel):
 
 class MesDetailOut(BaseModel):
     matched: bool
+    status: str | None = None
+    status_code: str | None = None
     workorder_no: str | None = None
     material_code: str | None = None
     material_name: str | None = None

@@ -22,6 +22,27 @@ def _value(item: dict[str, Any], *names: str, default: Any = None) -> Any:
     return default
 
 
+
+
+MES_WORKORDER_STATUS_LABELS = {
+    "1": "未完工",
+    "3": "已完工",
+    "9": "已结案",
+}
+
+
+def _mes_status(value: Any, explicit_label: Any = None) -> tuple[str | None, str]:
+    code = None if value is None or value == "" else str(value).strip()
+    label = str(explicit_label or "").strip()
+    if label in {"未完工", "已完工", "已结案"}:
+        return code, label
+    if code in MES_WORKORDER_STATUS_LABELS:
+        return code, MES_WORKORDER_STATUS_LABELS[code]
+    if code in {"未完工", "已完工", "已结案"}:
+        return code, code
+    return code, "未知"
+
+
 def _mes_datetime(value: Any) -> datetime | None:
     if value is None or value == "":
         return None
@@ -100,6 +121,8 @@ class MesClient:
                 woid=None if _value(item, "woid", "woId") is None else str(_value(item, "woid", "woId")),
                 mtid=None if _value(item, "mtid", "mTid") is None else str(_value(item, "mtid", "mTid")),
                 route_id=None if _value(item, "rid", "routeId", "route_id") is None else str(_value(item, "rid", "routeId", "route_id")),
+                status_code=_mes_status(_value(item, "status", "workorderStatus", "workorder_status"), _value(item, "statusName", "statusDesc", "statusText", "status_name"))[0],
+                status_label=_mes_status(_value(item, "status", "workorderStatus", "workorder_status"), _value(item, "statusName", "statusDesc", "statusText", "status_name"))[1],
                 material_code=_value(item, "materialNo", "materialCode", "material_code"),
                 material_name=_value(item, "materialName", "materialDesc", "material_name"),
                 plan_qty=_value(item, "planQty", "quantity", "qty"),

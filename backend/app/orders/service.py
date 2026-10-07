@@ -268,6 +268,41 @@ async def complete_inquiry_stage(
     return order
 
 
+async def advance_from_mes(
+    db: AsyncSession,
+    order: Order,
+    expected_stage: str,
+    next_stage: str,
+    reason: str,
+) -> bool:
+    """Advance a MES-controlled stage after all linked workorders are terminal."""
+    if order.current_stage_code != expected_stage:
+        return False
+    stage = get_stage(next_stage)
+    if stage is None:
+        raise ValueError("MES 自动流转目标节点不存在")
+    from_stage = get_stage(expected_stage)
+    if from_stage is None:
+        return False
+    order.current_stage_code = next_stage
+    order.current_node_id = stage.parent_node_id
+    order.status = "in_progress"
+    order.version += 1
+    order.current_stage_entered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.add(OrderHistory(
+        order_id=order.id,
+        from_node=from_stage.parent_node_id,
+        to_node=stage.parent_node_id,
+        from_stage_code=expected_stage,
+        to_stage_code=next_stage,
+        action="mes_sync_transition",
+        operator_id=None,
+        comment=reason,
+    ))
+    await db.flush()
+    return True
+
+
 async def reject_inquiry_stage(
     db: AsyncSession, order: Order, user: User, comment: str, target_stage_code: str | None = None
 ) -> Order:

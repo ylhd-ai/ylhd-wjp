@@ -8,6 +8,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.orders.models import Order
+from app.orders.service import advance_from_mes
+from app.workflow.config_service import get_order_stage_rule
+from app.workflow.inquiry_stages import PRODUCT_MANUFACTURING, get_stage
+
 from .client import MesClient
 from .models import MesOrderBinding, MesProcedureSnapshot, MesRouteSnapshot
 from .schemas import MesDetailOut, MesProgress, MesProcedureOut, MesRoute
@@ -50,6 +55,8 @@ async def match_order(db: AsyncSession, order_id: int, erp_bill_no: str, materia
     binding.woid = selected.woid
     binding.mtid = selected.mtid
     binding.route_id = selected.route_id
+    binding.mes_status_code = selected.status_code
+    binding.mes_status = selected.status_label
     binding.material_code = selected.material_code
     binding.material_name = selected.material_name
     binding.plan_qty = _number(selected.plan_qty)
@@ -164,6 +171,8 @@ async def get_mes_detail(db: AsyncSession, order_id: int, binding_id: int | None
             workorder_no=binding.workorder_no,
             material_code=binding.material_code,
             material_name=binding.material_name,
+            status=binding.mes_status,
+            status_code=binding.mes_status_code,
             plan_qty=binding.plan_qty,
         )
     by_order = {int(item.procedure_order): item for item in snapshots if item.procedure_order is not None}
@@ -232,6 +241,8 @@ async def get_mes_detail(db: AsyncSession, order_id: int, binding_id: int | None
     return MesDetailOut(
         matched=True,
         workorder_no=binding.workorder_no,
+        status=binding.mes_status,
+        status_code=binding.mes_status_code,
         material_code=binding.material_code,
         material_name=binding.material_name,
         plan_qty=plan_qty,
@@ -250,3 +261,47 @@ async def get_mes_details(db: AsyncSession, order_id: int) -> list[MesDetailOut]
         .order_by(MesOrderBinding.id)
     )).scalars().all()
     return [await get_mes_detail(db, order_id, binding_id=binding.id) for binding in bindings]
+
+
+MES_TERMINAL_STATUSES = frozenset({"已完工", "已结案"})
+
+
+async def maybe_advance_from_mes(
+    db: AsyncSession,
+    order_id: int,
+    *,
+    synced_binding_ids: set[int] | None = None,
+) -> bool:
+    order = await db.get(Order, order_id)
+    if order is None or order.current_stage_code != PRODUCT_MANUFACTURING:
+        return False
+    rule = await get_order_stage_rule(db, order)
+    if not rule.enabled or "mes" not in rule.completion_modes:
+        return False
+    bindings = (await db.execute(
+        select(MesOrderBinding).where(
+            MesOrderBinding.order_id == order_id,
+            MesOrderBinding.match_status == "matched",
+        )
+    )).scalars().all()
+    if not bindings:
+        return False
+    if synced_binding_ids is not None and any(binding.id not in synced_binding_ids for binding in bindings):
+        return False
+    if any(binding.mes_status not in MES_TERMINAL_STATUSES for binding in bindings):
+        return False
+    stage = get_stage(order.current_stage_code)
+    if stage is None:
+        return False
+    if len(rule.complete_targets) > 1:
+        return False
+    target_code = next(iter(rule.complete_targets), None) or stage.next_code
+    if not target_code:
+        return False
+    return await advance_from_mes(
+        db,
+        order,
+        expected_stage=stage.code,
+        next_stage=target_code,
+        reason="MES 工单状态全部为已完工或已结案",
+    )
