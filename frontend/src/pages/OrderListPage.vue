@@ -1,5 +1,8 @@
 <template>
   <main class="order-list-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context order-list-context">
     <header class="page-heading">
       <div>
         <h1>订单列表</h1>
@@ -55,6 +58,8 @@
         @update:value="(value) => updateListContext({ search: value, page: 1 })"
       />
     </section>
+    </PageContext>
+    </template>
 
     <n-card class="order-list-card" :bordered="false">
       <OrderTable
@@ -67,10 +72,13 @@
         @page-size-change="(s) => updateListContext({ pageSize: s, page: 1 })"
       />
     </n-card>
+  </PageScrollFrame>
   </main>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NInput, NSelect, NTag, useMessage } from 'naive-ui'
@@ -316,7 +324,7 @@ onMounted(async () => {
 .filter-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr); gap: 10px; margin-bottom: 16px; }
 .filter-bar :deep(.n-base-selection) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
 .search-filter :deep(.n-input) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
-.order-list-card { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 12px 30px rgba(30, 52, 82, .07); }
+.order-list-card { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;  }
 .order-list-card :deep(.n-card__content) { padding: 20px; }
 .order-list-card :deep(.n-data-table-wrapper) { overflow-x: auto; }
 .order-list-card :deep(.n-data-table-table) { min-width: 1590px; table-layout: fixed; }

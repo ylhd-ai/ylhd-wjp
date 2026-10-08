@@ -1,5 +1,9 @@
 <template>
   <section class="system-status-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="page-heading">
       <div>
         <h1>企业微信通讯录状态</h1>
@@ -7,6 +11,8 @@
       </div>
       <n-button :loading="loading" type="primary" @click="runWithPreservedScroll(loadStatus)">刷新状态</n-button>
     </header>
+    </PageContext>
+    </template>
     <n-alert v-if="errorMessage" type="error">{{ errorMessage }}</n-alert>
     <section class="metric-grid">
       <n-card v-for="metric in metrics" :key="metric.label" :bordered="false" class="metric-card">
@@ -35,10 +41,13 @@
         </n-descriptions-item>
       </n-descriptions>
     </n-card>
+  </PageScrollFrame>
   </section>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDescriptions, NDescriptionsItem, NTag } from 'naive-ui'
 import { getWeComStatus } from '../api/developer'
@@ -71,7 +80,7 @@ onMounted(loadStatus)
 .page-heading h1 { margin: 0; font-size: 28px; }
 .page-heading p { margin: 8px 0 0; color: #6b7c95; font-size: 13px; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-:deep(.metric-card), :deep(.status-card) { border: 1px solid #e3eaf2; border-radius: 14px; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
+:deep(.metric-card), :deep(.status-card) { border: 1px solid #e3eaf2; border-radius: 14px;  }
 .metric-card { display: grid; gap: 7px; }
 .metric-card span, .metric-card small, .status-card p, .status-note { color: #6b7c95; font-size: 12px; }
 .metric-card strong { font-size: 24px; }

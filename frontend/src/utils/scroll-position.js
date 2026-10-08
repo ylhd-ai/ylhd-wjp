@@ -15,7 +15,9 @@ function scheduleAfterRender(callback) {
 }
 
 export function getLayoutScrollContainer(root = typeof document === 'undefined' ? null : document) {
-  return root?.querySelector?.('.app-main > .n-layout-scroll-container')
+  return root?.querySelector?.('.page-scroll-frame__body')
+    || root?.querySelector?.('.app-content-scroll')
+    || root?.querySelector?.('.app-main > .n-layout-scroll-container')
     || root?.querySelector?.('.n-layout-scroll-container')
     || null
 }

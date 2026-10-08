@@ -14,6 +14,7 @@ from app.erp.kingdee_client import KingdeeApiError
 from app.erp.models import (
     ErpOrderBinding, ErpOrderSnapshot, ErpSupplyDocumentSnapshot, ErpSyncRun,
 )
+from app.erp.status import is_production_plan_status_satisfied
 from app.orders.models import Order, OrderHistory
 from app.notifications.outbox import enqueue_erp_material_ready_reminder
 from app.workflow.config_models import WorkflowStageRule, WorkflowStageRuleAssignee
@@ -475,7 +476,8 @@ async def refresh_production_plan_sync(
         return {"status": "failed", "error": str(error)}
     production_rows = [row for row in rows if row.document_kind == "production_order"]
     released = bool(production_rows) and all(
-        str(row.business_status or "").strip() == "3" for row in production_rows
+        is_production_plan_status_satisfied(row.business_status)
+        for row in production_rows
     )
     advanced = False
     if released:

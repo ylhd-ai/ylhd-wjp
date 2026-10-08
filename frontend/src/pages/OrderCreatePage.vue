@@ -1,5 +1,12 @@
 <template>
-  <n-card title="询案发起" class="page-card order-create">
+  <main class="order-create-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+      <header class="page-heading"><div><h1>询案发起</h1></div></header>
+    </PageContext>
+    </template>
+    <n-card class="page-card order-create">
     <n-form ref="formRef" :model="form" :rules="rules" label-placement="left" label-width="90">
       <n-form-item label="客户名称" path="customer_name">
         <n-input v-model:value="form.customer_name" maxlength="128" placeholder="" />
@@ -24,9 +31,13 @@
       </n-space>
     </n-form>
   </n-card>
+  </PageScrollFrame>
+  </main>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { NCard, NForm, NFormItem, NInput, NUpload, NSpace, NButton, useMessage } from 'naive-ui'
@@ -66,6 +77,6 @@ async function submit() {
 
 <style scoped>
 .order-create { width: min(100%, 760px); margin: 0 auto; }
-.order-create :deep(.n-card-header) { justify-content: center; }
-.order-create :deep(.n-card-header__main) { width: 100%; text-align: center; }
+.order-create-page { display: grid; gap: 10px; }
+.page-heading h1 { margin: 0; color: #18263a; font-size: 25px; }
 </style>

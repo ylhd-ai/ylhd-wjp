@@ -1,11 +1,17 @@
 <template>
   <main class="dashboard-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="dashboard-heading">
       <div>
         <h1>订单流转总览</h1>
         <p>聚焦订单所在阶段、当前待办、ERP 同步与异常分支。</p>
       </div>
     </header>
+    </PageContext>
+    </template>
 
     <n-alert v-if="errorMessage" class="dashboard-alert" type="error" :show-icon="true">
       {{ errorMessage }}
@@ -68,10 +74,13 @@
       </section>
     </section>
     <TransitionHistoryModal v-model:show="showTransitionHistory" />
+  </PageScrollFrame>
   </main>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NEmpty } from 'naive-ui'
@@ -242,14 +251,14 @@ onUnmounted(() => {
 .dashboard-heading p { margin: 6px 0 0; color: #71819a; font-size: 13px; }
 .dashboard-alert { margin-bottom: 16px; }
 .summary-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
-.summary-card { min-height: 128px; padding: 19px 16px 15px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; color: #1e2b3d; text-align: left; cursor: pointer; box-shadow: 0 8px 22px rgba(21, 42, 70, .045); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
-.summary-card:hover { border-color: #a7c9ef; box-shadow: 0 12px 24px rgba(21, 42, 70, .1); transform: translateY(-2px); }
+.summary-card { min-height: 128px; padding: 19px 16px 15px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; color: #1e2b3d; text-align: left; cursor: pointer;  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.summary-card:hover { border-color: #a7c9ef;  transform: translateY(-2px); }
 .summary-label { display: block; color: #71819a; font-size: 12px; }
 .summary-value { display: block; margin: 13px 0 10px; font-size: 30px; line-height: 1; }
 .summary-helper { font-size: 12px; }
 .summary-helper.green { color: #159a68; }.summary-helper.blue { color: #2563eb; }.summary-helper.purple { color: #7c3aed; }.summary-helper.orange { color: #d97706; }.summary-helper.red { color: #dc4b4b; }
 .dashboard-grid { display: grid; grid-template-columns: 1.35fr .95fr; gap: 16px; margin-top: 16px; }
-.dashboard-card { min-width: 0; padding: 20px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; box-shadow: 0 8px 22px rgba(21, 42, 70, .045); }
+.dashboard-card { min-width: 0; padding: 20px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff;  }
 .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .card-heading h2 { margin: 0; color: #1b2b42; font-size: 17px; }
 .text-link { padding: 0; border: 0; background: transparent; color: #2563eb; font-size: 13px; cursor: pointer; }

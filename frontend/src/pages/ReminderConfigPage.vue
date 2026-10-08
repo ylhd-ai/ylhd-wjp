@@ -1,5 +1,9 @@
 <template>
   <section class="reminder-config-shell">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="page-heading">
       <div>
         <span class="eyebrow">管理配置</span>
@@ -10,6 +14,8 @@
         <n-button type="primary" :loading="loading" @click="runWithPreservedScroll(loadPage)">刷新配置</n-button>
       </div>
     </header>
+    </PageContext>
+    </template>
 
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">{{ errorMessage }}</n-alert>
     <n-alert type="warning" :show-icon="false" class="working-time-notice">
@@ -174,10 +180,13 @@
         <n-space justify="end"><n-button @click="showEditor = false">取消</n-button><n-button type="primary" :loading="saving" @click="saveRule">保存规则</n-button></n-space>
       </template>
     </n-modal>
+  </PageScrollFrame>
   </section>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -444,7 +453,7 @@ onMounted(loadPage)
 .config-tab small { font-size: 11px; }
 .config-tab:hover, .config-tab.active { color: #0b8a61; }
 .config-tab.active { border-bottom-color: #0b8a61; background: #f4fbf7; }
-.content-card { border: 1px solid #dfe8f1; border-radius: 14px; background: #fff; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
+.content-card { border: 1px solid #dfe8f1; border-radius: 14px; background: #fff;  }
 .escalation-defaults { display: grid; grid-template-columns: minmax(190px, .9fr) minmax(390px, 1.5fr) auto; align-items: center; gap: 22px; padding: 18px 22px; border-bottom: 1px solid #d9e9df; background: linear-gradient(100deg, #eff9f3, #fbfefd); }
 .escalation-intro { display: grid; gap: 4px; }
 .escalation-intro > span { color: #168657; font-size: 12px; font-weight: 600; letter-spacing: .04em; }

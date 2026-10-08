@@ -13,7 +13,13 @@
           </n-layout-sider>
 
           <n-layout class="app-main">
-            <n-layout-header class="app-header-light">
+            <n-layout-header position="absolute" class="app-header-light">
+              <div class="page-header-left">
+                <n-button v-if="pageHeaderAction" secondary class="header-back-action" @click="pageHeaderAction.onClick">
+                  {{ pageHeaderAction.label }}
+                </n-button>
+                <h1 v-if="pageHeaderTitle" class="page-header-title">{{ pageHeaderTitle }}</h1>
+              </div>
               <n-space align="center" :size="12">
                 <n-dropdown :options="userMenuOptions" @select="handleUserMenu">
                   <n-button quaternary class="user-menu-trigger" aria-label="用户菜单">
@@ -22,7 +28,7 @@
                 </n-dropdown>
               </n-space>
             </n-layout-header>
-            <n-layout-content class="app-content">
+            <n-layout-content class="app-content" content-class="app-content-scroll">
               <router-view />
             </n-layout-content>
           </n-layout>
@@ -86,7 +92,7 @@ export function buildMenuOptions(store) {
   const items = [
     { label: '首页看板', key: '/dashboard' },
     { label: '订单列表', key: '/orders' },
-    { label: '个人代办', key: '/my-tasks' },
+    { label: '个人待办', key: '/my-tasks' },
   ]
   if (canCreateOrders) items.push({ label: '询案发起', key: '/orders/create' })
   if (isAdmin) {
@@ -105,7 +111,7 @@ export function buildMenuOptions(store) {
 </script>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   NConfigProvider, NLayout, NLayoutSider, NLayoutHeader, NLayoutContent,
@@ -116,6 +122,7 @@ import { useUserStore } from '../stores/user'
 import { useAuth } from '../hooks/useAuth'
 import { changePassword, getSessionStatus, touchSession } from '../api/auth'
 import { getLayoutScrollContainer, restoreRouteScrollPosition, saveRouteScrollPosition } from '../utils/scroll-position'
+import { pageHeaderAction } from '../utils/page-header-action'
 
 const router = useRouter()
 const route = useRoute()
@@ -131,11 +138,26 @@ let sessionReplacementHandled = false
 let logoutStarted = false
 let lastActivityTouchAt = 0
 let activityTouchInFlight = false
-let pageScrollContainer = null
+let pageScrollEventRoot = null
 let stopScrollRestore = null
 const passwordForm = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 
 const activeKey = computed(() => route.path)
+const pageHeaderTitles = {
+  Dashboard: '订单流转总览',
+  OrderList: '订单列表',
+  PersonalTasks: '个人待办',
+  OrderCreate: '询案发起',
+  OrderDetail: '订单详情',
+  UserManagement: '人员业务权限',
+  WorkflowConfig: '流程节点配置',
+  ReminderConfig: '时限与提醒',
+  DeveloperUserManagement: '账号管理',
+  DeveloperErpConfig: 'ERP 接入配置',
+  DeveloperMesConfig: 'MES 配置状态',
+  SystemStatus: '企业微信通讯录状态',
+}
+const pageHeaderTitle = computed(() => pageHeaderAction.value?.title || pageHeaderTitles[route.name] || '')
 const roleLabel = computed(() => ({
   developer_admin: '开发者管理员',
   admin: '业务管理员',
@@ -152,14 +174,20 @@ const userMenuOptions = [
 ]
 
 function handleMenu(key) { router.push(key) }
-function saveCurrentRouteScroll() {
-  if (!pageScrollContainer) return
-  saveRouteScrollPosition(route.fullPath, { top: pageScrollContainer.scrollTop, left: pageScrollContainer.scrollLeft })
+function currentPageScrollContainer(event) {
+  if (event?.target?.classList?.contains('page-scroll-frame__body')) return event.target
+  return getLayoutScrollContainer()
+}
+function saveCurrentRouteScroll(event) {
+  const container = currentPageScrollContainer(event)
+  if (!container) return
+  saveRouteScrollPosition(route.fullPath, { top: container.scrollTop, left: container.scrollLeft })
 }
 async function restoreCurrentRouteScroll() {
   await nextTick()
   stopScrollRestore?.()
-  stopScrollRestore = restoreRouteScrollPosition(route.fullPath, { container: pageScrollContainer })
+  const container = getLayoutScrollContainer()
+  stopScrollRestore = restoreRouteScrollPosition(route.fullPath, { container })
 }
 function openPassword() {
   passwordForm.currentPassword = ''
@@ -208,8 +236,8 @@ async function handleActivity() {
   }
 }
 onMounted(() => {
-  pageScrollContainer = getLayoutScrollContainer()
-  pageScrollContainer?.addEventListener('scroll', saveCurrentRouteScroll, { passive: true })
+  pageScrollEventRoot = document.querySelector('.app-content-scroll')
+  pageScrollEventRoot?.addEventListener('scroll', saveCurrentRouteScroll, { passive: true, capture: true })
   window.addEventListener('beforeunload', saveCurrentRouteScroll)
   restoreCurrentRouteScroll()
   window.addEventListener('session-replaced', handleSessionReplaced)
@@ -220,10 +248,14 @@ onMounted(() => {
   sessionTimer = window.setInterval(checkSession, 10000)
   checkSession()
 })
+watch(() => route.fullPath, () => {
+  void restoreCurrentRouteScroll()
+})
+
 onUnmounted(() => {
   saveCurrentRouteScroll()
   stopScrollRestore?.()
-  pageScrollContainer?.removeEventListener('scroll', saveCurrentRouteScroll)
+  pageScrollEventRoot?.removeEventListener('scroll', saveCurrentRouteScroll, true)
   window.removeEventListener('beforeunload', saveCurrentRouteScroll)
   if (sessionTimer) window.clearInterval(sessionTimer)
   window.removeEventListener('session-replaced', handleSessionReplaced)
@@ -273,7 +305,10 @@ async function savePassword() {
 :deep(.app-menu .n-menu-item-content--selected) { color: #fff !important; background: #155d63 !important; border-color: #2b8990; box-shadow: inset 3px 0 0 #7ce1d1; }
 :deep(.app-menu .n-menu-item-content__icon) { color: #dbeafe !important; }
 .app-main { min-width: 0; }
-.app-header-light { height: 58px; display: flex; align-items: center; justify-content: flex-end; padding: 0 30px; background: #fff; border-bottom: 1px solid #e4eaf2; }
+.app-header-light { height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 30px; background: #fff; border-bottom: 1px solid #e4eaf2; }
+.page-header-left { display: flex; align-items: center; min-width: 0; gap: 12px; }
+.page-header-title { margin: 0; overflow: hidden; color: #152642; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 700; }
+.header-back-action { color: #176bd0; border-color: #b8c7d9; border-radius: 999px; }
 .user-menu-trigger { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; }
 .user-context { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .user-name { color: var(--ui-ink); font-weight: 650; }
@@ -283,10 +318,13 @@ async function savePassword() {
 .profile-grid span { color: var(--ui-muted); font-size: 12px; margin-bottom: 5px; }
 .profile-grid strong { color: var(--ui-ink); font-size: 14px; word-break: break-all; }
 .password-form { margin-bottom: 20px; }
-.app-content { padding: 28px 30px 36px; overflow: auto; }
+.app-content { height: calc(100vh - 58px); margin-top: 58px; flex: none; overflow: hidden; }
+:deep(.app-content-scroll) { height: 100%; overflow: hidden; }
+:deep(.app-content-scroll > *) { height: 100%; min-height: 0; }
 @media (max-width: 720px) {
   .app-header-light { padding: 0 16px; }
-  .app-content { padding: 16px; }
+  .app-content { height: calc(100vh - 58px); margin-top: 58px; }
+  :deep(.app-content-scroll) { overflow: hidden; }
   .profile-grid { grid-template-columns: 1fr; }
 }
 </style>

@@ -1,9 +1,15 @@
 <template>
   <section class="user-management-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="page-heading">
       <div><h1>人员业务权限</h1><p>企微人员自动同步；角色、订单权限和流程节点由业务管理员维护。</p></div>
       <n-button :loading="loading" @click="runWithPreservedScroll(refreshAll)">立即核对通讯录</n-button>
     </header>
+    </PageContext>
+    </template>
     <n-alert v-if="handoverGaps.length" type="warning" :show-icon="true">
       <template #header>需要处理的人员交接</template>
       <div class="alert-content"><span>{{ handoverGaps.length }} 个流程节点因原处理人离职缺少有效处理人，新订单暂不能进入。</span><n-button size="small" type="warning" @click="openHandover(handoverGaps[0])">立即处理</n-button></div>
@@ -36,10 +42,13 @@
       <n-form label-placement="top"><n-form-item label="接任处理人"><n-select v-model:value="replacementUserId" :options="replacementOptions" placeholder="请选择企微在职人员" /></n-form-item></n-form>
       <template #footer><n-space justify="end"><n-button @click="showHandover = false">取消</n-button><n-button type="primary" :loading="handoverSaving" @click="confirmHandover">确认交接</n-button></n-space></template>
     </n-modal>
+  </PageScrollFrame>
   </section>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NModal, NSelect, NSpace, NSwitch, NTabPane, NTabs, NTag, NText, useMessage } from 'naive-ui'
 import { getAdminUsers, getDepartments, getWeComHandoverGaps, syncWeComUsers, updateAdminUser, updateWeComHandover } from '../api/config'
@@ -95,7 +104,7 @@ onMounted(loadPage)
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .page-heading h1 { margin: 0; font-size: 28px; }
 .page-heading p { margin: 8px 0 0; color: #6b7c95; font-size: 13px; }
-:deep(.page-card) { border: 1px solid #e3eaf2; border-radius: 14px; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
+:deep(.page-card) { border: 1px solid #e3eaf2; border-radius: 14px;  }
 .alert-content { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .handover-alert { margin-bottom: 16px; }
 .handover-summary { display: grid; grid-template-columns: 130px 1fr; gap: 9px 14px; padding: 14px; margin: 0 0 18px; border-radius: 8px; background: #f7f9fc; font-size: 13px; }

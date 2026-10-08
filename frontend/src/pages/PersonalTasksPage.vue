@@ -1,8 +1,11 @@
 <template>
   <main class="personal-tasks-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context personal-tasks-context">
     <header class="page-heading">
       <div>
-        <h1>个人代办</h1>
+        <h1>个人待办</h1>
         <p>集中查看当前需要你处理的系统任务和个人手工事项</p>
       </div>
       <n-button type="primary" @click="openCreate">＋ 新建个人事项</n-button>
@@ -29,7 +32,11 @@
           {{ tab.label }} <span>{{ tab.count }}</span>
         </button>
       </nav>
+    </section>
+    </PageContext>
+    </template>
 
+    <section class="tasks-panel task-list-panel">
       <div class="task-section-title">
         <h2>需要优先处理</h2>
         <span>按截止时间排序</span>
@@ -95,10 +102,13 @@
         <div class="modal-actions"><n-button @click="showModal = false">取消</n-button><n-button type="primary" :loading="saving" @click="saveTask">保存</n-button></div>
       </n-form>
     </n-modal>
+  </PageScrollFrame>
   </main>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NButton, NDatePicker, NForm, NFormItem, NInput, NModal, NSelect, NSpin, useDialog, useMessage } from 'naive-ui'
@@ -219,7 +229,7 @@ async function fetchTasks() {
     summary.value = { ...summary.value, ...(response.data?.summary || {}) }
   } catch (error) {
     tasks.value = []
-    errorMessage.value = error.response?.data?.detail || '个人代办加载失败，请稍后重试'
+    errorMessage.value = error.response?.data?.detail || '个人待办加载失败，请稍后重试'
   } finally { loading.value = false }
 }
 onMounted(fetchTasks)
@@ -230,19 +240,19 @@ onMounted(fetchTasks)
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 4px 0 20px; }
 .page-heading h1 { margin: 0; color: #17253a; font-size: 26px; font-weight: 780; }
 .page-heading p { margin: 7px 0 0; color: #71819a; font-size: 13px; }
-.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
-.summary-card { min-height: 112px; padding: 19px 16px 15px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; color: #1e2b3d; box-shadow: 0 8px 22px rgba(21, 42, 70, .045); }
+.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.summary-card { min-height: 88px; padding: 12px 16px; border: 1px solid #e5ebf2; border-radius: 10px; background: #fff; color: #1e2b3d;  }
 .summary-label { display: block; color: #71819a; font-size: 12px; }
-.summary-card strong { display: block; margin: 13px 0 10px; color: #1e2b3d; font-size: 30px; line-height: 1; font-weight: 500; }
+.summary-card strong { display: block; margin: 8px 0 6px; color: #1e2b3d; font-size: 28px; line-height: 1; font-weight: 500; }
 .summary-card:nth-child(2) strong { color: #dc4b4b; }.summary-card:nth-child(3) strong { color: #159a68; }
 .summary-card small { color: #71819a; font-size: 12px; }
-.tasks-panel { overflow: hidden; padding: 20px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 12px 30px rgba(30, 52, 82, .07); }
+.tasks-panel { overflow: hidden; padding: 20px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;  }
 .task-toolbar { display: grid; grid-template-columns: minmax(230px, 1.3fr) repeat(3, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .task-toolbar :deep(.n-base-selection), .task-search :deep(.n-input) { min-height: 37px; border-color: #dfe6ef; border-radius: 7px; background: #fff; }
 .task-tabs { display: flex; gap: 30px; border-bottom: 1px solid #e3eaf2; }
 .task-tabs button { position: relative; padding: 12px 14px 13px; border: 0; background: transparent; color: #71819a; font-size: 14px; cursor: pointer; }
 .task-tabs button.active { color: #168a65; }.task-tabs button.active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: #168a65; content: ''; }.task-tabs span { margin-left: 4px; }
-.task-section-title { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; }.task-section-title h2 { margin: 0; color: #1b2b42; font-size: 17px; }.task-section-title span { color: #71819a; font-size: 12px; }
+.task-section-title { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; } .tasks-panel.task-list-panel { padding: 14px 20px 16px; } .task-list-panel .task-section-title { margin: 0 0 8px; }.task-section-title h2 { margin: 0; color: #1b2b42; font-size: 17px; }.task-section-title span { color: #71819a; font-size: 12px; }
 .task-list { display: grid; gap: 10px; }.task-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; padding: 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }.task-card:hover { border-color: #a7c9ef; background: #f7fbff; }
 .task-main { min-width: 0; }.task-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }.task-title-line h3 { overflow: hidden; max-width: 100%; margin: 0; color: #223047; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .task-tag { padding: 3px 6px; border-radius: 4px; font-size: 11px; line-height: 1.1; }.task-tag.system { color: #2666a8; background: #eef4fb; }.task-tag.manual { color: #8356bd; background: #f2eaff; }.task-tag.high { color: #d94a5e; background: #fff0f2; }.task-tag.done { color: #158260; background: #e7f7f0; }

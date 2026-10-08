@@ -267,7 +267,7 @@ onMounted(loadCalendars)
 </script>
 
 <style scoped>
-.calendar-admin-shell { display: grid; gap: 14px; padding: 22px; border: 1px solid #dfe8f1; border-radius: 14px; background: #fff; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); color: #172b45; }
+.calendar-admin-shell { display: grid; gap: 14px; padding: 22px; border: 1px solid #dfe8f1; border-radius: 14px; background: #fff;  color: #172b45; }
 .calendar-admin-header, .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .calendar-admin-header h2, .panel-header h3 { margin: 5px 0 0; color: #172b45; }
 .calendar-admin-header h2 { font-size: 20px; }

@@ -1,5 +1,9 @@
 <template>
   <section class="developer-users-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="page-heading">
       <div>
         <h1>账号管理</h1>
@@ -10,6 +14,8 @@
         <n-button type="primary" @click="showCreate = true">新建账号</n-button>
       </n-space>
     </header>
+    </PageContext>
+    </template>
     <n-alert v-if="errorMessage" type="error">{{ errorMessage }}</n-alert>
     <n-card :bordered="false" class="page-card">
       <n-data-table :columns="columns" :data="users" :loading="loading" :pagination="false" />
@@ -40,10 +46,13 @@
         </n-space>
       </template>
     </n-modal>
+  </PageScrollFrame>
   </section>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NSwitch, NTag, useMessage } from 'naive-ui'
 import { createDeveloperUser, getDeveloperUsers, resetDeveloperUserPassword, updateDeveloperUserStatus } from '../api/developer'

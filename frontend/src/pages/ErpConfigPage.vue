@@ -1,5 +1,9 @@
 <template>
   <section class="erp-config-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="page-heading">
       <div>
         <h1>ERP 接入配置</h1>
@@ -7,6 +11,8 @@
       </div>
       <n-button :loading="loading" @click="runWithPreservedScroll(loadConfig)">重新加载</n-button>
     </header>
+    </PageContext>
+    </template>
 
     <n-alert v-if="messageText" :type="messageType" :show-icon="true">{{ messageText }}</n-alert>
     <n-alert type="info" :show-icon="true">{{ config?.hint || '运行配置保存后由后台调度器读取。' }}</n-alert>
@@ -49,10 +55,13 @@
         </n-tag>
       </div>
     </n-card>
+  </PageScrollFrame>
   </section>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NForm, NFormItem, NInputNumber, NSwitch, NTag, useMessage } from 'naive-ui'
 import { getDeveloperErpConfig as getErpConfig, updateDeveloperErpConfig } from '../api/developer'

@@ -1,5 +1,9 @@
 <template>
   <section class="workflow-config-page">
+    <PageScrollFrame>
+    <template #fixed>
+    <PageContext class="compact-page-context">
+
     <header class="page-heading">
       <div>
         <h1>流程节点配置</h1>
@@ -7,6 +11,8 @@
       </div>
       <n-button :loading="loading" @click="runWithPreservedScroll(loadPage)">重新加载</n-button>
     </header>
+    </PageContext>
+    </template>
 
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
       {{ errorMessage }}
@@ -120,10 +126,13 @@
         </n-form>
       </n-card>
     </section>
+  </PageScrollFrame>
   </section>
 </template>
 
 <script setup>
+import PageContext from '../components/PageContext.vue'
+import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
   NAlert, NButton, NCard, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NEmpty,
@@ -236,7 +245,7 @@ onMounted(loadPage)
 .page-heading h1 { margin: 0; font-size: 28px; }
 .page-heading p, .section-heading span, .stage-parent { color: #6b7c95; font-size: 13px; }
 .page-heading p { margin: 8px 0 0; }
-:deep(.catalog-card), :deep(.rule-card) { border: 1px solid #e3eaf2; border-radius: 14px; box-shadow: 0 10px 28px rgba(36, 61, 88, .06); }
+:deep(.catalog-card), :deep(.rule-card) { border: 1px solid #e3eaf2; border-radius: 14px;  }
 .editor-grid { display: grid; grid-template-columns: minmax(250px, .7fr) minmax(0, 1.75fr); gap: 18px; align-items: start; }
 .catalog-card { position: sticky; top: 12px; }
 .phase-title { font-weight: 600; }
