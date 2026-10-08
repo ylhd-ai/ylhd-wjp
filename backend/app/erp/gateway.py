@@ -26,6 +26,9 @@ class SharedErpGateway:
         async with self._operation_lock:
             return await self._client.find_plan_orders(sales_entry_id, project_no, material_code)
 
-    async def find_supply_documents(self, plan_orders):
+    async def find_supply_documents(self, plan_orders, project_numbers=()):
         async with self._operation_lock:
-            return await self._client.find_supply_documents(plan_orders)
+            return await self._client.find_supply_documents(
+                plan_orders,
+                project_numbers=project_numbers,
+            )

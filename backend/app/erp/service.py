@@ -394,11 +394,10 @@ async def _fetch_supply_documents(
         if _normalize_material_code(plan.material_code)
         != _normalize_material_code(material_code)
     ]
-    if not plans:
-        if require_plans:
-            raise ValueError("未查询到关联计划订单")
-        return []
-    return await gateway.find_supply_documents(material_plans)
+    return await gateway.find_supply_documents(
+        material_plans,
+        project_numbers=(project_no,) if project_no else (),
+    )
 
 
 async def _replace_supply_snapshots(
@@ -550,9 +549,10 @@ async def refresh_material_sync(
             if _normalize_material_code(plan.material_code)
             != _normalize_material_code(material_code)
         ]
-        documents = await gateway.find_supply_documents(material_plans)
-        if not plans:
-            raise ValueError("未查询到关联计划订单")
+        documents = await gateway.find_supply_documents(
+            material_plans,
+            project_numbers=(project_no,) if project_no else (),
+        )
     except KingdeeApiError as error:
         run.status = "failed"
         run.error_message = f"{ERP_SYNC_TECHNICAL_ERROR_PREFIX}{error}"

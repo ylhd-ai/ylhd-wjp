@@ -312,15 +312,24 @@ class KingdeeClient:
     async def find_supply_documents(
         self,
         plan_orders: list[PlanOrderRecord],
+        project_numbers: Sequence[str] = (),
     ) -> list[SupplyDocumentRecord]:
-        if not plan_orders:
-            return []
+        """Query downstream documents through plan and project-number paths."""
+        normalized_projects = tuple(dict.fromkeys(
+            value.strip()
+            for value in (
+                *project_numbers,
+                *(item.project_no for item in plan_orders),
+            )
+            if value and value.strip()
+        ))
 
         requisitions = await self._query_supply_form(
             PURCHASE_REQUISITION_FORM_ID,
             PURCHASE_REQUISITION_FIELDS,
             "F_UNW_xqdh",
             plan_orders,
+            project_numbers=normalized_projects,
         )
         purchase_order_creator_field = _configured_field_name(
             getattr(self._settings, "kingdee_purchase_order_creator_field", "")
@@ -335,12 +344,14 @@ class KingdeeClient:
             purchase_order_fields,
             "F_UNW_xqdh",
             plan_orders,
+            project_numbers=normalized_projects,
         )
         outsource_orders = await self._query_supply_form(
             OUTSOURCE_ORDER_FORM_ID,
             OUTSOURCE_ORDER_FIELDS,
             "F_UNW_xmh",
             plan_orders,
+            project_numbers=normalized_projects,
         )
         outsource_purchase_keys = {
             (
@@ -364,14 +375,16 @@ class KingdeeClient:
             PRODUCTION_ORDER_FIELDS,
             "F_UNW_xmbh",
             plan_orders,
+            project_numbers=normalized_projects,
         )
 
-        return [
+        records = [
             *(_supply_requisition(row) for row in requisitions),
             *(_supply_purchase_order(row, purchase_order_creator_field) for row in purchase_orders),
             *(_supply_execution(row, "outsource_order") for row in outsource_orders),
             *(_supply_execution(row, "production_order") for row in production_orders),
         ]
+        return _dedupe_supply_documents(records)
 
     async def _query_supply_form(
         self,
@@ -379,6 +392,8 @@ class KingdeeClient:
         fields: tuple[str, ...],
         project_field: str,
         plan_orders: list[PlanOrderRecord],
+        *,
+        project_numbers: Sequence[str] = (),
     ) -> list[dict[str, object]]:
         clauses = {
             (
@@ -388,6 +403,11 @@ class KingdeeClient:
             for item in plan_orders
             if item.project_no and item.material_code
         }
+        clauses.update(
+            f"({project_field}={_quote(project_no.strip())})"
+            for project_no in project_numbers
+            if project_no and project_no.strip()
+        )
         if not clauses:
             return []
         return await self.query_all(
@@ -619,6 +639,24 @@ def _plan_order(row: Mapping[str, object], association_method: str) -> PlanOrder
         association_method=association_method,
         association_verified=association_method == "sales_entry",
     )
+
+
+def _dedupe_supply_documents(records: list[SupplyDocumentRecord]) -> list[SupplyDocumentRecord]:
+    """Remove duplicates caused by overlapping plan/project predicates."""
+    seen: set[tuple[str, str, str, str]] = set()
+    unique: list[SupplyDocumentRecord] = []
+    for record in records:
+        identity = (
+            record.document_type,
+            record.fid or record.bill_no,
+            record.entry_id or "",
+            record.material_code,
+        )
+        if identity in seen:
+            continue
+        seen.add(identity)
+        unique.append(record)
+    return unique
 
 
 def _supply_requisition(row: Mapping[str, object]) -> SupplyDocumentRecord:
