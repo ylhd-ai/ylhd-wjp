@@ -166,13 +166,6 @@
           <section v-if="historyView.history?.length" class="history-view-section"><h4>本节点流转记录</h4><div class="history-list"><div v-for="item in historyView.history" :key="item.id" class="history-row"><span></span><div><strong>{{ historyText(item) }}</strong><p>{{ formatTime(item.created_at) }} · 执行人：{{ item.operator_name || '—' }}</p></div></div></div></section><section v-if="historyView.content_type === 'erp'" class="history-view-section">
             <h4>ERP 原始卡片</h4>
             <template v-if="historyView.erp?.bound">
-              <div class="history-view-erp-card">
-                <strong>{{ historyView.erp.sales_order_no || 'ERP 订单' }}</strong>
-                <span>客户代码：{{ historyView.erp.customer_code || '—' }}</span>
-                <span>产品：{{ historyView.erp.product_name || '—' }}</span>
-                <span>物料编码：{{ historyView.erp.material_code || '—' }}</span>
-                <span>数量：{{ historyView.erp.quantity ?? '—' }}</span>
-              </div>
               <div class="history-view-erp-details">
                 <div><span>销售订单号</span><strong>{{ historyView.erp.sales_order_no || '—' }}</strong></div>
                 <div><span>立项号</span><strong>{{ historyView.erp.project_no || '—' }}</strong></div>
