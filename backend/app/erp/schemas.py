@@ -62,6 +62,12 @@ class ErpDetailOut(BaseModel):
     sales_order_fid: str | None = None
     sales_order_entry_id: str | None = None
     sales_order_no: str | None = None
+    order_date: str | None = None
+    project_no: str | None = None
+    specification: str | None = None
+    product_type: str | None = None
+    shipped_quantity: str | None = None
+    remaining_quantity: str | None = None
     bound_by: int | None = None
     bound_at: str | None = None
     last_status_sync_at: str | None = None

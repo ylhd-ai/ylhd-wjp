@@ -168,15 +168,37 @@
             <template v-if="historyView.erp?.bound">
               <div class="history-view-erp-card">
                 <strong>{{ historyView.erp.sales_order_no || historyView.erp.sales_order_fid || 'ERP 订单' }}</strong>
-                <span>物料编码：{{ historyView.erp.material_code || '—' }}</span>
+                <span>客户：{{ historyView.erp.customer_name || historyView.erp.customer_code || '—' }}</span>
                 <span>产品：{{ historyView.erp.product_name || '—' }}</span>
+                <span>物料编码：{{ historyView.erp.material_code || '—' }}</span>
                 <span>数量：{{ historyView.erp.quantity ?? '—' }}</span>
+              </div>
+              <div class="history-view-erp-details">
+                <div><span>销售订单号</span><strong>{{ historyView.erp.sales_order_no || '—' }}</strong></div>
+                <div><span>销售订单 ID</span><strong>{{ historyView.erp.sales_order_fid || '—' }}</strong></div>
+                <div><span>销售分录 ID</span><strong>{{ historyView.erp.sales_order_entry_id || '—' }}</strong></div>
+                <div><span>立项号</span><strong>{{ historyView.erp.project_no || '—' }}</strong></div>
+                <div><span>下单日期</span><strong>{{ historyView.erp.order_date || '—' }}</strong></div>
+                <div><span>客户代码</span><strong>{{ historyView.erp.customer_code || '—' }}</strong></div>
+                <div><span>客户名称</span><strong>{{ historyView.erp.customer_name || '—' }}</strong></div>
+                <div><span>客户等级</span><strong>{{ historyView.erp.customer_grade || '—' }}</strong></div>
+                <div><span>销售部门</span><strong>{{ historyView.erp.business_unit || '—' }}</strong></div>
+                <div><span>销售员</span><strong>{{ historyView.erp.salesperson || '—' }}</strong></div>
+                <div><span>产品类型</span><strong>{{ historyView.erp.product_type || '—' }}</strong></div>
+                <div><span>产品名称</span><strong>{{ historyView.erp.product_name || '—' }}</strong></div>
+                <div><span>规格</span><strong>{{ historyView.erp.specification || '—' }}</strong></div>
+                <div><span>物料编码</span><strong>{{ historyView.erp.material_code || '—' }}</strong></div>
+                <div><span>数量</span><strong>{{ historyView.erp.quantity ?? '—' }}</strong></div>
+                <div><span>已出库数量</span><strong>{{ historyView.erp.shipped_quantity ?? '—' }}</strong></div>
+                <div><span>剩余数量</span><strong>{{ historyView.erp.remaining_quantity ?? '—' }}</strong></div>
+                <div><span>交期</span><strong>{{ formatErpDeliveryDate(historyView.erp.delivery_date) }}</strong></div>
+                <div><span>单据状态</span><strong>{{ erpDocumentStatusLabel(historyView.erp.document_status) }}</strong></div>
+                <div><span>MRP 状态</span><strong>{{ historyView.erp.mrp_status || '—' }}</strong></div>
               </div>
               <n-table v-if="historyErpSupplyDocuments.length" size="small" :bordered="false" class="history-erp-table">
                 <thead><tr><th>类别</th><th>单据号</th><th>物料编码</th><th>物料</th><th>需求数量</th><th>入库/完成数量</th><th>交期</th><th>单据状态</th><th>业务状态</th><th>{{ historyView.stage.code === 'pmc_production_plan_released' ? '下达状态' : '齐套状态' }}</th></tr></thead>
                 <tbody><tr v-for="doc in historyErpSupplyDocuments" :key="doc.id"><td>{{ docKindLabel(doc) }}</td><td>{{ doc.bill_no || '—' }}</td><td>{{ doc.material_code || '—' }}</td><td>{{ doc.material_name || '—' }}</td><td>{{ doc.requested_quantity ?? doc.quantity ?? '—' }}</td><td>{{ doc.received_quantity ?? '—' }}</td><td>{{ formatErpDeliveryDate(doc.expected_date) }}</td><td>{{ erpDocumentStatusLabel(doc.document_status_code) }}</td><td>{{ productionBusinessStatusLabel(doc.business_status) }}</td><td><n-tag size="small" :type="(historyView.stage.code === 'pmc_production_plan_released' ? isProductionPlanStatusSatisfied(doc.business_status) : doc.eligible_for_auto_transition) ? 'success' : 'warning'">{{ (historyView.stage.code === 'pmc_production_plan_released' ? isProductionPlanStatusSatisfied(doc.business_status) : doc.eligible_for_auto_transition) ? '已满足' : '未满足' }}</n-tag></td></tr></tbody>
               </n-table>
-              <n-empty v-else description="暂无采购、委外或生产订单明细" size="small" />
             </template>
             <n-empty v-else description="暂无 ERP 数据" size="small" />
           </section>
@@ -699,4 +721,5 @@ onBeforeUnmount(() => clearPageHeaderAction(pageHeaderOwner))
 .order-detail { height: 100%; min-height: 0; }
 .order-detail-spin { display: block; height: 100%; min-height: 0; }
 .order-detail-spin :deep(.n-spin-content) { height: 100%; min-height: 0; }
+.history-view-erp-details{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px;padding:12px 14px;border:1px solid #e4ebf4;border-radius:10px;background:#fff}.history-view-erp-details>div{display:grid;gap:3px;min-width:0}.history-view-erp-details span{color:#8290a6;font-size:11px}.history-view-erp-details strong{overflow-wrap:anywhere;color:#2b3e5b;font-size:12px}@media(max-width:720px){.history-view-erp-details{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
