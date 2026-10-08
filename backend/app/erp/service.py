@@ -36,6 +36,24 @@ ERP_SYNC_MAX_CONSECUTIVE_STAGES = 3
 ERP_SYNC_CONNECTION_FAILURE_MESSAGE = "ERP 同步连接失败，请稍后重试"
 ERP_SYNC_TECHNICAL_ERROR_PREFIX = "ERP_SYNC_TECHNICAL:"
 
+SALES_ORDER_PRODUCT_KEYWORDS = (
+    "\u4e00\u4f53\u673a", "\u663e\u793a\u5668", "\u6574\u673a", "\u6846\u8d34", "\u5168\u8d34", "\u6a21\u7ec4", "\u89e6\u6478\u5c4f", "tp",
+)
+
+
+def select_sales_order_candidates(
+    candidates: list[SalesOrderCandidate],
+) -> tuple[str, list[SalesOrderCandidate]]:
+    """Classify project candidates for automatic sales-order binding."""
+    if not candidates:
+        return "no_candidates", []
+    matched = [
+        candidate for candidate in candidates
+        if any(keyword in candidate.product_name.casefold() for keyword in SALES_ORDER_PRODUCT_KEYWORDS)
+    ]
+    if len(matched) == 1:
+        return "auto_bound", matched
+    return ("multiple_matches", matched) if matched else ("no_keyword_match", candidates)
 
 def _normalize_material_code(value: object) -> str:
     return str(value or "").strip()

@@ -1,5 +1,7 @@
 """Pydantic models for the ERP binding and sync API."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -29,6 +31,12 @@ class ErpCandidateOut(BaseModel):
     delivery_date: str
     mrp_status: str
     document_status: str
+
+class ErpAutoBindResult(BaseModel):
+    mode: Literal["auto_bound", "multiple_matches", "no_keyword_match", "no_candidates"]
+    candidates: list[ErpCandidateOut] = Field(default_factory=list)
+    status: str | None = None
+    detail: str | None = None
 
 
 class ErpSupplyDocOut(BaseModel):

@@ -112,6 +112,7 @@
       <section v-if="showErpBind" class="panel erp-panel">
         <div class="panel-heading"><div><span class="section-kicker">ERP 订单注入</span><h2>选择金蝶销售订单</h2><p>按立项号 {{ order.project_no || '（未填写）' }} 查询金蝶销售订单，选择一条明细完成本节点。</p></div><n-button size="small" :loading="erpLoading" :disabled="!order.project_no" @click="loadErpCandidates">查询金蝶订单</n-button></div>
         <n-alert v-if="erpError" type="error" :show-icon="true">{{ erpError }}</n-alert>
+        <n-alert v-if="erpBindNotice" type="info" :show-icon="true">{{ erpBindNotice }}</n-alert>
         <n-table v-if="erpCandidates.length" size="small" :bordered="false">
           <thead><tr><th>销售订单号</th><th>客户</th><th>物料</th><th>数量</th><th>交期</th><th>审批状态</th><th>操作</th></tr></thead>
           <tbody>
@@ -200,6 +201,7 @@ import InquiryExcelEditor from '../components/InquiryExcelEditor.vue'
 import PageContext from '../components/PageContext.vue'
 import PageScrollFrame from '../components/PageScrollFrame.vue'
 import { changeOrderLifecycle, completeInquiryStage, deleteInquiryFile, downloadAllInquiryFiles, downloadInquiryFile, getInquiryEditorSessions, getOrder, getOrderHistory, getOrderHistoryView, downloadHistoryFile, listInquiryFiles, rejectInquiryStage, updateOrderBasicInfo, updateProjectNo, uploadInquiryFiles } from '../api/orders'
+import { autoBindErpSalesOrder } from '../api/erpOrders'
 import { bindErpSalesOrder, getErpCandidates, getErpDetail, refreshErpSync } from '../api/erpOrders'
 import { getMesDetail } from '../api/mes'
 import { buildMesRoutePoints } from '../utils/mes-display'
@@ -216,6 +218,7 @@ import { clearPageHeaderAction, setPageHeaderAction } from '../utils/page-header
 const props = defineProps({ id: [String, Number] })
 const route = useRoute(); const router = useRouter(); const message = useMessage(); const dialog = useDialog(); const userStore = useUserStore()
 const order = ref(null), history = ref([]), files = ref([]), loading = ref(true), submitting = ref(false), showReject = ref(false), rejectReason = ref(''), rejectTarget = ref(null), showCompleteTarget = ref(false), completeTarget = ref(null), completeTransitionKey = ref(null), showEditor = ref(false), editingFile = ref(null), projectNoDraft = ref(''), projectNoSaving = ref(false), showBasicInfoEditor = ref(false), basicInfoSaving = ref(false), customerNameDraft = ref(''), customerLevelDraft = ref(''), quantityDraft = ref(null)
+const erpBindNotice = ref('')
 const editorRef = ref(null), editorClosing = ref(false), editorSaveState = ref('ready'), editorSaveError = ref('')
 const erpDetail = ref(null), erpCandidates = ref([]), erpSearched = ref(false), erpLoading = ref(false), erpError = ref('')
 const mesDetails = ref([])
@@ -535,6 +538,7 @@ async function load() {
       const path = String(file.relative_path || file.original_name || '').replaceAll('\\', '/')
       return path === currentFilePath.value || path.startsWith(`${currentFilePath.value}/`)
     })) currentFilePath.value = ''
+    if (showErpBind.value && !erpSearched.value) await loadErpAutoBinding()
     const mesResponse = await getMesDetail(props.id).catch(() => ({ data: { items: [] } }))
     mesDetails.value = mesResponse.data?.items || []
     await loadErpDetail()
@@ -546,6 +550,17 @@ async function load() {
   }
 }
 async function loadErpDetail() { try { erpDetail.value = (await getErpDetail(props.id)).data } catch { erpDetail.value = { bound: false } } }
+async function loadErpAutoBinding() {
+  erpLoading.value = true; erpError.value = ''; erpBindNotice.value = ''
+  try {
+    const result = (await autoBindErpSalesOrder(props.id)).data
+    erpCandidates.value = result.candidates || []; erpSearched.value = true
+    erpBindNotice.value = { multiple_matches: '\u627e\u5230\u591a\u4e2a\u63a8\u8350\u7269\u6599\uff0c\u8bf7\u9009\u62e9', no_keyword_match: '\u672a\u627e\u5230\u63a8\u8350\u7269\u6599\uff0c\u8bf7\u4ece\u5168\u90e8\u8ba2\u5355\u4e2d\u9009\u62e9', no_candidates: '\u672a\u67e5\u8be2\u5230\u53ef\u9009\u9500\u552e\u8ba2\u5355' }[result.mode] || ''
+    if (result.mode === 'auto_bound') { message.success(result.detail || '\u5df2\u81ea\u52a8\u7ed1\u5b9a ERP \u9500\u552e\u8ba2\u5355'); await load() }
+  } catch (e) { erpError.value = e.response?.data?.detail || '\u81ea\u52a8\u83b7\u53d6\u91d1\u8776\u8ba2\u5355\u5931\u8d25' }
+  finally { erpLoading.value = false }
+}
+
 async function loadErpCandidates() { erpLoading.value = true; erpError.value = ''; try { erpCandidates.value = (await getErpCandidates(props.id)).data; erpSearched.value = true } catch (e) { erpError.value = e.response?.data?.detail || '查询金蝶订单失败' } finally { erpLoading.value = false } }
 async function bindCandidate(candidate) { erpError.value = ''; try { const r = await bindErpSalesOrder(props.id, { sales_order_fid: candidate.fid, sales_order_entry_id: candidate.entry_id }); message.success(r.data.detail || '已绑定'); await load() } catch (e) { erpError.value = e.response?.data?.detail || '绑定失败' } }
 async function refreshErp() {

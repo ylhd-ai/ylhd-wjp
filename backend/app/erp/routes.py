@@ -126,6 +126,34 @@ async def list_erp_candidates(
         ) from error
     return [schemas.ErpCandidateOut(**asdict(candidate)) for candidate in candidates]
 
+@router.post("/{order_id}/erp/auto-bind", response_model=schemas.ErpAutoBindResult)
+async def auto_bind_erp_sales_order(order_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_business_user), gateway: SharedErpGateway = Depends(get_erp_gateway)):
+    """Automatically bind one uniquely matched ERP sales-order entry."""
+    order = await _get_order_detail_access(db, order_id, current_user)
+    if order.current_stage_code != "erp_order_submitted":
+        raise HTTPException(status_code=422, detail="\u5f53\u524d\u8282\u70b9\u4e0d\u9700\u8981\u7ed1\u5b9a ERP \u8ba2\u5355")
+    if not (order.project_no or "").strip():
+        raise HTTPException(status_code=422, detail="\u8bf7\u5148\u586b\u5199\u7acb\u9879\u53f7\u518d\u67e5\u8be2\u91d1\u8776\u8ba2\u5355")
+    if not (current_user.role == "admin" or await order_service.can_handle_current_inquiry_stage(db, order, current_user)):
+        raise HTTPException(status_code=403, detail="\u60a8\u4e0d\u662f\u5f53\u524d\u8282\u70b9\u7684\u5904\u7406\u4eba")
+    try:
+        candidates = await gateway.find_sales_order_candidates(order.project_no)
+    except KingdeeApiError as error:
+        raise HTTPException(status_code=503, detail=erp_service.ERP_SYNC_CONNECTION_FAILURE_MESSAGE) from error
+    mode, selected_candidates = erp_service.select_sales_order_candidates(candidates)
+    candidate_out = [schemas.ErpCandidateOut(**asdict(candidate)) for candidate in selected_candidates]
+    if mode != "auto_bound":
+        return schemas.ErpAutoBindResult(mode=mode, candidates=candidate_out)
+    selected = selected_candidates[0]
+    try:
+        await erp_service.bind_sales_order(db, order, current_user, selected.fid, selected.entry_id, gateway=gateway)
+    except KingdeeApiError as error:
+        raise HTTPException(status_code=503, detail=erp_service.ERP_SYNC_CONNECTION_FAILURE_MESSAGE) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    runtime = await get_or_create_erp_runtime_config(db)
+    result = await erp_service.refresh_current_erp_stage(db, order_id, gateway=gateway, trigger="entry", material_interval_minutes=runtime.material_sync_interval_minutes)
+    return schemas.ErpAutoBindResult(mode=mode, status=result["status"], detail=_sync_result_detail(result) or "\u5df2\u81ea\u52a8\u7ed1\u5b9a ERP \u9500\u552e\u8ba2\u5355")
 
 @router.post("/{order_id}/erp/bind", response_model=schemas.ErpRefreshResult)
 async def bind_erp_sales_order(
