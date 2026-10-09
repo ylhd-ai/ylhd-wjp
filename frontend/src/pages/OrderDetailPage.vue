@@ -148,7 +148,7 @@
         <section class="node-panel panel">
           <div class="panel-heading"><div><span class="section-kicker">{{ phaseName }}</span><h2>阶段节点</h2></div><span class="node-count">{{ phaseStages.length }} 个节点</span></div>
           <div class="node-stack"><article v-for="stage in phaseStages" :key="stage.code" class="node" :class="stageState(stage.code)" :aria-disabled="stageState(stage.code) === 'pending'" :tabindex="stageState(stage.code) !== 'pending' ? 0 : -1" @click="stageState(stage.code) !== 'pending' && openHistoryView(stage.code)" @keydown.enter="stageState(stage.code) !== 'pending' && openHistoryView(stage.code)" @keydown.space.prevent="stageState(stage.code) !== 'pending' && openHistoryView(stage.code)"><span class="node-line"></span><span class="node-marker"></span><div><strong>{{ stage.label }}</strong><p>{{ stageDescription(stage) }}</p>
-            </div><n-tag v-if="stage.source === 'erp' || stage.code === 'material_kitting_confirmed'" size="small" type="info">{{ stage.code === 'material_kitting_confirmed' ? 'ERP + 人工' : 'ERP' }}</n-tag></article></div>
+            </div><n-tag size="small" type="info">{{ stageSourceLabel(stage) }}</n-tag></article></div>
         </section>
         <aside class="side-column">
           <section class="panel branch-card"><span class="section-kicker">订单状态</span><h2>{{ phaseName }}</h2><div class="branch-state"><span>当前节点</span><strong>{{ currentStageName }}</strong><p>{{ isMaterialKittingStage ? (erpDetail?.material_ready ? 'ERP 已齐套，等待人工确认。' : 'ERP 负责同步物料订单，当前阶段由人工确认齐套。') : isErpTrackingStage ? '后台自动同步中。' : '计划订单下推和最终齐套确认由人工完成。' }}</p></div></section>
@@ -192,7 +192,7 @@
             <n-empty v-else description="暂无 ERP 数据" size="small" />
           </section>
           <section v-if="historyView.content_type === 'mes'" class="history-view-section"><h4>MES 产品制造卡片</h4><div v-if="historyView.mes?.length" class="history-view-mes-list"><div v-for="mesDetail in historyView.mes" :key="mesDetail.workorder_no" class="mes-node-card"><div class="mes-node-summary"><span><small>MES 生产订单</small><strong>{{ mesDetail.workorder_no || '—' }}</strong></span><span><small>产品</small><strong>{{ mesDetail.material_name || '—' }}</strong></span><span><small>物料编码</small><strong>{{ mesDetail.material_code || '—' }}</strong></span><span><small>需完成</small><strong>{{ mesDetail.plan_qty ?? '—' }}</strong></span><span><small>已完成</small><strong>{{ mesDetail.completed_qty ?? '—' }}</strong></span><span><small>完成进度</small><strong>{{ mesDetail.progress_pct == null ? '—' : mesDetail.progress_pct + '%' }}</strong></span><span><small>工单状态</small><n-tag size="small" :type="mesStatusType(mesDetail.status)">{{ mesDetail.status || '未知' }}</n-tag></span></div><div v-if="mesDetail.procedures?.length" class="mes-route"><span v-for="point in buildMesRoutePoints(mesDetail)" :key="point.order" class="mes-route-point" :class="'is-' + point.status"><i aria-hidden="true"></i><small>{{ point.name }}</small></span></div></div></div><n-empty v-else description="暂无 MES 数据" size="small" /></section>
-          <section v-if="historyView.content_type === 'inquiry_files' && historyView.stage.state === 'done'" class="history-view-section"><h4>本节点询案资料（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>{{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" type="primary" @click="downloadHistoryViewFile(file)">下载</n-button></div></n-list-item></n-list><n-empty v-else description="本节点暂无询案资料" size="small" /></section>
+          <section v-if="historyView.content_type === 'inquiry_files' && historyView.stage.state === 'done'" class="history-view-section"><h4>询案资料汇总（只读）</h4><n-list v-if="historyView.files?.length" bordered><n-list-item v-for="file in historyView.files" :key="file.id"><div class="history-file-row"><span>{{ file.original_name }}</span><small>资料来源：{{ file.stage_name || file.stage_code || '—' }} · {{ file.relative_path }} · {{ file.size_bytes }} bytes · v{{ file.current_version }}</small><n-button v-if="file.can_download" size="small" type="primary" @click="downloadHistoryViewFile(file)">下载</n-button></div></n-list-item></n-list><n-empty v-else description="暂无询案资料" size="small" /></section>
         </div>
       </n-spin>
     </n-modal>
@@ -238,6 +238,18 @@ const downloadingAll = ref(false)
 const currentFilePath = ref('')
 const materialStages = new Set(workflowStages.filter(stage => stage.phaseId < 3).map(stage => stage.code))
 const stages = workflowStages.map(stage => ({ ...stage, node: stage.phaseId, source: stage.statusSource }))
+const stageSourceLabels = { manual: '人工', erp: 'ERP', mes: 'MES', auto: '系统' }
+const stageSourceOrder = ['erp', 'manual', 'mes', 'auto']
+const stageCompletionModes = computed(() => order.value?.stage_completion_modes || {})
+function stageSourceLabel(stage) {
+  const configuredModes = stageCompletionModes.value[stage.code]
+  if (Array.isArray(configuredModes) && configuredModes.length) {
+    return stageSourceOrder.filter(mode => configuredModes.includes(mode)).map(mode => stageSourceLabels[mode]).join(' + ')
+  }
+  if (stage.code === 'product_manufacturing') return stageSourceLabels.mes
+  if (stage.code === 'material_kitting_confirmed') return 'ERP + 人工'
+  return stageSourceLabels[stage.source] || stageSourceLabels.manual
+}
 const labels = stageLabels
 const isProductionPlanStage = computed(() => order.value?.current_stage_code === 'pmc_production_plan_released')
 const showErpMaterialDetails = computed(() => isMaterialKittingStage.value)
@@ -291,7 +303,7 @@ const fileBreadcrumbs = computed(() => {
   const parts = currentFilePath.value ? currentFilePath.value.split('/') : []
   return [{ name: '全部资料', path: '' }, ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join('/') }))]
 })
-const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProductManufacturingStage = computed(() => order.value?.current_stage_code === 'product_manufacturing'); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; const erpDocumentStatusLabels = { A: '暂存', B: '创建', C: '已审核', D: '重新审核', E: '已关闭', Z: '作废' }; function erpDocumentStatusLabel(status) { const normalized = String(status ?? '').trim().toUpperCase(); return erpDocumentStatusLabels[normalized] || status || '\u2014' } function erpMrpStatusLabel(status) { const normalized = String(status ?? '').trim(); if (!normalized) return '\u2014'; const labels = { '1': '\u5df2\u8fd0\u7b97', '0': '\u672a\u8fd0\u7b97', Y: '\u5df2\u8fd0\u7b97', N: '\u672a\u8fd0\u7b97', TRUE: '\u5df2\u8fd0\u7b97', FALSE: '\u672a\u8fd0\u7b97' }; return labels[normalized.toUpperCase()] || (/[^\x00-\x7F]/.test(normalized) ? normalized : '\u672a\u77e5\u72b6\u6001') } function productionBusinessStatusLabel(status) { const labels = { '1': '计划', '2': '计划确认', '3': '下达', '4': '开工', '5': '完工', '6': '结案', '7': '结算' }; const normalized = String(status ?? '').trim(); return labels[normalized] || (normalized || '—') } function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canOperateOrder = computed(() => order.value?.can_operate_order); const canDownloadFiles = computed(() => order.value?.can_download_files); const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const currentPhaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const activePhaseNode = computed(() => selectedPhaseNode.value || order.value?.current_node_id || 1); const phaseName = computed(() => phaseNames[activePhaseNode.value - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
+const isMaterialStage = computed(() => materialStages.has(order.value?.current_stage_code)); const isProductManufacturingStage = computed(() => order.value?.current_stage_code === 'product_manufacturing'); const isProjectSupplementStage = computed(() => order.value?.current_stage_code === 'project_form_supplement'); const isErpSubmitStage = computed(() => order.value?.current_stage_code === 'erp_order_submitted'); const showErpBind = computed(() => isErpSubmitStage.value && canCompleteStage.value); const canRefreshErp = computed(() => userStore.role === 'admin' && Boolean(erpDetail.value?.last_error)); const docKinds = { purchase_requisition: '采购申请', purchase_order: '采购订单', outsource_order: '委外订单', production_order: '自制订单' }; const erpDocumentStatusLabels = { A: '暂存', B: '创建', C: '已审核', D: '重新审核', E: '已关闭', Z: '作废' }; function erpDocumentStatusLabel(status) { const normalized = String(status ?? '').trim().toUpperCase(); return erpDocumentStatusLabels[normalized] || status || '—' } function erpMrpStatusLabel(status) { const normalized = String(status ?? '').trim(); if (!normalized) return '—'; const labels = { '1': '\u5df2\u8fd0\u7b97', '0': '\u672a\u8fd0\u7b97', Y: '\u5df2\u8fd0\u7b97', N: '\u672a\u8fd0\u7b97', TRUE: '\u5df2\u8fd0\u7b97', FALSE: '\u672a\u8fd0\u7b97' }; return labels[normalized.toUpperCase()] || (/[^\x00-\x7F]/.test(normalized) ? normalized : '\u672a\u77e5\u72b6\u6001') } function productionBusinessStatusLabel(status) { const labels = { '1': '计划', '2': '计划确认', '3': '下达', '4': '开工', '5': '完工', '6': '结案', '7': '结算' }; const normalized = String(status ?? '').trim(); return labels[normalized] || (normalized || '—') } function docKindLabel(doc) { return (docKinds[doc.document_kind] || doc.document_kind) + (doc.parent_id ? ' └' : '') } const canOperateOrder = computed(() => order.value?.can_operate_order); const canDownloadFiles = computed(() => order.value?.can_download_files); const canEditFiles = computed(() => order.value?.can_edit_files); const canUploadFiles = computed(() => order.value?.can_upload_files); const canCompleteStage = computed(() => order.value?.can_complete_stage); const canRejectStage = computed(() => order.value?.can_reject_stage); const isActive = computed(() => ['pending','in_progress'].includes(order.value?.status)); const currentStageName = computed(() => labels[order.value?.current_stage_code] || '—'); const currentPhaseName = computed(() => phaseNames[(order.value?.current_node_id || 1) - 1] || '—'); const activePhaseNode = computed(() => selectedPhaseNode.value || order.value?.current_node_id || 1); const phaseName = computed(() => phaseNames[activePhaseNode.value - 1] || '—'); const statusText = computed(() => ({in_progress:'进行中',pending:'进行中',paused:'已暂停',terminated:'已终止',completed:'结案完成'}[order.value?.status] || order.value?.status)); const statusType = computed(() => order.value?.status === 'completed' ? 'success' : order.value?.status === 'terminated' ? 'error' : order.value?.status === 'paused' ? 'warning' : 'info')
 const erpTrackingStages = new Set(['erp_order_reviewed', 'pmc_calculation_complete', 'pmc_production_plan_released', 'material_kitting_confirmed'])
 const isMaterialKittingStage = computed(() => order.value?.current_stage_code === 'material_kitting_confirmed')
 const isErpTrackingStage = computed(() => erpTrackingStages.has(order.value?.current_stage_code))
@@ -643,7 +655,21 @@ function confirmRemoveFile(file) {
     onPositiveClick: () => removeFile(file.id),
   })
 }
-async function downloadFile(file) { const r=await downloadInquiryFile(props.id,file.id); const url=URL.createObjectURL(r.data); Object.assign(document.createElement('a'),{href:url,download:file.original_name}).click(); URL.revokeObjectURL(url) };
+async function downloadFile(file) {
+  try {
+    const response = await downloadInquiryFile(props.id, file.id)
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.original_name
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (error) {
+    message.error(error.response?.data?.detail || '文件下载失败，请稍后重试')
+  }
+}
 async function downloadAllFiles() {
   downloadingAll.value = true
   try {

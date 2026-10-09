@@ -1015,7 +1015,6 @@ async def get_order_history_view(
             .where(
                 InquiryFile.order_id == order_id,
                 InquiryFile.deleted_at.is_(None),
-                InquiryFileVersion.stage_code == stage.code,
             )
             .order_by(InquiryFile.id, InquiryFileVersion.version_no.desc())
         )).all()
@@ -1026,6 +1025,8 @@ async def get_order_history_view(
             seen_file_ids.add(attachment.id)
             files.append({
                 "id": attachment.id,
+                "stage_code": version.stage_code,
+                "stage_name": _history_stage_label(version.stage_code),
                 "original_name": attachment.original_name,
                 "relative_path": version.relative_path,
                 "current_version": version.version_no,
@@ -1041,7 +1042,6 @@ async def get_order_history_view(
             .where(
                 InquiryFile.order_id == order_id,
                 InquiryFile.deleted_at.is_(None),
-                InquiryFileEvent.stage_code == stage.code,
                 InquiryFileEvent.event_type.in_(("uploaded", "file_saved")),
                 ~exists(select(InquiryFileVersion.id).where(InquiryFileVersion.file_id == InquiryFile.id)),
             )
@@ -1053,6 +1053,8 @@ async def get_order_history_view(
             seen_file_ids.add(attachment.id)
             files.append({
                 "id": attachment.id,
+                "stage_code": _event.stage_code,
+                "stage_name": _history_stage_label(_event.stage_code),
                 "original_name": attachment.original_name,
                 "relative_path": attachment.current_path or attachment.original_name,
                 "current_version": 0,

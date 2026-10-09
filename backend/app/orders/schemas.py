@@ -61,6 +61,7 @@ class OrderResponse(BaseModel):
     completion_target_stage_codes: list[str] = []
     reject_target_stage_codes: list[str] = []
     special_target_stage_codes: dict[str, list[str]] = {}
+    stage_completion_modes: dict[str, list[str]] = {}
 
     model_config = {"from_attributes": True}
 
@@ -196,6 +197,8 @@ class HistoryViewStage(BaseModel):
 
 class HistoryViewFile(BaseModel):
     id: int
+    stage_code: Optional[str] = None
+    stage_name: Optional[str] = None
     original_name: str
     relative_path: str
     current_version: int = 0

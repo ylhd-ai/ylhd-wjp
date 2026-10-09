@@ -216,6 +216,7 @@ async def get_order(
         resp.completion_target_stage_codes = sorted(rule.complete_targets)
         resp.reject_target_stage_codes = sorted(rule.reject_targets)
         resp.special_target_stage_codes = {key: sorted(value) for key, value in rule.special_targets.items()}
+        resp.stage_completion_modes = {item.stage_code: sorted(item.completion_modes) for item in await config_service.list_stage_rule_inputs(db)}
         resp.can_upload_files = resp.can_operate_order and rule.file_policy in ("upload", "edit")
     return resp
 
@@ -434,7 +435,7 @@ async def download_inquiry_file(
         raise HTTPException(status_code=404, detail="附件文件不存在")
     if not path.is_file():
         raise HTTPException(status_code=404, detail="附件文件不存在")
-    return FileResponse(path, filename=attachment.original_name, media_type=version.content_type or "application/octet-stream")
+    return FileResponse(path, filename=attachment.original_name, media_type=(version.content_type if version else None) or attachment.content_type or "application/octet-stream")
 
 
 @router.get("/{order_id}/files/{file_id}/office-download")
